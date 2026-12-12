@@ -42,17 +42,20 @@ extension SwiftWhale {
     if lane != 3 && next < 0 && game != 0 {
       step *= smooth((sea.width - x - 45 * base) / (120 * base))
     }
+    var rise = 0.0
     if lane != 3 && game != 3 && (next < 0 || entering) {
-      x += step * speed
+      rise = advanceLane(step, dt)
       if entering && x >= sea.width / 2 { entering = false }
     }
     pitch = 0
-    phase += dt * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate) * (1 - 0.62 * look)
+    swimmingPose.beat(age: age, dt: dt, species: kind, load: react ? load : 0)
+    phase +=
+      dt * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate) * (1 - 0.62 * look)
     scale += (target - scale) * dt * 0.5
     let bob = sin(age * 0.32) * 9 + sin(phase - 0.8) * 2
     var p = CGPoint(
       x: right ? sea.minX + x : sea.maxX - x,
-      y: laneY(displays[screenIndex], Int32(lane), depth) + bob)
+      y: laneY(displays[screenIndex], Int32(lane), depth) + bob + rise)
     if lane == 3 && game != 3 {
       p = roam(step)
       p.y += bob * 0.46
@@ -71,7 +74,20 @@ extension SwiftWhale {
         mouse = CGPoint(x: sea.midX + Double(Int(elapsed) % 2) * 120, y: sea.minY + 140)
       }
     #endif
+    if game == 3 {
+      follow(mouse, age: elapsed, dt: dt)
+      p = CGPoint(x: sea.minX + chaseX, y: sea.minY + chaseY)
+      let delta = p.y - positionNow.y
+      pitch = (right ? 1.0 : -1.0) * limit(delta / max(1, dt * 480), -0.54, 0.54)
+    }
     let direction: Double = right ? 1 : -1
+    var angle = pitch * direction
+    if !leap && game != 3 && next < 0 && lane != 3 && returnStart == 0 {
+      angle += 0.065 * cos(age * 0.32) + 0.023 * sin(phase + 0.4)
+      if rise != 0 { angle += (swimmingPose.edgeDuration > 0 ? -1 : 1) * rise / (65 * base) }
+    }
+    swimmingPose.steer(right: right, angle: angle, dt: dt, chasing: game == 3, leaping: leap)
+    pitch = swimmingPose.heading * swimmingPose.inclination
     if game == 1 {
       let q = min(1, elapsed / 3)
       let a = q * Double.pi
@@ -95,8 +111,6 @@ extension SwiftWhale {
         pose = Breach()
       }
     } else if game == 3 {
-      follow(mouse, age: elapsed, dt: dt)
-      p = CGPoint(x: sea.minX + chaseX, y: sea.minY + chaseY)
       if elapsed >= 20 {
         resultUntil = t + 5
         let defaults = prefs
@@ -132,7 +146,7 @@ extension SwiftWhale {
     }
     let k = round(scale * 112) / 112
     let box = CGRect(
-      x: round(p.x - 56 * k), y: round(p.y - 30 * k - dive * 42), width: 112 * k,
+      x: p.x - 56 * k, y: p.y - 30 * k - dive * 42, width: 112 * k,
       height: round(60 * k))
     paint(pose, leap: leap, age: age, time: t, elapsed: elapsed, mouse: mouse, k: k)
     present(box, alpha: opacity * attenuation * smooth(age / 0.85) * (1 - dive))

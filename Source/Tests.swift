@@ -4,7 +4,7 @@
     func exercise() {
       precondition(swimming && !history.isEmpty && panel?.isVisible == true)
       precondition(traffic.n > 0 || !traffic.ready)
-      precondition(rateText(1500000) == "1.50 MB/s")
+      precondition(rateText(1_500_000) == "1.50 MB/s")
       let testMenu = menu(0)
       precondition(testMenu.items.contains { $0.title == "Quit Drift" })
       let d = Dashboard(self)
@@ -109,6 +109,42 @@
         if action == 2 || action == 4 { precondition(water) }
         if action == 3 { precondition(score > 2) }
       }
+      // The two directions meet in a frontal pose, including interrupted turns.
+      var testPose = Swimming(right: false)
+      var peak = 0.0
+      for i in 0..<120 {
+        let prior = testPose.heading
+        testPose.steer(
+          right: i < 45 || i >= 55, angle: 0.58, dt: 1.0 / 30, chasing: false, leaping: false)
+        testPose.beat(age: 1, dt: 1.0 / 30, species: 0, load: 0.5)
+        peak = max(peak, testPose.bank)
+        precondition(abs(testPose.heading - prior) < 0.14)
+      }
+      precondition(peak > 0.99 && testPose.heading > 0.99)
+      let up = testPose.stroke
+      for _ in 0..<90 {
+        testPose.steer(right: true, angle: -0.58, dt: 1.0 / 30, chasing: false, leaping: false)
+        testPose.beat(age: 1, dt: 1.0 / 30, species: 0, load: 0.5)
+      }
+      precondition(up > testPose.stroke + 0.35)
+      right = true
+      next = -1
+      turnAtEdge = true
+      lane = 0
+      speed = 65
+      game = 0
+      clearTouch()
+      swimmingPose = Swimming(right: true)
+      x = sea.width - 95 * base
+      var oldX = x
+      for _ in 0..<95 {
+        _ = advanceLane(1.0 / 30, 1.0 / 30)
+        let localX = right ? x : sea.width - x
+        precondition(abs(localX - oldX) < 2.3)
+        oldX = localX
+      }
+      precondition(!right && swimming && swimmingPose.edgeDuration == 0)
+      print("Reversals, edge continuity and stroke contrast passed")
       var visited = Set<Int>()
       lane = 3
       speed = 50

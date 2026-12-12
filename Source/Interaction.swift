@@ -14,6 +14,7 @@ extension SwiftWhale {
     for w in windows { w?.ignoresMouseEvents = true }
   }
   func resume(at point: CGPoint, time t: Double) {
+    swimmingPose.edgeDuration = 0
     screenIndex = screen(at: point)
     sea = displays[screenIndex].safe
     priorScreen = -1
@@ -144,7 +145,9 @@ extension SwiftWhale {
       focus = 0
       diving = 0
     }
-    let fast = game != 0 || holding || loveUntil > t || returnStart != 0 || abs(touch.angleSum) > 1
+    let fast =
+      swimmingPose.turning || abs(swimmingPose.slope) > 0.22 || game != 0 || holding
+      || loveUntil > t || returnStart != 0 || abs(touch.angleSum) > 1
     if fast != quick || (game == 2 || game == 4) != highCadence {
       quick = fast
       setCadence(fast)
@@ -197,7 +200,7 @@ extension SwiftWhale {
       target.y = limit(m.y, sea.minY + my, sea.maxY - my)
     }
     if abs(target.x - p.x) > mx { right = target.x > p.x }
-    let nose = (right ? 36.0 : -36.0) * scale
+    let nose = swimmingPose.heading * 36 * scale
     if goal == screenIndex { target.x = limit(target.x - nose, sea.minX + mx, sea.maxX - mx) }
     let dx = target.x - p.x
     let dy = target.y - p.y

@@ -199,6 +199,7 @@ extension SwiftWhale {
     skin = int("skin", 0...4)
     companions = int("fish", 0...2)
     lane = int("lane", 0...3)
+    turnAtEdge = prefs.integer(forKey: "interval") == 0
     watchKeys = prefs.bool(forKey: "focus") && prefs.integer(forKey: "mode") != 0
     dim = prefs.integer(forKey: "mode") == 1
     base = Double(int("size", 75...160)) / 100

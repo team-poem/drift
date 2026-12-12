@@ -41,8 +41,14 @@ static void fish(Pixel *a, int x, int y) {
 }
 // Logical pixels, nose to the left. The wave travels down the spine.
 #include "Breach.h"
-static void drawWhale(Pixel *a, double t, int school, double spray, int skin, double load, int kind,
-                      Breach pose) {
+typedef struct {
+    double front, slip, power, curl, fin;
+} SwimStyle;
+
+// Project the head and tail separately. A turning whale has a round chest
+// even when its spine points straight at the viewer.
+static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int skin, double load,
+                              int kind, Breach pose, SwimStyle swim) {
     memset(a, 0, W * H * 4);
     static const Pixel palettes[][6] = {
         {0x101f40, 0x19325b, 0x204878, 0x31699a, 0x539bc0, 0x99dfe6},
@@ -54,41 +60,80 @@ static void drawWhale(Pixel *a, double t, int school, double spray, int skin, do
     Pixel ink = colors[0], deep = colors[1], blue = colors[2], mid = colors[3], light = colors[4],
           ice = colors[5];
     double bank = pose.roll;
-    double v = sin(t) * (1 - .74 * pose.weight) + pose.flex * 1.05 + pose.kick * .36;
+    double front = swim.front, side = sqrt(fmax(0, 1 - front * front));
+    double head = 55.5 - 22.5 * side, radius = kind == 2 ? 18 : kind == 3 ? 14 : 16;
+    double left = head - hypot(29 * side, radius * front);
+    double tail = 55.5 + 34.5 * side + 16 * swim.slip;
+    double end = fmax(head + radius * front, tail);
+    double wave = swim.power * (1 - .74 * pose.weight);
+    double v = sin(t) * wave + swim.curl + pose.flex * 1.05 + pose.kick * .36;
     double b = cos(t) * (1 - .82 * pose.weight) + pose.sweep * .83;
     double ty = 28 + 9 * v,
-           tip = ty - 7 + 5 * sin(t - .85) * (1 - .7 * pose.weight) + 6 * pose.flex;
-    double fan = fabs(bank) * 9;
+           tip = ty - 7 + 5 * sin(t - .85) * swim.power * (1 - .7 * pose.weight) + 6 * pose.flex;
+    double fan = fabs(bank) * 9 + front * 3;
     tip += 2 * bank;
-    poly(ink, {78, ty + 1}, {81, tip + 3}, {78 - fan * .35, tip - 3 + fan * .4}, {85, tip - 2},
-         {91, tip + 2}, {95, tip + 3}, {102, tip + 1 - fan * .82}, {108 - fan * .18, tip + 2 - fan},
-         {101, tip + 8}, {91, ty + 4}, {84, ty + 4});
-    poly(blue, {80, tip - 2}, {86, tip}, {92, tip + 5}, {104, tip + 2 - fan * .72}, {98, tip + 7},
-         {88, ty + 3}, {83, ty});
-    poly(mid, {80, tip - 2}, {86, tip}, {90, tip + 4}, {85, tip + 1}, {82, tip + 1});
-    poly(light, {93, tip + 5}, {102, tip + 2 - fan * .72}, {105, tip + 2 - fan * .8},
-         {99, tip + 4});
+// Flukes spread across the view while the spine foreshortens.
+#define fluke(c, ...)                                                                              \
+    do {                                                                                           \
+        Pt pts[] = {__VA_ARGS__};                                                                  \
+        int n = sizeof pts / sizeof(Pt);                                                           \
+        for (int i = 0; i < n; ++i)                                                                \
+            pts[i].x = tail + (pts[i].x - 90) * (1 - .18 * front);                                 \
+        polygon(a, c, pts, n);                                                                     \
+    } while (0)
+    fluke(ink, {78, ty + 1}, {81, tip + 3}, {78 - fan * .35, tip - 3 + fan * .4}, {85, tip - 2},
+          {91, tip + 2}, {95, tip + 3}, {102, tip + 1 - fan * .82},
+          {108 - fan * .18, tip + 2 - fan}, {101, tip + 8}, {91, ty + 4}, {84, ty + 4});
+    fluke(blue, {80, tip - 2}, {86, tip}, {92, tip + 5}, {104, tip + 2 - fan * .72}, {98, tip + 7},
+          {88, ty + 3}, {83, ty});
+    fluke(mid, {80, tip - 2}, {86, tip}, {90, tip + 4}, {85, tip + 1}, {82, tip + 1});
+    fluke(light, {93, tip + 5}, {102, tip + 2 - fan * .72}, {105, tip + 2 - fan * .8},
+          {99, tip + 4});
+#undef fluke
+#define dorsal(c, ...)                                                                             \
+    do {                                                                                           \
+        Pt pts[] = {__VA_ARGS__};                                                                  \
+        int n = sizeof pts / sizeof(Pt);                                                           \
+        for (int i = 0; i < n; ++i)                                                                \
+            pts[i].x = head + (pts[i].x - 33) * side;                                              \
+        polygon(a, c, pts, n);                                                                     \
+    } while (0)
     if (kind == 1) {
-        poly(ink, {38, 21}, {44, 13}, {52, 3}, {54, 3}, {53, 11}, {57, 22});
-        poly(deep, {41, 20}, {52, 5}, {51, 13}, {54, 21});
-        poly(mid, {41, 20}, {52, 5}, {47, 14});
+        dorsal(ink, {38, 21}, {44, 13}, {52, 3}, {54, 3}, {53, 11}, {57, 22});
+        dorsal(deep, {41, 20}, {52, 5}, {51, 13}, {54, 21});
+        dorsal(mid, {41, 20}, {52, 5}, {47, 14});
     } else if (kind != 3) {
-        poly(ink, {50, 25}, {58, 19}, {66, 18}, {63, 22}, {67, 28});
-        poly(mid, {53, 24}, {59, 20}, {64, 19}, {61, 22}, {64, 26});
+        dorsal(ink, {50, 25}, {58, 19}, {66, 18}, {63, 22}, {67, 28});
+        dorsal(mid, {53, 24}, {59, 20}, {64, 19}, {61, 22}, {64, 26});
     }
+#undef dorsal
     double far = pose.sweep * 2 - 9 * bank;
-    poly(ink, {29, 37}, {23, 45 + far * .6}, {15 + pose.sweep * 6, 49 + far}, {19, 50 + far},
-         {26, 49 + far * .8}, {38, 40});
+    // Sweep the far fin outward as the near fin rotates into view.
+    double span = kind == 0 ? 37 : kind == 1 ? 29 : 24;
+    double root = head - 6 * front;
+    double tipX = head - span * front + (-18 + pose.sweep * 6) * side;
+    double tipY = 49 + far + front * (-8 + 3 * b - 2 * swim.slip) + 5 * swim.fin;
+    double elbow = root + (tipX - root) * .54;
+    poly(ink, {root - 4, 36}, {elbow, 44 - 9 * front}, {tipX, tipY - 3 * front},
+         {tipX + 4, tipY + 1}, {elbow + 2, tipY + 1}, {root + 5, 40});
+    if (front > .15) {
+        poly(kind == 3 ? 0xb7d9ed : blue, {root, 36}, {elbow, 45 - 9 * front},
+             {tipX + 2, tipY - 2 * front}, {elbow + 1, tipY}, {root, 39});
+    }
     if (fabs(bank) > .01) {
         double wing = 29 - 27 * fabs(bank);
         poly(ink, {32, 29}, {38, 19}, {56, wing}, {66, wing - 1}, {62, wing + 5}, {46, wing + 15},
              {39, 33});
         poly(mid, {36, 28}, {41, 19}, {58, wing + 1}, {62, wing + 1}, {48, wing + 12});
     }
-    for (int x = 4; x < 91; x++) {
+    int first = (int)round(left), last = (int)round(end);
+    for (int col = first; col <= last; col++) {
+        double fraction = (col - head) / (col < head ? head - left : end - head);
+        int x = (int)round(33 + (fraction < 0 ? 29 : 57) * fraction);
+        x = x < 4 ? 4 : x > 90 ? 90 : x;
         double u = fmax(0, (x - 41) / 49.),
                bend = 9 * u * u *
-                      (sin(t + 1.25 * (1 - u)) * (1 - .74 * pose.weight) +
+                      (sin(t + 1.25 * (1 - u)) * wave + swim.curl * (1 + 1.6 * (1 - u)) +
                        pose.flex * (1.05 + 1.6 * (1 - u)) + pose.kick * .36);
         double r = x < 33 ? sqrt(fmax(0, 1 - pow((x - 33) / 29.5, 2)))
                           : .14 + .86 * (1 + cos(M_PI * (x - 33) / 57.)) / 2;
@@ -97,6 +142,18 @@ static void drawWhale(Pixel *a, double t, int school, double spray, int skin, do
         if (kind == 3 && x < 33)
             r = x < 10 ? .22 + .03 * (x - 4)
                        : .62 + .53 * sqrt(fmax(0, 1 - pow((x - 22) / 13., 2)));
+        double facing = easeB((front - .60) / .40);
+        double lateral = (col - head) / radius;
+        double chest = front > 0 ? sqrt(fmax(0, 1 - lateral * lateral)) : 0;
+        if (front > 0) {
+            r = fmax(r, chest * front);
+            if (kind == 2)
+                r = fmax(r, 1.05 * front * sqrt(fmax(0, 1 - pow(lateral, 6))));
+            if (chest > 0) {
+                bend *= 1 - facing;
+                u *= 1 - facing;
+            }
+        }
         double center = 30 - 2 * u + bend;
         int top = round(center - 12 * r), bottom = round(center + 14 * r);
         if (kind == 2 && x < 44) {
@@ -107,6 +164,13 @@ static void drawWhale(Pixel *a, double t, int school, double spray, int skin, do
             top += 2;
             bottom += 2;
         }
+        if (front > .6 && (chest > 0 || col < head)) {
+            double h = kind == 2 ? 15 : kind == 3 ? 14 : 13;
+            top += round((30 - h * chest - top) * facing);
+            bottom += round((30 + 14 * chest - bottom) * facing);
+        }
+        if (bottom <= top)
+            continue;
         for (int y = top; y <= bottom; y++) {
             int d = y - top, h = bottom - y;
             double f = d / (double)(bottom - top);
@@ -156,61 +220,112 @@ static void drawWhale(Pixel *a, double t, int school, double spray, int skin, do
                 if (f > .74 - .23 * roll)
                     c = mid;
             }
-            if (!d || !h || x == 4)
+            if (facing > .42 && chest > 0) {
+                int chin = round(36 - 4 * lateral * lateral);
+                c = f < .16 ? mid : f < .40 ? blue : deep;
+                if (kind == 3)
+                    c = f < .25 ? 0xffffff : 0xe7f5ff;
+                if (kind == 1)
+                    c = f < .18 ? deep : 0x101827;
+                if (d == 1)
+                    c = light;
+                if (y >= chin)
+                    c = y == chin                                   ? ink
+                        : (kind == 1 || kind == 3 || y == chin + 1) ? 0xf3fcff
+                        : kind == 2                                 ? mid
+                                    : (col % 4 ? 0x9bcbd5 : 0x699bb7);
+            }
+            if (!d || !h || col == first || (front > .9 && col == last))
                 c = ink;
-            dot(a, x, y, c);
+            dot(a, col, y, c);
         }
     }
-    double wing = pose.sweep * 3 + 6 * bank;
-    if (kind != 0) {
-        int fx = kind == 2 ? 37 : 32;
-        double len = (kind == 1 ? 18 : 12) + pose.sweep * 5;
-        poly(ink, {fx, 35 - 6 * bank}, {fx + 8, 33 - 6 * bank}, {fx + len, 40 + 3 * b + wing * .25},
-             {fx + len + 2, 46 + 4 * b + wing * .45}, {fx + len - 2, 49 + 4 * b + wing * .45},
-             {fx + 7, 46 + 3 * b + wing * .25});
-        poly(kind == 3 ? 0xb7d9ed : deep, {fx + 1, 35}, {fx + 7, 34},
-             {fx + len - 1, 40 + 3 * b + wing * .25}, {fx + len + 1, 46 + 4 * b + wing * .45},
-             {fx + len - 2, 48 + 4 * b + wing * .45}, {fx + 8, 45 + 3 * b + wing * .25});
-        poly(kind == 3 ? 0xffffff : blue, {fx + 1, 35}, {fx + 7, 34},
-             {fx + len, 43 + 3 * b + wing * .25});
-    } else {
-        poly(ink, {31, 34 - 6 * bank}, {40, 32 - 6 * bank}, {46, 36}, {54, 40 + 2 * b},
-             {62, 44 + 4 * b + wing * .45}, {68, 46 + 5 * b + wing * .5},
-             {66, 48 + 5 * b + wing * .5}, {58, 49 + 5 * b + wing * .5},
-             {48, 46 + 4 * b + wing * .45}, {39, 41 + 2 * b});
-        poly(blue, {32, 34 - 5 * bank}, {41, 33 - 5 * bank}, {49, 39 + 2 * b},
-             {65, 46 + 5 * b + wing * .5}, {60, 47 + 5 * b + wing * .5},
-             {48, 44 + 4 * b + wing * .45}, {38, 39 + b});
-        poly(mid, {33, 34 - 5 * bank}, {41, 33 - 5 * bank}, {51, 40 + 3 * b + wing * .25},
-             {42, 36 + b});
-        poly(light, {48, 44 + 4 * b + wing * .45}, {59, 47 + 5 * b + wing * .5},
-             {66, 46 + 5 * b + wing * .5}, {61, 48 + 5 * b + wing * .5},
-             {55, 47 + 5 * b + wing * .5});
+    double wing = pose.sweep * 3 + 6 * bank + 9 * swim.fin;
+    {
+        double reach = kind == 0 ? 34 : kind == 1 ? 18 : 15;
+#define pectoral(c, ...)                                                                           \
+    do {                                                                                           \
+        Pt pts[] = {__VA_ARGS__};                                                                  \
+        int n = sizeof pts / sizeof(Pt);                                                           \
+        for (int i = 0; i < n; ++i) {                                                              \
+            double u = easeB((pts[i].x - 33) / reach);                                             \
+            pts[i].x = head + (pts[i].x - 33) * side + front * (6 + (span - 6) * u);               \
+            pts[i].y -= front * (1 + 3 * u - 2 * swim.slip);                                       \
+        }                                                                                          \
+        polygon(a, c, pts, n);                                                                     \
+    } while (0)
+        if (kind != 0) {
+            int fx = kind == 2 ? 37 : 32;
+            double len = (kind == 1 ? 18 : 12) + pose.sweep * 5;
+            pectoral(ink, {fx, 35 - 6 * bank}, {fx + 8, 33 - 6 * bank},
+                     {fx + len, 40 + 3 * b + wing * .25}, {fx + len + 2, 46 + 4 * b + wing * .45},
+                     {fx + len - 2, 49 + 4 * b + wing * .45}, {fx + 7, 46 + 3 * b + wing * .25});
+            pectoral(kind == 3 ? 0xb7d9ed : deep, {fx + 1, 35}, {fx + 7, 34},
+                     {fx + len - 1, 40 + 3 * b + wing * .25},
+                     {fx + len + 1, 46 + 4 * b + wing * .45},
+                     {fx + len - 2, 48 + 4 * b + wing * .45}, {fx + 8, 45 + 3 * b + wing * .25});
+            pectoral(kind == 3 ? 0xffffff : blue, {fx + 1, 35}, {fx + 7, 34},
+                     {fx + len, 43 + 3 * b + wing * .25});
+        } else {
+            pectoral(ink, {31, 34 - 6 * bank}, {40, 32 - 6 * bank}, {46, 36}, {54, 40 + 2 * b},
+                     {62, 44 + 4 * b + wing * .45}, {68, 46 + 5 * b + wing * .5},
+                     {66, 48 + 5 * b + wing * .5}, {58, 49 + 5 * b + wing * .5},
+                     {48, 46 + 4 * b + wing * .45}, {39, 41 + 2 * b});
+            pectoral(blue, {32, 34 - 5 * bank}, {41, 33 - 5 * bank}, {49, 39 + 2 * b},
+                     {65, 46 + 5 * b + wing * .5}, {60, 47 + 5 * b + wing * .5},
+                     {48, 44 + 4 * b + wing * .45}, {38, 39 + b});
+            pectoral(mid, {33, 34 - 5 * bank}, {41, 33 - 5 * bank}, {51, 40 + 3 * b + wing * .25},
+                     {42, 36 + b});
+            pectoral(light, {48, 44 + 4 * b + wing * .45}, {59, 47 + 5 * b + wing * .5},
+                     {66, 46 + 5 * b + wing * .5}, {61, 48 + 5 * b + wing * .5},
+                     {55, 47 + 5 * b + wing * .5});
+        }
     }
+#undef pectoral
     int eyeRise = round(bank * 7);
-    if (kind == 2) {
-        poly(ink, {29, 31 - eyeRise}, {31, 28 - eyeRise}, {34, 28 - eyeRise}, {35, 31 - eyeRise},
-             {33, 33 - eyeRise}, {30, 33 - eyeRise});
-        dot(a, 31, 30 - eyeRise, ice);
-        dot(a, 32, 30 - eyeRise, 0xffefbd);
-    } else {
-        poly(ink, {19, 31 - eyeRise}, {21, 29 - eyeRise}, {24, 29 - eyeRise}, {25, 32 - eyeRise},
-             {23, 34 - eyeRise}, {20, 33 - eyeRise});
-        dot(a, 21, 30 - eyeRise, 0xffefbd);
-        dot(a, 22, 30 - eyeRise, 0xffefbd);
-        dot(a, 21, 31 - eyeRise, ice);
-    }
-    if (kind == 0)
-        for (int i = 0; i < 3; i++) {
-            dot(a, 10 + i * 3, 26 - i, light);
-            dot(a, 11 + i * 3, 26 - i, mid);
+    if (front > 0) {
+        double center = head - (kind == 2 ? 1 : 11) * side;
+        for (int sign = -1; sign <= 1; sign += 2) {
+            double eye = center + sign * (radius - 5) * front;
+            if (sign < 0 && front < .83)
+                continue;
+            int ex = round(eye), ey = 31 - eyeRise;
+            for (int j = -2; j <= 2; ++j)
+                for (int i = -2; i <= 2; ++i)
+                    if (i * i + j * j <= 5)
+                        dot(a, ex + i, ey + j, 0x101f36);
+            dot(a, ex - 1, ey - 1, ice);
+            dot(a, ex, ey - 1, 0xffefbd);
+            if (kind == 1 && front > .78) {
+                poly(0xf3fcff, {ex - 3, 26}, {ex + 1, 24}, {ex + 4, 25}, {ex + 1, 28},
+                     {ex - 3, 28});
+            }
         }
-    if (school) {
+    } else {
+        if (kind == 2) {
+            poly(ink, {29, 31 - eyeRise}, {31, 28 - eyeRise}, {34, 28 - eyeRise},
+                 {35, 31 - eyeRise}, {33, 33 - eyeRise}, {30, 33 - eyeRise});
+            dot(a, 31, 30 - eyeRise, ice);
+            dot(a, 32, 30 - eyeRise, 0xffefbd);
+        } else {
+            poly(ink, {19, 31 - eyeRise}, {21, 29 - eyeRise}, {24, 29 - eyeRise},
+                 {25, 32 - eyeRise}, {23, 34 - eyeRise}, {20, 33 - eyeRise});
+            dot(a, 21, 30 - eyeRise, 0xffefbd);
+            dot(a, 22, 30 - eyeRise, 0xffefbd);
+            dot(a, 21, 31 - eyeRise, ice);
+        }
+        if (kind == 0)
+            for (int i = 0; i < 3; i++) {
+                dot(a, 10 + i * 3, 26 - i, light);
+                dot(a, 11 + i * 3, 26 - i, mid);
+            }
+    }
+    if (school && front < .5) {
         fish(a, 73 + 2 * b, 47 + 2 * v);
         fish(a, 89 + 2 * v, 51 - 2 * b);
         fish(a, 99 + b, 43 + 3 * v);
     }
-    if (spray >= 0 && spray < 1)
+    if (front < .5 && spray >= 0 && spray < 1)
         for (int i = -4; i <= 4; i++) {
             double q = spray - .035 * abs(i);
             if (q < 0)
@@ -222,7 +337,7 @@ static void drawWhale(Pixel *a, double t, int school, double spray, int skin, do
                 dot(a, x, y - 1, 0xe3ffff);
             }
         }
-    if (load >= .55) {
+    if (front < .5 && load >= .55) {
         for (int i = 0; i < (load >= .8 ? 6 : 3); i++) {
             double q = fmod(t * .21 + i * .37, 1);
             int x = 74 + q * 36, y = 35 + i % 3 * 4 + sin(t + i) * 2;
@@ -259,5 +374,6 @@ static void treat(Pixel *a, double t) {
 }
 
 static void whale(Pixel *a, double t, int school, double spray, int skin, double load, int kind) {
-    drawWhale(a, t, school, spray, skin, load, kind, (Breach){0});
+    drawSwimmingWhale(a, t, school, spray, skin, load, kind, (Breach){0},
+                      (SwimStyle){0, 0, 1, 0, 0});
 }

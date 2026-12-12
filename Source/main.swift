@@ -47,6 +47,8 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   let pixels = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
   deinit { pixels.deallocate() }
   var measurement = Measurement()
+  var turnAtEdge = true
+  var swimmingPose = Swimming()
   func mark(at index: Int32) -> NSImage { marks[Int(index)] }
   func resetHistory() {
     history.removeAll(keepingCapacity: true)

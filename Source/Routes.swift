@@ -90,6 +90,7 @@ extension SwiftWhale {
         y: sea.minY + sea.height * Double.random(in: 0.2...0.8))
       roamFrom(positionNow)
     }
+    swimmingPose = Swimming(right: right)
     if game != 0 {
       let initial = game
       game = 0
@@ -142,7 +143,7 @@ extension SwiftWhale {
     let u = travel / length
     let here = crossing(a, b, pass, u, Int32(lane), depth, base, bob)
     let ahead = crossing(a, b, pass, u + 1 / length, Int32(lane), depth, base, bob)
-    pitch = pitchForStep(here, ahead, pass)
+    pitch = pass.vertical ? (right ? 1.0 : -1.0) * pass.dir * 0.72 : pitchForStep(here, ahead, pass)
     travel += speed * dt / max(1, hypot(here.x - ahead.x, here.y - ahead.y))
     if travel >= length {
       priorScreen = screenIndex
@@ -230,7 +231,8 @@ extension SwiftWhale {
   func roam(_ dt: Double) -> CGPoint {
     if pathU >= 1 { planLeg() }
     var p = onCurve(pathU)
-    var dist = dt * max(26 * rate, speed * 1.12)
+    let cruise = max(26 * rate, speed * 1.12)
+    var dist = dt * cruise * (1 - 0.38 * swimmingPose.bank)
     for _ in 0..<12 {
       if dist <= 0 || pathU >= 1 { break }
       let du = min(0.01, 1 - pathU)
@@ -243,10 +245,18 @@ extension SwiftWhale {
     let ahead = onCurve(min(1, pathU + 0.015))
     let dx = ahead.x - p.x
     let dy = ahead.y - p.y
-    if abs(dx) > 0.15 && game != 2 && game != 4 { right = dx > 0 }
-    let angle = (right ? 1.0 : -1.0) * limit(atan2(dy, abs(dx)) * 0.8, -0.8, 0.8)
+    // Look along the tangent roughly half a turn ahead. Keep the previous
+    // heading through vertical runs instead of flickering on small x changes.
+    if game != 2 && game != 4 && dt > 0 {
+      let du = min(0.12, 0.015 * cruise * 0.46 / max(1, hypot(dx, dy)))
+      let future = min(0.985, pathU + du)
+      let a = onCurve(future)
+      let b = onCurve(future + 0.015)
+      if abs(b.x - a.x) > max(0.1, abs(b.y - a.y) * 0.04) { right = b.x > a.x }
+    }
+    let angle = limit(atan2(dy, abs(dx)) * 0.8, -0.8, 0.8)
     roamAngle += (angle - roamAngle) * min(1, dt * 5)
-    pitch = roamAngle
+    pitch = (right ? 1.0 : -1.0) * roamAngle
     return p
   }
 }

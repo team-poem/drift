@@ -7,9 +7,9 @@ extension SwiftWhale {
     k: Double
   ) {
 
-    drawWhale(
+    drawSwimmingWhale(
       pixels, phase, school && pose.weight < 0.16 ? 1 : 0, leap ? -1 : (age - breath) / 1.45,
-      Int32(skin), react && !leap ? load : 0, Int32(kind), pose)
+      Int32(skin), react && !leap ? load : 0, Int32(kind), pose, swimmingPose.style(phase, pose))
     sprayImage = nil
     if leap && game != 0 && impactSet && pose.impact < 0.80 {
       let w = Int(SW)
@@ -41,7 +41,7 @@ extension SwiftWhale {
     if loveUntil > time {
       heart(pixels, Int32(27 + 3 * sin(time * 6)), Int32(6 + 6 * (loveUntil - time)))
     }
-    if look > 0.25 && game == 0 {
+    if look > 0.25 && game == 0 && !swimmingPose.turning {
       let eye: Int32 = kind == 2 ? 32 : 22
       let dx = (mouse.x - positionNow.x) * (right ? -1.0 : 1.0)
       let ex = Int32(round(limit(dx / (18 * scale) + 1, -1, 1)))
@@ -54,7 +54,7 @@ extension SwiftWhale {
       dot(pixels, eye + ex, 30 + ey, 0x122039)
       dot(pixels, eye + ex, 31 + ey, 0x122039)
     }
-    if right {
+    if swimmingPose.facingRight {
       for y in 0..<Int(H) {
         let row = pixels.advanced(by: y * Int(W))
         for i in 0..<(Int(W) / 2) {
@@ -74,7 +74,9 @@ extension SwiftWhale {
     if game == 4 || game == 2 {
       box = image.insetBy(dx: -ceil(image.width * 0.08), dy: -ceil(image.height * 0.59))
     } else if abs(pitch) > 0.001 {
-      box = image.insetBy(dx: -ceil(image.width * 0.075), dy: -ceil(image.height * 0.57))
+      // Grow in steps so a small head movement doesn't resize the panel every frame.
+      let tilt = min(1, ceil(abs(pitch) * 4) / 4)
+      box = image.insetBy(dx: -ceil(image.width * 0.075), dy: -ceil(image.width * tilt * 0.5))
     }
     if sprayImage != nil { box = box.union(sprayRect) }
     CATransaction.begin()
@@ -90,6 +92,8 @@ extension SwiftWhale {
       let calibrated = i == Int(alignment.side)
       let body = calibrated ? mapBox(alignment, image, true) : image
       var rect = calibrated ? mapBox(alignment, box, true).integral : box
+      rect.origin.x = round(rect.origin.x)
+      rect.origin.y = round(rect.origin.y)
       let r = physical[i].frame
       rect.origin.x = limit(rect.minX, r.minX, r.maxX - rect.width)
       rect.origin.y = limit(rect.minY, r.minY, r.maxY - rect.height)
