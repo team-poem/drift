@@ -8,7 +8,7 @@ Drift is a macOS menu bar app. A tiny pixel whale swims across your desktop, fli
 
 ## Get started
 
-The Swift version is available [from source](#build-from-source). The [Drift 0.1.0 download](https://github.com/team-poem/drift/releases/download/v0.1.0/Drift-0.1.0.zip) contains the original Objective-C app for macOS 13 or later on Apple silicon or Intel. Unzip the file, move **Drift.app** to Applications, and open it.
+[Download Drift 0.1.1](https://github.com/team-poem/drift/releases/download/v0.1.1/Drift-0.1.1.zip) for macOS 13 or later on Apple silicon or Intel. Quit Drift if it’s running, unzip the download, then move **Drift.app** to Applications and open it. If you’re upgrading from 0.1.0, Drift keeps your settings and display adjustments.
 
 The download has an ad hoc signature and hasn’t been notarized by Apple. If macOS blocks it, you can [build Drift from source](#build-from-source).
 
@@ -41,6 +41,12 @@ Draw a circle around the whale with your pointer. It’ll roll onto its side, le
 
 For a 20-second game, click **Hearts**. Let the whale catch up to your pointer to score a heart, then move away and see how many you can collect.
 
+## Watch your whale turn
+
+![A humpback climbing, turning to face you, and gliding back down](docs/images/Swimming.gif)
+
+The whale beats its tail harder on the way up and glides on the way down. As it turns, you’ll see it face you for a moment before its tail swings around. Try switching between the orca and the sperm whale in **Settings → Species** to see how their rhythms differ.
+
 ## Swim between displays
 
 ![A whale swimming up to a higher display](docs/images/climb.gif)
@@ -67,8 +73,6 @@ cd drift
 sh Source/build.sh
 open Drift.app
 ```
-
-The Swift build uses the same preferences as 0.1.0. On first launch it also imports missing whale preferences and display adjustments from the earlier local build. It leaves your existing settings in place.
 
 See the [test instructions](Source/README.md#run-the-tests) to check display routes, network counters, and the app on your desktop.
 
