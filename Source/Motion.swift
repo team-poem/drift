@@ -1,0 +1,140 @@
+import AppKit
+import QuartzCore
+
+extension SwiftWhale {
+  func advance() {
+    let t = CACurrentMediaTime()
+    let age = t - start
+    let dt = min(0.15, t - last)
+    last = t
+    if t >= readAt {
+      if blocked() || (panel?.isVisible == true && panel?.isOnActiveSpace == false) {
+        restart(10)
+        return
+      }
+      sample()
+      readAt = t + 4
+    }
+    if watchKeys && t - keyAt >= 0.5 {
+      let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+      focus = min(15, max(0, focus + (t - keyAt) * (idle < 2 ? 1 : -4)))
+      keyAt = t
+    }
+    speed += (desired() - speed) * min(1, dt * 3)
+    var mouse = pointer()
+    var step = dt * gestures(mouse, time: t, delta: dt)
+    var elapsed = max(0, t - playStart)
+    if game == 0 && queued != 0 {
+      let action = queued
+      queued = 0
+      trigger(action)
+      elapsed = 0
+    }
+    var pose = Breach()
+    let leap = game == 2 || game == 4
+    if game == 1 { step *= 1 - 0.78 * smooth(elapsed / 0.25) * smooth((3 - elapsed) / 0.35) }
+    if leap {
+      pose = breachPose(elapsed, game == 4 ? 1 : 0, game == 4 ? turnSign : 1)
+      step *= 1 + pose.drive * (limit(67 * base / max(1, speed), 0.55, 3) - 1)
+    }
+    if game == 3 { step = 0 }
+    if returnStart != 0 { step *= smooth((t - returnStart) / 0.8) }
+    if lane != 3 && next < 0 && game != 0 {
+      step *= smooth((sea.width - x - 45 * base) / (120 * base))
+    }
+    if lane != 3 && game != 3 && (next < 0 || entering) {
+      x += step * speed
+      if entering && x >= sea.width / 2 { entering = false }
+    }
+    pitch = 0
+    phase += dt * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate) * (1 - 0.62 * look)
+    scale += (target - scale) * dt * 0.5
+    let bob = sin(age * 0.32) * 9 + sin(phase - 0.8) * 2
+    var p = CGPoint(
+      x: right ? sea.minX + x : sea.maxX - x,
+      y: laneY(displays[screenIndex], Int32(lane), depth) + bob)
+    if lane == 3 && game != 3 {
+      p = roam(step)
+      p.y += bob * 0.46
+    } else if game != 3 && next >= 0 && !entering {
+      p = swim(step, bob: bob)
+    }
+    if returnStart != 0 && game != 3 {
+      let q = smooth((t - returnStart) / returnDuration)
+      p.x = returnFrom.x + (p.x - returnFrom.x) * q
+      p.y = returnFrom.y + (p.y - returnFrom.y) * q
+      pitch *= q
+      if q >= 1 { returnStart = 0 }
+    }
+    #if DRIFT_TEST
+      if game == 3 {
+        mouse = CGPoint(x: sea.midX + Double(Int(elapsed) % 2) * 120, y: sea.minY + 140)
+      }
+    #endif
+    let direction: Double = right ? 1 : -1
+    if game == 1 {
+      let q = min(1, elapsed / 3)
+      let a = q * Double.pi
+      p.y += 8 * scale * sin(a * 3) * sin(a)
+      pitch += direction * 0.14 * sin(a * 2) * sin(a)
+      if q >= 1 { game = 0 }
+    } else if leap {
+      let area = displays[screen(at: p)].safe
+      let lift = pose.lift * jumpHeight
+      if pose.impact >= -0.055 && !impactSet {
+        impactPoint = CGPoint(x: p.x + direction * 12 * scale, y: p.y - 6 * scale)
+        impactSet = true
+      }
+      p.y +=
+        lift > 0
+        ? min(lift, max(0, area.maxY - p.y - 55 * scale))
+        : max(lift, min(0, area.minY - p.y + 25 * scale))
+      pitch = pitch * (1 - pose.weight) + direction * (jumpHeight >= 0 ? 1 : -1) * pose.pitch
+      if elapsed >= breachDuration(game == 4 ? 1 : 0) {
+        game = 0
+        pose = Breach()
+      }
+    } else if game == 3 {
+      follow(mouse, age: elapsed, dt: dt)
+      p = CGPoint(x: sea.minX + chaseX, y: sea.minY + chaseY)
+      if elapsed >= 20 {
+        resultUntil = t + 5
+        let defaults = prefs
+        defaults.set(Int(score), forKey: "lastScore")
+        defaults.set(max(Int(score), defaults.integer(forKey: "bestScore")), forKey: "bestScore")
+        game = 0
+        resume(at: p, time: t)
+      }
+    }
+    if holding {
+      p = grabbed
+      if dragging {
+        p.x += mouse.x - pressed.x
+        p.y += mouse.y - pressed.y
+      }
+      pitch = 0
+    }
+    if look > 0.001 && game == 0 && !dragging {
+      pitch += direction * look * limit((mouse.y - p.y) / 90, -0.22, 0.22)
+    }
+    positionNow = p
+    let near = abs(mouse.x - p.x) < 56 * scale + 44 && abs(mouse.y - p.y) < 30 * scale + 26
+    let active = game != 0 || look > 0.05 || holding || touch.hover > 0 || abs(touch.angleSum) > 0.5
+    let fade = active ? 1.0 : near ? 0.22 : dim && focus > 7 ? 0.48 : 1
+    attenuation += (fade - attenuation) * min(1, dt * (near ? 8 : 4))
+    if game == 0 && diving == 0 && !dim && watchKeys && focus > 12 { diving = t }
+    let dive = diving == 0 ? 0 : smooth((t - diving) / 0.58)
+    if dive >= 1
+      || (lane != 3 && !holding && game == 0 && next < 0 && x > sea.width + 112 * scale * 0.52)
+    {
+      restart(0.15 + max(diving == 0 ? 0 : 12, UserDefaults.standard.double(forKey: "interval")))
+      return
+    }
+    let k = round(scale * 112) / 112
+    let box = CGRect(
+      x: round(p.x - 56 * k), y: round(p.y - 30 * k - dive * 42), width: 112 * k,
+      height: round(60 * k))
+    paint(pose, leap: leap, age: age, time: t, elapsed: elapsed, mouse: mouse, k: k)
+    present(box, alpha: opacity * attenuation * smooth(age / 0.85) * (1 - dive))
+  }
+}

@@ -13,7 +13,7 @@ typedef struct {
     Counter prior[32];
     int count, n;
     double time, down[60], up[60], stamps[60];
-    BOOL ready, failed;
+    bool ready, failed;
 } Traffic;
 static void rates(Traffic *r, Counter *c, int count, double stamp) {
     double seconds = stamp - r->time;
@@ -82,13 +82,4 @@ static void sampleTraffic(Traffic *r, double stamp) {
     }
     free(data);
     rates(r, items, count, stamp);
-}
-static NSString *rateText(double rate) {
-    if (rate < 1000)
-        return [NSString stringWithFormat:@"%.0f B/s", rate];
-    if (rate < 1e6)
-        return [NSString stringWithFormat:@"%.1f KB/s", rate / 1000];
-    if (rate < 1e9)
-        return [NSString stringWithFormat:@"%.2f MB/s", rate / 1e6];
-    return [NSString stringWithFormat:@"%.2f GB/s", rate / 1e9];
 }

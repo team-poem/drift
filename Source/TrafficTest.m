@@ -27,7 +27,6 @@ int main() {
         assert(!t.ready && !t.failed);
         rates(&t, NULL, -1, 102);
         assert(t.failed);
-        assert([rateText(1500000) isEqual:@"1.50 MB/s"]);
         puts("traffic tests passed");
     }
 }

@@ -1,0 +1,12 @@
+#import <Cocoa/Cocoa.h>
+#import "Whale.h"
+static double smooth(double t) {
+    t = fmin(1, fmax(0, t));
+    return t*t*(3-2*t);
+}
+#import "Alignment.h"
+#import "Traffic.h"
+#import "Gesture.h"
+static double downloadAt(const Traffic *r, int i) { return r->down[i]; }
+static double uploadAt(const Traffic *r, int i) { return r->up[i]; }
+static double timeAt(const Traffic *r, int i) { return r->stamps[i]; }

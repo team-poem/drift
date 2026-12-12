@@ -6,7 +6,7 @@ typedef struct {
     BOOL inRing;
 } Gesture;
 enum { Pat = 1, Spin = 2 };
-static int observe(Gesture *g, double dx, double dy, double time, double dt) {
+static int observeGesture(Gesture *g, double dx, double dy, double time, double dt) {
     int event = 0;
     BOOL over = fabs(dx) < 52 && fabs(dy) < 22;
     g->hover = over ? fmin(2, g->hover + dt) : 0;
@@ -57,26 +57,3 @@ static int observe(Gesture *g, double dx, double dy, double time, double dt) {
     }
     return event;
 }
-@protocol WhaleControl
-- (void)whaleEvent:(NSEvent *)event;
-@end
-@interface WhaleSurface : NSView
-@property(nonatomic, weak) id<WhaleControl> handler;
-@end
-@implementation WhaleSurface
-- (BOOL)acceptsFirstMouse:(NSEvent *)event {
-    return YES;
-}
-- (BOOL)mouseDownCanMoveWindow {
-    return NO;
-}
-- (void)mouseDown:(NSEvent *)event {
-    [self.handler whaleEvent:event];
-}
-- (void)mouseDragged:(NSEvent *)event {
-    [self.handler whaleEvent:event];
-}
-- (void)mouseUp:(NSEvent *)event {
-    [self.handler whaleEvent:event];
-}
-@end

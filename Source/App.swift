@@ -1,0 +1,246 @@
+import AppKit
+import IOKit.ps
+import QuartzCore
+
+func now() -> Double { CACurrentMediaTime() }
+
+func bitmap(_ pixels: UnsafePointer<Pixel>) -> CGImage? {
+  let bytes = Data(bytes: pixels, count: Int(W * H) * 4)
+  guard let provider = CGDataProvider(data: bytes as CFData) else { return nil }
+  return CGImage(
+    width: Int(W), height: Int(H), bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: Int(W) * 4,
+    space: CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: [
+      .byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue),
+    ], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+}
+func thumbnail(_ skin: Int, _ kind: Int) -> NSImage {
+  let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
+  defer { buffer.deallocate() }
+  whale(buffer, -0.65, 0, -1, Int32(skin), 0, Int32(kind))
+  return NSImage(cgImage: bitmap(buffer)!, size: CGSize(width: 112, height: 60))
+}
+func battery() -> (charging: Bool, level: Int)? {
+  guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+    let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
+  else { return nil }
+  for source in sources {
+    guard
+      let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+      d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+      let cap = d[kIOPSMaxCapacityKey] as? Double, cap > 0,
+      let current = d[kIOPSCurrentCapacityKey] as? Double
+    else { continue }
+    return (d[kIOPSIsChargingKey] as? Bool ?? false, Int(round(100 * current / cap)))
+  }
+  return nil
+}
+func memoryUsed() -> Double? {
+  let host = mach_host_self()
+  defer { mach_port_deallocate(mach_task_self_, host) }
+  var vm = vm_statistics64()
+  var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: vm) / 4)
+  let n = Int(count)
+  let result = withUnsafeMutablePointer(to: &vm) { p in
+    p.withMemoryRebound(to: integer_t.self, capacity: n) {
+      host_statistics64(host, HOST_VM_INFO64, $0, &count)
+    }
+  }
+  guard result == KERN_SUCCESS else { return nil }
+  return (Double(vm.active_count) + Double(vm.wire_count) + Double(vm.compressor_page_count))
+    * Double(vm_kernel_page_size)
+}
+final class Surface: NSView {
+  weak var app: SwiftWhale?
+  override var mouseDownCanMoveWindow: Bool { false }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with e: NSEvent) { app?.handle(e) }
+  override func mouseUp(with e: NSEvent) { app?.handle(e) }
+  override func mouseDragged(with e: NSEvent) { app?.handle(e) }
+}
+func floatingPanel() -> NSPanel {
+  let w = NSPanel(
+    contentRect: CGRect(x: 0, y: 0, width: 112, height: 60),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+  w.isOpaque = false
+  w.backgroundColor = .clear
+  w.hasShadow = false
+  w.ignoresMouseEvents = true
+  w.hidesOnDeactivate = false
+  w.level = .floating
+  w.animationBehavior = .none
+  w.sharingType = .none
+  w.collectionBehavior = [.moveToActiveSpace, .fullScreenNone, .ignoresCycle, .transient]
+  w.becomesKeyOnlyIfNeeded = true
+  return w
+}
+extension SwiftWhale {
+  func panel(at i: Int, create: Bool) -> NSPanel? {
+    if windows[i] == nil && create {
+      let w = floatingPanel()
+      let v = Surface(frame: w.contentView!.bounds)
+      v.app = self
+      v.layer = CALayer()
+      v.wantsLayer = true
+      v.layer?.masksToBounds = true
+      for _ in 0..<2 {
+        let layer = CALayer()
+        layer.magnificationFilter = .nearest
+        layer.minificationFilter = .nearest
+        v.layer?.addSublayer(layer)
+      }
+      w.contentView = v
+      windows[i] = w
+    }
+    return windows[i]
+  }
+  func applicationDidFinishLaunching(_ note: Notification) {
+    let keys = [
+      "size", "alpha", "interval", "mode", "number", "animate", "pace", "focus", "direct", "react",
+      "species", "skin", "fish", "lane", "paused", "bestScore", "lastScore",
+    ]
+    if let id = Bundle.main.bundleIdentifier, id == "com.team-poem.drift",
+      !prefs.bool(forKey: "importedLocalPreferences")
+        && !CommandLine.arguments.contains("--measure")
+    {
+      let old = prefs.persistentDomain(forName: "local.drift.pixelwhale") ?? [:]
+      let existing = prefs.persistentDomain(forName: id) ?? [:]
+      for (key, value) in old
+      where existing[key] == nil && (keys.contains(key) || key.hasPrefix("alignment-v1-")) {
+        prefs.set(value, forKey: key)
+      }
+      prefs.set(true, forKey: "importedLocalPreferences")
+    }
+    prefs.register(defaults: [
+      "size": 100, "alpha": 88, "interval": 0,
+      "mode": (prefs.object(forKey: "focus") as? Bool == false ? 0 : 1), "number": true,
+      "animate": true, "pace": 100, "focus": true, "direct": true, "react": true,
+    ])
+    setupStatus()
+    let ws = NSWorkspace.shared.notificationCenter
+    for n in [
+      NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.screensDidSleepNotification,
+      NSWorkspace.screensDidWakeNotification, NSWorkspace.willSleepNotification,
+      NSWorkspace.didWakeNotification, NSWorkspace.sessionDidResignActiveNotification,
+      NSWorkspace.sessionDidBecomeActiveNotification,
+      NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+    ] { ws.addObserver(self, selector: #selector(change), name: n, object: nil) }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(change), name: NSApplication.didChangeScreenParametersNotification,
+      object: nil)
+    for name in ["com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
+      DistributedNotificationCenter.default().addObserver(
+        self, selector: #selector(change), name: Notification.Name(name), object: nil)
+    }
+    paused = prefs.bool(forKey: "paused")
+    monitor()
+    restart(0.25)
+    if CommandLine.arguments.contains("--align") { alignDisplays() }
+    if CommandLine.arguments.contains("--measure") {
+      Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.measure() }
+    }
+    #if DRIFT_TEST
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.exercise() }
+    #endif
+  }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+    recall()
+    return false
+  }
+  @objc func change(_ n: Notification) {
+    calibration?.window.close()
+    switch n.name {
+    case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification: sleeping = true
+    case NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification:
+      sleeping = false
+      awake = true
+    case Notification.Name("com.apple.screenIsLocked"),
+      NSWorkspace.sessionDidResignActiveNotification:
+      locked = true
+    case Notification.Name("com.apple.screenIsUnlocked"),
+      NSWorkspace.sessionDidBecomeActiveNotification:
+      locked = false
+    default: break
+    }
+    monitor()
+    game = 0
+    first = true
+    restart(1.3)
+  }
+  func blocked() -> Bool {
+    NSApp.currentSystemPresentationOptions.contains(.fullScreen)
+      || CGDisplayIsInMirrorSet(CGMainDisplayID()) != 0
+  }
+  func restart(_ delay: Double) {
+    sprayImage = nil
+    clearTouch()
+    timer?.invalidate()
+    timer = nil
+    for case let w? in windows where w.isVisible { w.orderOut(nil) }
+    swimming = false
+    guard !aligning && !paused && !sleeping && !locked else { return }
+    timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+      self?.begin()
+    }
+    timer?.tolerance = min(delay * 0.1, 4)
+  }
+  func configure() {
+    func int(_ key: String, _ allowed: ClosedRange<Int>) -> Int {
+      min(allowed.upperBound, max(allowed.lowerBound, prefs.integer(forKey: key)))
+    }
+    showNumber = prefs.bool(forKey: "number")
+    animate =
+      prefs.bool(forKey: "animate") && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    status.length = showNumber ? 74 : 28
+    direct = prefs.bool(forKey: "direct")
+    react = prefs.bool(forKey: "react")
+    rate = Double(int("pace", 65...140)) / 100
+    kind = int("species", 0...3)
+    skin = int("skin", 0...4)
+    companions = int("fish", 0...2)
+    lane = int("lane", 0...3)
+    watchKeys = prefs.bool(forKey: "focus") && prefs.integer(forKey: "mode") != 0
+    dim = prefs.integer(forKey: "mode") == 1
+    base = Double(int("size", 75...160)) / 100
+    opacity = Double(int("alpha", 1...100)) / 100
+  }
+  func desired() -> Double { rate * (react ? 12 + 92 * load : 23) }
+  func sample() {
+    school = companions == 1 || (companions == 0 && battery()?.charging == true)
+    target = base
+    if react, let bytes = memoryUsed() {
+      target = base * (0.92 + 0.24 * min(1, bytes / Double(ProcessInfo.processInfo.physicalMemory)))
+    }
+  }
+}
+struct Measurement { var index = 0, previous = 0.0, stamp = 0.0 }
+extension SwiftWhale {
+  func measure() {
+    var vm = task_vm_info()
+    var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: vm) / 4)
+    let n = Int(count)
+    _ = withUnsafeMutablePointer(to: &vm) { p in
+      p.withMemoryRebound(to: integer_t.self, capacity: n) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    let t = now()
+    let cpu = Double(clock()) / Double(CLOCKS_PER_SEC)
+    let m = measurement
+    let usage = m.index == 0 ? Double.nan : 100 * (cpu - m.previous) / (t - m.stamp)
+    let box = panel?.frame ?? .zero
+    let line = String(
+      format:
+        "%.2f MiB footprint, %.2f%% CPU, visible=%d, timer=%g, clickThrough=%d, key=%d, size=%.0fx%.0f, system=%@\n",
+      Double(vm.phys_footprint) / 1_048_576, usage, panel?.isVisible == true ? 1 : 0,
+      timer?.timeInterval ?? 0, panel?.ignoresMouseEvents == true ? 1 : 0,
+      panel?.isKeyWindow == true ? 1 : 0, box.width, box.height, status.button?.title ?? "")
+    FileHandle.standardError.write(Data(line.utf8))
+    measurement = Measurement(index: m.index + 1, previous: cpu, stamp: t)
+    if measurement.index == 5 {
+      paused = true
+      restart(0)
+    }
+    if measurement.index == 9 { NSApp.terminate(nil) }
+  }
+}

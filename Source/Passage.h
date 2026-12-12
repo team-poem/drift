@@ -3,9 +3,9 @@ typedef struct {
     NSRect frame, safe;
 } Display;
 typedef struct {
-    BOOL vertical;
+    bool vertical;
     double edge, lo, hi, dir;
-    BOOL calibrated;
+    bool calibrated;
     double crossingY;
 } Passage;
 static double limit(double v, double lo, double hi) {

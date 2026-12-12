@@ -8,9 +8,9 @@ Drift is a macOS menu bar app. A tiny pixel whale swims across your desktop, fli
 
 ## Get started
 
-[Download Drift 0.1.0](https://github.com/team-poem/drift/releases/download/v0.1.0/Drift-0.1.0.zip) for macOS 13 or later on Apple silicon or Intel. Unzip the file, move **Drift.app** to Applications, and open it.
+The Swift version is available [from source](#build-from-source). The [Drift 0.1.0 download](https://github.com/team-poem/drift/releases/download/v0.1.0/Drift-0.1.0.zip) contains the original Objective-C app for macOS 13 or later on Apple silicon or Intel. Unzip the file, move **Drift.app** to Applications, and open it.
 
-This build has an ad hoc signature and hasn’t been notarized by Apple. If macOS blocks it, you can [build Drift from source](#build-from-source).
+The download has an ad hoc signature and hasn’t been notarized by Apple. If macOS blocks it, you can [build Drift from source](#build-from-source).
 
 Look for the whale near the bottom of your screen. Move the pointer back and forth along its back to see a few hearts. Ordinary clicks go through to the app underneath.
 
@@ -57,7 +57,9 @@ See the [user guide](Source/README.md) for login settings, display alignment, an
 
 ## Build from source
 
-Install Xcode or the Xcode Command Line Tools, then run these commands in Terminal.
+Drift uses Swift and AppKit. The pixel renderer, gesture detection, display geometry, and network counters use C helpers imported through `Source/Engine.h`. The build produces one app for Apple silicon and Intel.
+
+Install Xcode or the Xcode Command Line Tools, quit any running copy of Drift, then run these commands in Terminal.
 
 ```sh
 git clone https://github.com/team-poem/drift.git
@@ -65,6 +67,10 @@ cd drift
 sh Source/build.sh
 open Drift.app
 ```
+
+The Swift build uses the same preferences as 0.1.0. On first launch it also imports missing whale preferences and display adjustments from the earlier local build. It leaves your existing settings in place.
+
+See the [test instructions](Source/README.md#run-the-tests) to check display routes, network counters, and the app on your desktop.
 
 ## License
 

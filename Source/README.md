@@ -53,3 +53,15 @@ sh Source/build.sh
 ```
 
 Drift prints its memory footprint and CPU use every two seconds, switches to menu bar mode after 10 seconds, and exits after 18 seconds. The first CPU value is `nan` because there’s no earlier reading to compare it with. Here, 100% means one full CPU core. The figures exclude WindowServer.
+
+## Run the tests
+
+From the repository root, run the following commands in a macOS desktop session. The first two tests check display geometry and traffic calculations. The Swift test briefly shows the whale, dashboard, and settings. It checks calibration when two compatible displays are connected and writes light and dark dashboard previews to the temporary folder.
+
+```sh
+out=$(mktemp -d)
+clang -framework Cocoa Source/RouteTest.m -o "$out/routes" && "$out/routes"
+clang -framework Cocoa Source/TrafficTest.m -o "$out/traffic" && "$out/traffic"
+test_app=$(sh Source/build.sh --test)
+(cd "$out" && "$test_app")
+```
