@@ -165,6 +165,8 @@
       print(
         "Dashboard, settings, gestures, animation, focus timer and 30000 free-swim samples passed. Displays visited:",
         visited.count)
+      exerciseGrowth()
+      prefs.removePersistentDomain(forName: testDomain)
       NSApp.terminate(nil)
     }
   }

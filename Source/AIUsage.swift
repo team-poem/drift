@@ -1,0 +1,413 @@
+import CoreServices
+import Foundation
+
+/// New usage only. Subscribe to file changes without scanning the user's session history.
+final class AIUsage {
+  static let providers = ["Claude Code", "Codex", "Gemini CLI", "Cursor", "Other"]
+  static func detail(_ provider: String) -> String {
+    switch provider {
+    case "Claude Code": return "Local Claude Code sessions"
+    case "Codex": return "Local Codex sessions"
+    case "Gemini CLI": return "Saved Gemini CLI chats with token counts"
+    case "Cursor": return "Requires a bridge to cursor.jsonl"
+    default: return "Append usage records to usage.jsonl"
+    }
+  }
+
+  typealias Receive = (String, Int, Int) -> Void
+  private var stream: FSEventStreamRef?
+  var isWatching: Bool { stream != nil }
+  private var generation = 0
+  private let queue = DispatchQueue(label: "com.team-poem.drift.usage", qos: .utility)
+  private let home: URL
+  private let env: [String: String]
+  init(
+    home: URL = FileManager.default.homeDirectoryForCurrentUser,
+    environment: [String: String] = ProcessInfo.processInfo.environment
+  ) {
+    self.home = home
+    self.env = environment.filter {
+      ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"].contains($0.key)
+    }
+  }
+
+  // Only watch providers selected in Drift. The app never edits their configurations.
+  func start(enabled: Set<String>, receive: @escaping Receive) {
+    stop()
+    let selected = enabled.intersection(Self.providers)
+    guard !selected.isEmpty else { return }
+    let token = generation
+    let reader = Reader(home: home, env: env, enabled: selected) {
+      [weak self] provider, fresh, cached in
+      DispatchQueue.main.async { [weak self] in
+        guard self?.generation == token else { return }
+        receive(provider, fresh, cached)
+      }
+    }
+    var context = FSEventStreamContext(
+      version: 0, info: Unmanaged.passUnretained(reader).toOpaque(),
+      retain: { p in
+        _ = Unmanaged<Reader>.fromOpaque(p!).retain()
+        return p
+      },
+      release: { p in Unmanaged<Reader>.fromOpaque(p!).release() }, copyDescription: nil)
+    let flags = FSEventStreamCreateFlags(
+      kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes)
+    let observer = FSEventStreamCreate(
+      nil,
+      { _, info, _, raw, _, _ in
+        guard let info else { return }
+        let reader = Unmanaged<Reader>.fromOpaque(info).takeUnretainedValue()
+        let paths = unsafeBitCast(raw, to: NSArray.self) as? [String] ?? []
+        for path in Set(paths) { autoreleasepool { reader.changed(path) } }
+      }, &context, reader.watchPaths as CFArray,
+      FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, flags)
+    guard let observer else { return }
+    FSEventStreamSetDispatchQueue(observer, queue)
+    if FSEventStreamStart(observer) {
+      stream = observer
+    } else {
+      FSEventStreamInvalidate(observer)
+      FSEventStreamRelease(observer)
+    }
+  }
+
+  func stop() {
+    generation += 1
+    guard let stream else { return }
+    FSEventStreamStop(stream)
+    FSEventStreamInvalidate(stream)
+    FSEventStreamRelease(stream)
+    self.stream = nil
+  }
+  deinit { stop() }
+}
+
+private typealias Record = [String: Any]
+
+private struct Count {
+  var fresh = 0, cached = 0
+  var positive: Bool { fresh > 0 || cached > 0 }
+  func delta(_ old: Count) -> Count {
+    Count(fresh: max(0, fresh - old.fresh), cached: max(0, cached - old.cached))
+  }
+  static func + (a: Count, b: Count) -> Count {
+    Count(fresh: a.fresh + b.fresh, cached: a.cached + b.cached)
+  }
+}
+
+private func tokens(_ record: Record, _ key: String) -> Int {
+  guard let value = record[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+    value.doubleValue >= 0, value.doubleValue <= 1_000_000_000,
+    value.doubleValue.rounded() == value.doubleValue
+  else { return 0 }
+  return value.intValue
+}
+
+private struct CursorState {
+  let inode: UInt64
+  var offset: UInt64
+  var lastTotal: Count?
+  var ignoringPartial = false
+}
+
+private final class Reader {
+  var roots = [String: String]()
+  var bridges = [String: String]()
+  private var files = [String: CursorState]()
+  private var messageCounts = [Int: Count]()
+  private var order = [Int]()
+  private var eviction = 0
+  private let start: Date
+  private let receive: AIUsage.Receive
+  private let withFraction = ISO8601DateFormatter()
+  private let withoutFraction = ISO8601DateFormatter()
+  private let maxBytes = 4 * 1024 * 1024
+
+  var watchPaths: [String] {
+    Array(
+      Set(
+        Array(roots.values)
+          + bridges.values.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path }))
+  }
+
+  init(
+    home: URL, env: [String: String], enabled: Set<String>, start: Date = Date(),
+    receive: @escaping AIUsage.Receive
+  ) {
+    self.start = start
+    self.receive = receive
+    withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let fm = FileManager.default
+    for provider in enabled {
+      let url: URL
+      switch provider {
+      case "Claude Code": url = home.appendingPathComponent(".claude/projects")
+      case "Codex": url = home.appendingPathComponent(".codex/sessions")
+      case "Gemini CLI": url = home.appendingPathComponent(".gemini/tmp")
+      default:
+        let folder = home.appendingPathComponent("Library/Application Support/Drift")
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.resolvingSymlinksInPath().appendingPathComponent(
+          provider == "Cursor" ? "cursor.jsonl" : "usage.jsonl")
+        bridges[provider] = file.path
+        if let meta = try? fm.attributesOfItem(atPath: file.path),
+          let size = meta[.size] as? UInt64, let inode = meta[.systemFileNumber] as? UInt64
+        {
+          files[file.path] = CursorState(inode: inode, offset: size)
+        }
+        continue
+      }
+      let key =
+        provider == "Codex"
+        ? "CODEX_HOME" : provider == "Claude Code" ? "CLAUDE_CONFIG_DIR" : "GEMINI_CLI_HOME"
+      let alternate = env[key].flatMap { path -> URL? in
+        guard path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path).appendingPathComponent(
+          provider == "Gemini CLI" ? ".gemini/tmp" : url.lastPathComponent)
+      }
+      roots[provider] = (alternate ?? url).resolvingSymlinksInPath().path
+    }
+  }
+
+  private func qualifying(_ row: Record) -> Bool {
+    guard let iso = row["timestamp"] as? String else { return false }
+    guard let date = withFraction.date(from: iso) ?? withoutFraction.date(from: iso) else {
+      return false
+    }
+    return date >= start
+  }
+
+  // Keep only hashed identifiers and counters. Claude streams can rewrite a message's usage.
+  private func increment(_ value: Count, provider: String, id: Any?, include: Bool) -> Count {
+    guard value.positive, let name = id as? String, !name.isEmpty else { return Count() }
+    var h = Hasher()
+    h.combine(provider)
+    h.combine(name)
+    let key = h.finalize()
+    let prior = messageCounts[key] ?? Count()
+    if messageCounts[key] == nil {
+      if order.count < 4096 {
+        order.append(key)
+      } else {
+        messageCounts.removeValue(forKey: order[eviction])
+        order[eviction] = key
+        eviction = (eviction + 1) % order.count
+      }
+    }
+    let extra = value.delta(prior)
+    messageCounts[key] = prior + extra
+    return include ? extra : Count()
+  }
+
+  private func codex(_ record: Record) -> Count {
+    let input = tokens(record, "input_tokens")
+    let cached = min(input, tokens(record, "cached_input_tokens"))
+    // Reasoning tokens are already included in the output.
+    return Count(fresh: input - cached + tokens(record, "output_tokens"), cached: cached)
+  }
+
+  private func decode(_ row: Record, source: String, cursor: inout CursorState) -> Count {
+    switch source {
+    case "Codex":
+      guard let payload = row["payload"] as? Record, payload["type"] as? String == "token_count",
+        let info = payload["info"] as? Record, let total = info["total_token_usage"] as? Record
+      else { return Count() }
+      let current = codex(total)
+      let previous = cursor.lastTotal
+      guard current.positive else { return Count() }
+      cursor.lastTotal = current
+      guard qualifying(row) else { return Count() }
+      if let previous {
+        return current.delta(previous)
+      }
+      // An existing file may contain a large amount of history before our bounded tail.
+      return (info["last_token_usage"] as? Record).map(codex) ?? Count()
+    case "Claude Code":
+      guard row["type"] as? String == "assistant", let message = row["message"] as? Record,
+        let usage = message["usage"] as? Record
+      else { return Count() }
+      let fresh =
+        tokens(usage, "input_tokens") + tokens(usage, "cache_creation_input_tokens")
+        + tokens(usage, "output_tokens")
+      let value = Count(fresh: fresh, cached: tokens(usage, "cache_read_input_tokens"))
+      return increment(
+        value, provider: source, id: message["id"] ?? row["requestId"], include: qualifying(row))
+    case "Gemini CLI":
+      if let messages = row["messages"] as? [Record] {
+        return messages.reduce(Count()) { sum, message in sum + gemini(message) }
+      }
+      return gemini(row)
+    default:
+      let input = tokens(row, "input")
+      let cached = min(input, tokens(row, "cached"))
+      let value = Count(fresh: input - cached + tokens(row, "output"), cached: cached)
+      return increment(
+        value, provider: source, id: row["id"], include: row["timestamp"] == nil || qualifying(row))
+    }
+  }
+
+  private func gemini(_ message: Record) -> Count {
+    guard message["type"] as? String == "gemini", let usage = message["tokens"] as? Record else {
+      return Count()
+    }
+    let input = tokens(usage, "input")
+    let cached = min(input, tokens(usage, "cached"))
+    let value = Count(
+      fresh: input - cached + tokens(usage, "output") + tokens(usage, "thoughts"), cached: cached)
+    return increment(value, provider: "Gemini CLI", id: message["id"], include: qualifying(message))
+  }
+
+  func changed(_ rawPath: String) {
+    // FSEvents reports the physical /private/var path even when Foundation uses /var.
+    let path = rawPath.hasPrefix("/private/var/") ? String(rawPath.dropFirst(8)) : rawPath
+    let url = URL(fileURLWithPath: path)
+    let snapshot = url.pathExtension == "json"
+    guard snapshot || url.pathExtension == "jsonl" else { return }
+    let source: String
+    if let bridge = bridges.first(where: { $0.value == path }) {
+      source = bridge.key
+    } else if let root = roots.first(where: { path.hasPrefix($0.value + "/") }) {
+      source = root.key
+      if source == "Gemini CLI" {
+        guard url.lastPathComponent.hasPrefix("session-"),
+          url.deletingLastPathComponent().lastPathComponent == "chats"
+        else { return }
+      } else if snapshot {
+        return
+      }
+    } else {
+      return
+    }
+    guard url.resolvingSymlinksInPath().path == path,
+      let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+      attrs[.type] as? FileAttributeType == .typeRegular,
+      let size = attrs[.size] as? UInt64, let inode = attrs[.systemFileNumber] as? UInt64
+    else { return }
+    var cursor = files[path] ?? CursorState(inode: inode, offset: 0)
+    if cursor.inode != inode || cursor.offset > size || snapshot {
+      cursor = CursorState(inode: inode, offset: 0)
+    }
+    guard size > cursor.offset, !snapshot || size <= maxBytes else { return }
+    if size - cursor.offset > maxBytes {
+      cursor.offset = size - UInt64(maxBytes)
+      cursor.ignoringPartial = true
+    }
+    guard let file = try? FileHandle(forReadingFrom: url) else { return }
+    defer { try? file.close() }
+    do { try file.seek(toOffset: cursor.offset) } catch { return }
+    guard let data = try? file.read(upToCount: Int(size - cursor.offset)) else { return }
+    var total = Count()
+    if snapshot {
+      guard let json = try? JSONSerialization.jsonObject(with: data) as? Record else { return }
+      total = decode(json, source: source, cursor: &cursor)
+    } else {
+      var startIndex = 0
+      for i in data.indices where data[i] == 10 {
+        defer { startIndex = i + 1 }
+        if cursor.ignoringPartial {
+          cursor.ignoringPartial = false
+          continue
+        }
+        let line = data[startIndex..<i]
+        if source == "Codex" && line.range(of: Data("\"token_count\"".utf8)) == nil { continue }
+        if source == "Claude Code" && line.range(of: Data("\"usage\"".utf8)) == nil { continue }
+        autoreleasepool {
+          if let row = try? JSONSerialization.jsonObject(with: line) as? Record {
+            total = total + decode(row, source: source, cursor: &cursor)
+          }
+        }
+      }
+      cursor.offset += UInt64(startIndex)
+      if files.count >= 256 && files[path] == nil,
+        let old = files.keys.first(where: { !bridges.values.contains($0) })
+      {
+        files[old] = nil
+      }
+      files[path] = cursor
+    }
+    if total.positive { receive(source, total.fresh, total.cached) }
+  }
+}
+
+#if DRIFT_TEST
+  extension AIUsage {
+    static func selfTest() {
+      let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: home) }
+      var sums = [String: Count]()
+      func write(_ url: URL, _ line: String, _ append: Bool = false) {
+        try! FileManager.default.createDirectory(
+          at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data(line.utf8)
+        if append {
+          let h = try! FileHandle(forWritingTo: url)
+          _ = try! h.seekToEnd()
+          try! h.write(contentsOf: bytes)
+          try! h.close()
+        } else {
+          try! bytes.write(to: url)
+        }
+      }
+      let bridge = home.appendingPathComponent("Library/Application Support/Drift/usage.jsonl")
+      write(bridge, "{\"id\":\"old\",\"input\":99999}\n")
+      let observer = Reader(
+        home: home, env: [:], enabled: Set(providers),
+        start: Date(timeIntervalSince1970: 1_735_689_600)
+      ) { name, fresh, cached in
+        sums[name] = sums[name, default: Count()] + Count(fresh: fresh, cached: cached)
+      }
+      let claude = home.appendingPathComponent(".claude/projects/demo/demo.jsonl")
+      let gemini = home.appendingPathComponent(".gemini/tmp/demo/chats/session-demo.json")
+      let codex = home.appendingPathComponent(".codex/sessions/2026/12/01/session.jsonl")
+      let old = "2024-01-01T00:00:00.000Z"
+      let new = "2026-01-01T00:00:00.000Z"
+      func anthropic(_ date: String, _ id: String, _ out: Int) -> String {
+        "{\"timestamp\":\"\(date)\",\"type\":\"assistant\",\"message\":{\"id\":\"\(id)\",\"usage\":{\"input_tokens\":100,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":300,\"output_tokens\":\(out)}}}\n"
+      }
+      func openAI(_ date: String, _ input: Int, _ cached: Int, _ output: Int) -> String {
+        "{\"timestamp\":\"\(date)\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":\(input),\"cached_input_tokens\":\(cached),\"output_tokens\":\(output),\"reasoning_output_tokens\":50}}}}\n"
+      }
+      write(claude, anthropic(old, "old", 90) + anthropic(new, "fresh", 5))
+      observer.changed(claude.path)
+      write(claude, anthropic(new, "fresh", 7) + anthropic(new, "fresh", 7), true)
+      observer.changed(claude.path)
+      precondition(sums["Claude Code"]?.fresh == 127 && sums["Claude Code"]?.cached == 300)
+      write(codex, openAI(old, 100, 30, 40) + openAI(new, 210, 90, 60) + openAI(new, 210, 90, 60))
+      observer.changed(codex.path)
+      precondition(sums["Codex"]?.fresh == 70 && sums["Codex"]?.cached == 60)
+      write(
+        gemini,
+        "{\"messages\":[{\"type\":\"gemini\",\"timestamp\":\"\(new)\",\"id\":\"g\",\"tokens\":{\"input\":60,\"output\":10,\"thoughts\":15,\"cached\":50}}]}"
+      )
+      observer.changed(gemini.path)
+      observer.changed(gemini.path)
+      precondition(sums["Gemini CLI"]?.fresh == 35 && sums["Gemini CLI"]?.cached == 50)
+      write(bridge, "bad\n{\"id\":\"t\",\"input\":", true)
+      observer.changed(bridge.path)
+      precondition(sums["Other"] == nil)
+      write(bridge, "200,\"output\":20,\"cached\":30}\n", true)
+      observer.changed(bridge.path)
+      observer.changed(bridge.path)
+      precondition(sums["Other"]?.fresh == 190 && sums["Other"]?.cached == 30)
+      for _ in 0..<2 {
+        try! UsageBridge.append(["other", "request-2", "420", "50", "200"], home: home)
+        observer.changed(bridge.path)
+      }
+      precondition(sums["Other"]?.fresh == 460 && sums["Other"]?.cached == 230)
+      let cursor = bridge.deletingLastPathComponent().appendingPathComponent("cursor.jsonl")
+      try! UsageBridge.append(["cursor", "new-id", "20", "5"], home: home)
+      observer.changed(cursor.path)
+      precondition(sums["Cursor"]?.fresh == 25)
+      precondition((try? UsageBridge.append(["other", "id", "50", "1", "60"], home: home)) == nil)
+      precondition((try? UsageBridge.append(["invalid", "id", "1", "1"], home: home)) == nil)
+      let disabled = Reader(home: home, env: [:], enabled: []) { _, _, _ in
+        preconditionFailure("Disabled source")
+      }
+      disabled.changed(claude.path)
+      print(
+        "Synthetic usage, cached tokens, partial lines, history exclusion and duplicate checks passed."
+      )
+    }
+  }
+#endif

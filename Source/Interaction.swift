@@ -48,6 +48,7 @@ extension SwiftWhale {
       if action != game { queued = action }
       return
     }
+    if trick != 8 { reward { $0.play() } }
     game = action
     playStart = now()
     focus = 0
@@ -73,6 +74,7 @@ extension SwiftWhale {
         up >= 85
         ? min((game == 4 ? 164 : 109) * base, up)
         : -min((game == 4 ? 142 : 96) * base, max(0, down))
+      if growing && lookState.stage == 0 { jumpHeight *= 0.76 }
     }
   }
   func handle(_ event: NSEvent) {
@@ -81,7 +83,7 @@ extension SwiftWhale {
   }
   func handleTouch(_ type: NSEvent.EventType, _ m: CGPoint, _ option: Bool, _ t: Double) {
     if type == .leftMouseDown {
-      guard option && game == 0 && direct else { return }
+      guard option && game == 0 && trick == 0 && direct else { return }
       holding = true
       dragging = false
       pressed = m
@@ -119,15 +121,16 @@ extension SwiftWhale {
     }
     let dx = (m.x - positionNow.x) / scale
     let dy = (m.y - positionNow.y) / scale
-    let armed = direct && option && abs(dx) < 52 && abs(dy) < 22 && game == 0
+    let armed = trick == 0 && direct && option && abs(dx) < 52 && abs(dy) < 22 && game == 0
     let ignore = !(armed || holding)
     for case let w? in windows where w.ignoresMouseEvents != ignore {
       w.ignoresMouseEvents = ignore
     }
-    if direct && !holding && game == 0 && clickDue == 0 && !down {
+    if direct && !holding && trick == 0 && game == 0 && clickDue == 0 && !down {
       let action = observeGesture(&touch, dx, dy, t, dt)
       if touch.hover >= 0.98 { hoverUntil = t + 0.45 }
       if action == Pat {
+        reward { $0.play() }
         loveUntil = t + 1.35
         hoverUntil = t + 0.7
       }
@@ -141,12 +144,12 @@ extension SwiftWhale {
     let stopped = holding || armed || clickDue != 0 || hoverUntil > t
     let engaged = stopped || loveUntil > t
     look += ((engaged && game == 0 ? 1 : 0) - look) * min(1, dt * 8)
-    if engaged || game != 0 {
+    if engaged || game != 0 || trick != 0 {
       focus = 0
       diving = 0
     }
     let fast =
-      swimmingPose.turning || abs(swimmingPose.slope) > 0.22 || game != 0 || holding
+      trick != 0 || swimmingPose.turning || abs(swimmingPose.slope) > 0.22 || game != 0 || holding
       || loveUntil > t || returnStart != 0 || abs(touch.angleSum) > 1
     if fast != quick || (game == 2 || game == 4) != highCadence {
       quick = fast

@@ -15,6 +15,7 @@ final class Settings: NSObject, NSWindowDelegate {
     login = NSButton(checkboxWithTitle: "Open Drift at login", target: nil, action: nil)
   let system = NSButton(title: "Open Login Items", target: nil, action: nil)
   var note: NSTextField!
+  weak var speciesPicker: NSPopUpButton?
   init(_ app: SwiftWhale) {
     self.app = app
     super.init()
@@ -58,8 +59,9 @@ final class Settings: NSObject, NSWindowDelegate {
           item.image = image
         }
       }
+      if key == "species" { speciesPicker = popup }
       popup.identifier = NSUserInterfaceItemIdentifier(key)
-      popup.selectItem(withTag: app.prefs.integer(forKey: key))
+      popup.selectItem(withTag: key == "species" ? app.kind : app.prefs.integer(forKey: key))
       popup.target = self
       popup.action = #selector(change)
       root.addSubview(popup)
@@ -89,6 +91,10 @@ final class Settings: NSObject, NSWindowDelegate {
     note = label(root, "", 29, 61, 440)
     note.font = .systemFont(ofSize: 11)
     note.textColor = .secondaryLabelColor
+    let growth = NSButton(
+      title: "Whale Journey…", target: app, action: #selector(SwiftWhale.openJourney))
+    growth.frame = CGRect(x: 22, y: 13, width: 160, height: 32)
+    root.addSubview(growth)
     let done = NSButton(title: "Done", target: window, action: #selector(NSWindow.performClose(_:)))
     done.keyEquivalent = "\r"
     done.frame = CGRect(x: 369, y: 13, width: 94, height: 32)
@@ -101,16 +107,23 @@ final class Settings: NSObject, NSWindowDelegate {
     window.makeKeyAndOrderFront(nil)
   }
   func updatePreview() {
-    preview.image = thumbnail(app.skin, app.kind)
+    speciesPicker?.selectItem(withTag: app.kind)
+    preview.image = app.lookState.icon(skin: app.skin, kind: app.kind)
+    let k = min(app.base, 1.58)
     preview.frame = CGRect(
-      x: 244 - 56 * app.base, y: 553 - 30 * app.base, width: 112 * app.base, height: 60 * app.base)
+      x: 244 - 56 * k, y: 553 - 30 * k, width: 112 * k, height: 60 * k)
   }
   func windowDidBecomeKey(_ notification: Notification) { refreshLogin() }
   func windowWillClose(_ notification: Notification) { app.settings = nil }
   @objc func change(_ c: NSButton) {
     guard let key = c.identifier?.rawValue else { return }
     let value = (c as? NSPopUpButton)?.selectedItem?.tag ?? c.state.rawValue
-    app.prefs.set(value, forKey: key)
+    if key == "species" && app.growing {
+      app.journey.setSpecies(value)
+      app.applyProfile()
+    } else {
+      app.prefs.set(value, forKey: key)
+    }
     if key == "mode" { app.prefs.set(value != 0, forKey: "focus") }
     let lane = app.lane
     app.configure()
@@ -122,6 +135,7 @@ final class Settings: NSObject, NSWindowDelegate {
       app.resume(at: app.positionNow, time: now())
     }
     updatePreview()
+    if key == "skin" { app.refreshJourney() }
     if key == "animate" || key == "number" {
       app.monitor()
       return

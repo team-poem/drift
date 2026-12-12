@@ -50,7 +50,8 @@ extension SwiftWhale {
     pitch = 0
     swimmingPose.beat(age: age, dt: dt, species: kind, load: react ? load : 0)
     phase +=
-      dt * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate) * (1 - 0.62 * look)
+      dt * ageTempo * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate)
+      * (1 - 0.62 * look)
     scale += (target - scale) * dt * 0.5
     let bob = sin(age * 0.32) * 9 + sin(phase - 0.8) * 2
     var p = CGPoint(
@@ -131,17 +132,21 @@ extension SwiftWhale {
     if look > 0.001 && game == 0 && !dragging {
       pitch += direction * look * limit((mouse.y - p.y) / 90, -0.22, 0.22)
     }
+    var reveal = 1.0
+    if trick != 0 { moveStep(t, &p, &pose, mouse, &reveal) }
     positionNow = p
     let near = abs(mouse.x - p.x) < 56 * scale + 44 && abs(mouse.y - p.y) < 30 * scale + 26
-    let active = game != 0 || look > 0.05 || holding || touch.hover > 0 || abs(touch.angleSum) > 0.5
+    let active =
+      trick != 0 || game != 0 || look > 0.05 || holding || touch.hover > 0
+      || abs(touch.angleSum) > 0.5
     let fade = active ? 1.0 : near ? 0.22 : dim && focus > 7 ? 0.48 : 1
     attenuation += (fade - attenuation) * min(1, dt * (near ? 8 : 4))
-    if game == 0 && diving == 0 && !dim && watchKeys && focus > 12 { diving = t }
+    if game == 0 && trick == 0 && diving == 0 && !dim && watchKeys && focus > 12 { diving = t }
     let dive = diving == 0 ? 0 : smooth((t - diving) / 0.58)
     if dive >= 1
       || (lane != 3 && !holding && game == 0 && next < 0 && x > sea.width + 112 * scale * 0.52)
     {
-      restart(0.15 + max(diving == 0 ? 0 : 12, UserDefaults.standard.double(forKey: "interval")))
+      restart(0.15 + max(diving == 0 ? 0 : 12, prefs.double(forKey: "interval")))
       return
     }
     let k = round(scale * 112) / 112
@@ -149,6 +154,7 @@ extension SwiftWhale {
       x: p.x - 56 * k, y: p.y - 30 * k - dive * 42, width: 112 * k,
       height: round(60 * k))
     paint(pose, leap: leap, age: age, time: t, elapsed: elapsed, mouse: mouse, k: k)
-    present(box, alpha: opacity * attenuation * smooth(age / 0.85) * (1 - dive))
+    if growing { updateBuddy(box, t, elapsed) }
+    present(box, alpha: reveal * opacity * attenuation * smooth(age / 0.85) * (1 - dive))
   }
 }

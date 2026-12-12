@@ -80,6 +80,7 @@ extension SwiftWhale {
     if deadline > 0 && remaining == 0 {
       deadline = 0
       finished = t + 12
+      reward { $0.focus() }
       if swimming && game == 0 { breath = t - start }
     }
     var title = showNumber ? " " + (valid ? percent : "–") : ""
@@ -98,7 +99,8 @@ extension SwiftWhale {
     networkItem?.title = networkText
     clockItem?.title = clockTitle
     chart?.needsDisplay = true
-    (popover?.contentViewController?.view as? Dashboard)?.update()
+    checkEvolution()
+    (popover?.contentViewController?.view as? DriftTabs)?.update()
   }
   @objc func toggle() {
     game = 0
@@ -202,6 +204,7 @@ extension SwiftWhale {
     if mode == 0 {
       add(paused ? "Show Whale on Desktop" : "Show in Menu Bar Only", #selector(toggle))
     }
+    add("Whale Journey…", #selector(openJourney))
     add("Bring Whale Back", #selector(recall))
     add("Align Displays…", #selector(alignDisplays))
     if mode == 0 { add("Whale Settings…", #selector(options)).keyEquivalent = "," }
@@ -223,7 +226,7 @@ extension SwiftWhale {
     }
     let p = NSPopover()
     let vc = NSViewController()
-    vc.view = Dashboard(self)
+    vc.view = DriftTabs(self)
     p.contentViewController = vc
     p.animates = false
     p.behavior = .transient

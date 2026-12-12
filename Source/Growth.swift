@@ -1,0 +1,163 @@
+import AppKit
+
+let growthWidths = [68.0, 88, 112, 140, 150, 168]
+let displayModes = ["Natural growth", "Compact growth", "Fixed size", "Forever baby"]
+let providerColors = [0xef956d, 0x67c8ff, 0xbb98ff, 0xbac9d9, 0xffe5ac]
+
+struct WhaleLook {
+  var stage = 2, route = 0
+  var seed: UInt32 = 0, accent: UInt32 = 0
+  var width = 112.0
+  init() {}
+  init(_ w: WhaleProfile, mode: Int, accent: UInt32) {
+    stage = mode == 3 ? 0 : w.stage
+    route = w.route
+    seed = w.seed
+    self.accent = accent
+    let lo = Journey.milestones[stage]
+    let hi = min(5, stage + 1)
+    let fraction = limit(Double(w.level - lo) / Double(max(1, Journey.milestones[hi] - lo)), 0, 1)
+    width = growthWidths[stage] + (growthWidths[hi] - growthWidths[stage]) * fraction * 0.65
+    if mode == 1 { width = min(100, width * 0.82) }
+    if mode == 2 { width = 112 }
+    if mode == 3 { width = 68 }
+  }
+  func icon(skin: Int, kind: Int, phase: Double = -0.65) -> NSImage {
+    let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
+    defer { buffer.deallocate() }
+    drawLifeWhale(
+      buffer, phase, 0, -1, Int32(skin), 0, Int32(kind), Breach(),
+      SwimStyle(front: 0, slip: 0, power: 1, curl: 0, fin: 0), Int32(stage), Int32(route), seed,
+      accent)
+    return NSImage(cgImage: bitmap(buffer)!, size: CGSize(width: 112, height: 60))
+  }
+}
+
+extension SwiftWhale {
+  var ageTempo: Double {
+    switch lookState.stage {
+    case 0: return 1.36
+    case 1: return 1.16
+    case 2: return 1
+    default: return 0.82
+    }
+  }
+  var sources: Set<String> {
+    Set(prefs.stringArray(forKey: "sources") ?? []).intersection(AIUsage.providers)
+  }
+  var growthMode: Int { min(3, max(0, prefs.integer(forKey: "growthMode"))) }
+  var growthLook: WhaleLook {
+    guard growing else { return WhaleLook() }
+    return WhaleLook(
+      journey.whale, mode: growthMode, accent: prefs.bool(forKey: "noMarkings") ? 0 : journey.accent
+    )
+  }
+  func connectUsage() {
+    let enabled: Set<String> =
+      growing && !CommandLine.arguments.contains("--measure") ? sources : []
+    // Keep the offsets and pending events of any source that stays connected.
+    for key in Set(usage.keys).subtracting(enabled) { usage.removeValue(forKey: key)?.stop() }
+    for key in enabled where usage[key] == nil {
+      #if DRIFT_TEST
+        let reader = AIUsage(home: testHome, environment: [:])
+      #else
+        let reader = AIUsage()
+      #endif
+      usage[key] = reader
+      reader.start(enabled: [key]) { [weak self, weak reader] source, tokens, cached in
+        guard let self, let reader, self.usage[source] === reader, self.growing else { return }
+        self.reward { $0.tokens(source, tokens, cached) }
+      }
+    }
+  }
+  func enableGrowth(_ enabled: Bool) {
+    growing = enabled
+    prefs.set(enabled, forKey: "growthEnabled")
+    if enabled { journey.begin() }
+    applyProfile()
+    connectUsage()
+  }
+  func applyProfile() {
+    pendingShow = false
+    lookState = growthLook
+    companionImage = nil
+    trick = 0
+    if growing { kind = journey.whale.species }
+    configure()
+    sample()
+    depth = 47 * base + rest * 34
+    if swimming && !holding && game == 0 { resume(at: positionNow, time: now()) }
+    settings?.updatePreview()
+    refreshJourney()
+  }
+  func refreshJourney() {
+    (popover?.contentViewController?.view as? DriftTabs)?.update()
+    logbook?.refresh()
+  }
+  func reward(_ work: (Journey) -> Void) {
+    guard growing else { return }
+    let before = journey.whale
+    work(journey)
+    let after = journey.whale
+    if after.level > before.level && !prefs.bool(forKey: "quietEvolution")
+      && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && focus < 2
+    {
+      sparkUntil = now() + 2
+    }
+    if before.stage != after.stage { pendingShow = true }
+    if !pendingShow && (trick != 8 || evolutionSurfaced) {
+      lookState = growthLook
+      updateSize()
+      if before.level != after.level { settings?.updatePreview() }
+    }
+    refreshJourney()
+  }
+  func updateSize() {
+    let old = base
+    base = Double(min(160, max(75, prefs.integer(forKey: "size")))) / 100 * lookState.width / 112
+    if abs(old - base) > 0.0001 {
+      depth = 47 * base + rest * 34
+      sample()
+    }
+  }
+  func checkEvolution() {
+    guard growing && pendingShow else { return }
+    let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    if swimming && !reduced && !prefs.bool(forKey: "quietEvolution") {
+      guard
+        game == 0 && !holding && !aligning && !swimmingPose.turning && trick == 0 && focus < 2
+          && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 2
+      else { return }
+      evolutionSurfaced = false
+      trick = 8
+      trickStart = now()
+      sparkUntil = trickStart + 3
+    } else {
+      lookState = growthLook
+      updateSize()
+      settings?.updatePreview()
+    }
+    pendingShow = false
+  }
+  @objc func openJourney() { showLog(0) }
+  func showLog(_ page: Int) {
+    popover?.close()
+    if logbook == nil { logbook = Logbook(self) }
+    logbook?.show(page)
+  }
+}
+extension SwiftWhale {
+  var partner: Int {
+    get {
+      guard
+        partnerIndex >= 0 && journey.pod.indices.contains(partnerIndex)
+          && partnerIndex != journey.active
+      else { return -1 }
+      return partnerIndex
+    }
+    set {
+      partnerIndex = newValue
+      prefs.set(newValue + 1, forKey: "podPartner")
+    }
+  }
+}

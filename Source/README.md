@@ -2,6 +2,8 @@
 
 Click the whale in the menu bar to open the dashboard. Right-click or Control-click it for the full menu, including **How to Play** and **Quit Drift**.
 
+Select **Whale → Preview stages** to see how a calf grows. **Start growing** opens your whale’s profile. See [Raise a whale in Drift](Growth.md) to learn how to earn XP, [connect AI tools](AIUsage.md), or pause growth.
+
 ## Set up your whale
 
 Open **Settings** and choose a humpback, orca, sperm whale, or beluga. All four are included. Try changing the beluga’s color and watch its fins and belly in the preview.
@@ -10,7 +12,7 @@ Open **Settings** and choose a humpback, orca, sperm whale, or beluga. All four 
 - **While typing** lets the whale keep swimming, fade, or dive out of sight. By default, it fades after about seven seconds of continuous typing.
 - **Open Drift at login** is off by default. If macOS asks for approval, click **Open Login Items** and allow Drift. Clear the checkbox in Drift to stop it from opening at login.
 
-Before sharing your screen, click **Hide**. Drift can’t detect every screen sharing app. The menu bar whale stays visible and system monitoring continues until you quit.
+Before sharing your screen, click **Hide**. Drift can’t detect every screen sharing app. The menu bar whale stays visible. System monitoring and any AI connections you enabled continue while the desktop whale is hidden.
 
 ## If the whale ignores a gesture
 
@@ -52,11 +54,11 @@ sh Source/build.sh
 ./Drift.app/Contents/MacOS/Drift --measure
 ```
 
-Drift prints its memory footprint and CPU use every two seconds, switches to menu bar mode after 10 seconds, and exits after 18 seconds. The first CPU value is `nan` because there’s no earlier reading to compare it with. Here, 100% means one full CPU core. The figures exclude WindowServer.
+Drift prints its memory footprint and CPU use every two seconds, switches to menu bar mode after 10 seconds, and exits after 18 seconds. The first CPU value is `nan` because there’s no earlier reading to compare it with. Here, 100% means one full CPU core. The figures exclude WindowServer. Drift disables AI file monitoring for this measurement.
 
 ## Run the tests
 
-From the repository root, run the following commands in a macOS desktop session. The first two tests check display geometry and traffic calculations. The Swift test briefly shows the whale, dashboard, and settings. It checks calibration when two compatible displays are connected and writes light and dark dashboard previews to the temporary folder.
+From the repository root, run the following commands in a macOS desktop session. The first two tests check display geometry and traffic calculations. The Swift test briefly shows the whale, dashboard, and settings. It checks calibration when two compatible displays are connected and writes dashboard and growth previews to the temporary folder. It uses temporary settings and synthetic usage files to check XP, duplicate records, file changes, evolution, adoption, and saved progress. Run it in a normal macOS login session so the test can receive local file change events.
 
 ```sh
 out=$(mktemp -d)

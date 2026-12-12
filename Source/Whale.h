@@ -41,14 +41,16 @@ static void fish(Pixel *a, int x, int y) {
 }
 // Logical pixels, nose to the left. The wave travels down the spine.
 #include "Breach.h"
+#include "LifeArt.h"
 typedef struct {
     double front, slip, power, curl, fin;
 } SwimStyle;
 
 // Project the head and tail separately. A turning whale has a round chest
 // even when its spine points straight at the viewer.
-static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int skin, double load,
-                              int kind, Breach pose, SwimStyle swim) {
+static void drawLifeWhale(Pixel *a, double t, int school, double spray, int skin, double load,
+                          int kind, Breach pose, SwimStyle swim, int stage, int route,
+                          unsigned seed, unsigned accent) {
     memset(a, 0, W * H * 4);
     static const Pixel palettes[][6] = {
         {0x101f40, 0x19325b, 0x204878, 0x31699a, 0x539bc0, 0x99dfe6},
@@ -57,11 +59,14 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
         {0x59283d, 0x9e3f52, 0xcd5a58, 0xe88966, 0xffc785, 0xffefcc},
         {0x253757, 0x809bbc, 0xaac8df, 0xcde4ef, 0xe6f8ff, 0xffffff}};
     const Pixel *colors = palettes[skin >= 0 && skin < 5 ? skin : 0];
-    Pixel ink = colors[0], deep = colors[1], blue = colors[2], mid = colors[3], light = colors[4],
-          ice = colors[5];
+    LifeArt art = lifeArt(colors, stage, route, seed, accent);
+    Pixel ink = art.ink, deep = art.deep, blue = art.blue, mid = art.mid, light = art.light,
+          ice = art.ice;
+    int tops[W] = {0}, bottoms[W] = {0};
     double bank = pose.roll;
     double front = swim.front, side = sqrt(fmax(0, 1 - front * front));
     double head = 55.5 - 22.5 * side, radius = kind == 2 ? 18 : kind == 3 ? 14 : 16;
+    radius += 2 * art.youth + art.age;
     double left = head - hypot(29 * side, radius * front);
     double tail = 55.5 + 34.5 * side + 16 * swim.slip;
     double end = fmax(head + radius * front, tail);
@@ -72,13 +77,14 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
            tip = ty - 7 + 5 * sin(t - .85) * swim.power * (1 - .7 * pose.weight) + 6 * pose.flex;
     double fan = fabs(bank) * 9 + front * 3;
     tip += 2 * bank;
+    double flukeScale = 1 - art.youth * .26 + art.age * .08;
 // Flukes spread across the view while the spine foreshortens.
 #define fluke(c, ...)                                                                              \
     do {                                                                                           \
         Pt pts[] = {__VA_ARGS__};                                                                  \
         int n = sizeof pts / sizeof(Pt);                                                           \
         for (int i = 0; i < n; ++i)                                                                \
-            pts[i].x = tail + (pts[i].x - 90) * (1 - .18 * front);                                 \
+            pts[i].x = tail + (pts[i].x - 90) * (1 - .18 * front) * flukeScale;                    \
         polygon(a, c, pts, n);                                                                     \
     } while (0)
     fluke(ink, {78, ty + 1}, {81, tip + 3}, {78 - fan * .35, tip - 3 + fan * .4}, {85, tip - 2},
@@ -89,13 +95,20 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
     fluke(mid, {80, tip - 2}, {86, tip}, {90, tip + 4}, {85, tip + 1}, {82, tip + 1});
     fluke(light, {93, tip + 5}, {102, tip + 2 - fan * .72}, {105, tip + 2 - fan * .8},
           {99, tip + 4});
+    if (art.stage >= 3) {
+        fluke(art.mark, {94, tip + 4}, {106, tip + 2 - fan * .8}, {100, tip + 4 - fan * .5},
+              {98, tip + 5});
+        fluke(ice, {81, tip - 2}, {86, tip}, {88, tip + 2}, {84, tip});
+    }
 #undef fluke
 #define dorsal(c, ...)                                                                             \
     do {                                                                                           \
         Pt pts[] = {__VA_ARGS__};                                                                  \
         int n = sizeof pts / sizeof(Pt);                                                           \
-        for (int i = 0; i < n; ++i)                                                                \
+        for (int i = 0; i < n; ++i) {                                                              \
             pts[i].x = head + (pts[i].x - 33) * side;                                              \
+            pts[i].y += (22 - pts[i].y) * art.youth * .46;                                         \
+        }                                                                                          \
         polygon(a, c, pts, n);                                                                     \
     } while (0)
     if (kind == 1) {
@@ -107,12 +120,16 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
         dorsal(mid, {53, 24}, {59, 20}, {64, 19}, {61, 22}, {64, 26});
     }
 #undef dorsal
+    if (art.stage >= 4)
+        lifeCrest(a, art, head, side, t, bank);
     double far = pose.sweep * 2 - 9 * bank;
     // Sweep the far fin outward as the near fin rotates into view.
     double span = kind == 0 ? 37 : kind == 1 ? 29 : 24;
     double root = head - 6 * front;
     double tipX = head - span * front + (-18 + pose.sweep * 6) * side;
     double tipY = 49 + far + front * (-8 + 3 * b - 2 * swim.slip) + 5 * swim.fin;
+    tipX = root + (tipX - root) * (1 - .33 * art.youth + .09 * art.age);
+    tipY = 37 + (tipY - 37) * (1 - .25 * art.youth);
     double elbow = root + (tipX - root) * .54;
     poly(ink, {root - 4, 36}, {elbow, 44 - 9 * front}, {tipX, tipY - 3 * front},
          {tipX + 4, tipY + 1}, {elbow + 2, tipY + 1}, {root + 5, 40});
@@ -154,6 +171,7 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
                 u *= 1 - facing;
             }
         }
+        r *= 1 + (.23 * art.youth + .08 * art.age) * (1 - u);
         double center = 30 - 2 * u + bend;
         int top = round(center - 12 * r), bottom = round(center + 14 * r);
         if (kind == 2 && x < 44) {
@@ -171,6 +189,10 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
         }
         if (bottom <= top)
             continue;
+        if (col >= 0 && col < W) {
+            tops[col] = top;
+            bottoms[col] = bottom;
+        }
         for (int y = top; y <= bottom; y++) {
             int d = y - top, h = bottom - y;
             double f = d / (double)(bottom - top);
@@ -196,7 +218,7 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
                     c = h < 3 ? mid : light;
             }
             if (kind == 1) {
-                c = f < .14 ? deep : 0x101827;
+                c = f < .14 ? deep : art.route ? whaleMix(0x101827, deep, 39) : 0x101827;
                 if (d == 1)
                     c = mid;
                 if ((x < 58 && y > 34 + .09 * x + 2 * sin(x * .13) - 9 * roll) ||
@@ -235,11 +257,22 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
                         : kind == 2                                 ? mid
                                     : (col % 4 ? 0x9bcbd5 : 0x699bb7);
             }
+            if (kind == 3 && art.route && f > .2 && h > 0)
+                c = whaleMix(c, mid, 18);
+            if (art.stage >= 3 && d == 1 && x < 52)
+                c = ice;
+            if (art.stage >= 4 && d == 2 && x < 38)
+                c = art.mark;
             if (!d || !h || col == first || (front > .9 && col == last))
                 c = ink;
-            dot(a, col, y, c);
+            if (art.route == 5 && d > 1 && h > 1 && col >= 0 && col < W && y >= 0 && y < H)
+                a[y * W + col] = 0xca000000 | whaleMix(0, c, 79);
+            else
+                dot(a, col, y, c);
         }
     }
+    if (art.count)
+        lifeSpots(a, art, kind, side, bank, head, end, tops, bottoms);
     double wing = pose.sweep * 3 + 6 * bank + 9 * swim.fin;
     {
         double reach = kind == 0 ? 34 : kind == 1 ? 18 : 15;
@@ -251,6 +284,8 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
             double u = easeB((pts[i].x - 33) / reach);                                             \
             pts[i].x = head + (pts[i].x - 33) * side + front * (6 + (span - 6) * u);               \
             pts[i].y -= front * (1 + 3 * u - 2 * swim.slip);                                       \
+            pts[i].x = head + (pts[i].x - head) * (1 - .37 * art.youth + .16 * art.age);           \
+            pts[i].y = 34 + (pts[i].y - 34) * (1 - .25 * art.youth + .07 * art.age);               \
         }                                                                                          \
         polygon(a, c, pts, n);                                                                     \
     } while (0)
@@ -290,10 +325,13 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
             if (sign < 0 && front < .83)
                 continue;
             int ex = round(eye), ey = 31 - eyeRise;
-            for (int j = -2; j <= 2; ++j)
-                for (int i = -2; i <= 2; ++i)
-                    if (i * i + j * j <= 5)
-                        dot(a, ex + i, ey + j, 0x101f36);
+            if (art.stage < 2)
+                lifeEye(a, ex, ey, art);
+            else
+                for (int j = -2; j <= 2; ++j)
+                    for (int i = -2; i <= 2; ++i)
+                        if (i * i + j * j <= 5)
+                            dot(a, ex + i, ey + j, 0x101f36);
             dot(a, ex - 1, ey - 1, ice);
             dot(a, ex, ey - 1, 0xffefbd);
             if (kind == 1 && front > .78) {
@@ -302,7 +340,9 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
             }
         }
     } else {
-        if (kind == 2) {
+        if (art.stage < 2)
+            lifeEye(a, kind == 2 ? 32 : 22, 30 - eyeRise, art);
+        else if (kind == 2) {
             poly(ink, {29, 31 - eyeRise}, {31, 28 - eyeRise}, {34, 28 - eyeRise},
                  {35, 31 - eyeRise}, {33, 33 - eyeRise}, {30, 33 - eyeRise});
             dot(a, 31, 30 - eyeRise, ice);
@@ -353,6 +393,11 @@ static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int 
     for (int i = W + 1; i < W * (H - 1) - 1; i++)
         if (!a[i] && ((a[i - 1] | a[i + 1] | a[i - W] | a[i + W]) >> 24) == 255)
             a[i] = 0x88557580;
+}
+
+static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int skin, double load,
+                              int kind, Breach pose, SwimStyle swim) {
+    drawLifeWhale(a, t, school, spray, skin, load, kind, pose, swim, 2, 0, 0, 0);
 }
 
 static void heart(Pixel *a, int x, int y) {

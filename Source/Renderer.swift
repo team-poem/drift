@@ -7,9 +7,10 @@ extension SwiftWhale {
     k: Double
   ) {
 
-    drawSwimmingWhale(
+    drawLifeWhale(
       pixels, phase, school && pose.weight < 0.16 ? 1 : 0, leap ? -1 : (age - breath) / 1.45,
-      Int32(skin), react && !leap ? load : 0, Int32(kind), pose, swimmingPose.style(phase, pose))
+      Int32(skin), react && !leap ? load : 0, Int32(kind), pose, swimmingPose.style(phase, pose),
+      Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent)
     sprayImage = nil
     if leap && game != 0 && impactSet && pose.impact < 0.80 {
       let w = Int(SW)
@@ -41,7 +42,8 @@ extension SwiftWhale {
     if loveUntil > time {
       heart(pixels, Int32(27 + 3 * sin(time * 6)), Int32(6 + 6 * (loveUntil - time)))
     }
-    if look > 0.25 && game == 0 && !swimmingPose.turning {
+    if growing { effects(time) }
+    if lookState.stage >= 2 && look > 0.25 && game == 0 && !swimmingPose.turning {
       let eye: Int32 = kind == 2 ? 32 : 22
       let dx = (mouse.x - positionNow.x) * (right ? -1.0 : 1.0)
       let ex = Int32(round(limit(dx / (18 * scale) + 1, -1, 1)))
@@ -79,6 +81,7 @@ extension SwiftWhale {
       box = image.insetBy(dx: -ceil(image.width * 0.075), dy: -ceil(image.width * tilt * 0.5))
     }
     if sprayImage != nil { box = box.union(sprayRect) }
+    if companionImage != nil { box = box.union(companionBox) }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
@@ -115,6 +118,22 @@ extension SwiftWhale {
       if sprayImage != nil {
         let mist = calibrated ? mapBox(alignment, sprayRect, true) : sprayRect
         water.frame = mist.offsetBy(dx: -rect.minX, dy: -rect.minY)
+      }
+      if companionImage != nil || layers.count > 2 {
+        let follower: CALayer
+        if layers.count > 2 {
+          follower = layers[2]
+        } else {
+          follower = CALayer()
+          follower.magnificationFilter = .nearest
+          follower.minificationFilter = .nearest
+          root.addSublayer(follower)
+        }
+        follower.contents = companionImage
+        if companionImage != nil {
+          let world = calibrated ? mapBox(alignment, companionBox, true) : companionBox
+          follower.frame = world.offsetBy(dx: -rect.minX, dy: -rect.minY)
+        }
       }
       if abs(window.alphaValue - alpha) > 0.001 { window.alphaValue = alpha }
       if !window.isVisible { window.orderFrontRegardless() }

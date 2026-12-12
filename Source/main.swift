@@ -4,10 +4,21 @@ import ServiceManagement
 
 final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
   #if DRIFT_TEST
-    let prefs = UserDefaults(suiteName: "com.team-poem.drift.tests")!
+    let testDomain = "com.team-poem.drift.tests.\(UUID().uuidString)"
+    let testHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    lazy var prefs = UserDefaults(suiteName: testDomain)!
   #else
     let prefs = UserDefaults.standard
   #endif
+  lazy var journey = Journey(prefs: prefs)
+  var partnerIndex = -1, evolutionSurfaced = false, orbitTarget = CGPoint.zero
+  var growing = false, pendingShow = false
+  var usage = [String: AIUsage]()
+  var logbook: Logbook?
+  var lookState = WhaleLook()
+  var trick = 0, trickStart = 0.0, sparkUntil = 0.0
+  var companionImage: CGImage?, companionBox = CGRect.zero, companionTimer = 0.0
+  var companionFacing = false, song: NSSound?
   var status: NSStatusItem!
   var marks = [NSImage]()
   var panel: NSPanel?
@@ -132,7 +143,19 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   @objc func frame(_ sender: Timer!) { advance() }
   @objc func present(_ box: NSRect, alpha: Double) { render(box, alpha: alpha) }
 }
-if CommandLine.arguments.contains("--login-status") {
+if CommandLine.arguments.dropFirst().first == "--record-usage" {
+  do {
+    try UsageBridge.append(
+      Array(CommandLine.arguments.dropFirst(2)),
+      home: FileManager.default.homeDirectoryForCurrentUser)
+  } catch UsageBridge.BridgeError.invalidArguments {
+    FileHandle.standardError.write(Data((UsageBridge.help + "\n").utf8))
+    exit(64)
+  } catch {
+    FileHandle.standardError.write(Data("Could not append to the Drift usage file.\n".utf8))
+    exit(1)
+  }
+} else if CommandLine.arguments.contains("--login-status") {
   print(SMAppService.mainApp.status.rawValue)
 } else {
   let app = NSApplication.shared

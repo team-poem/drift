@@ -8,16 +8,16 @@ func freeSpace() -> String {
   else { return "Disk  –" }
   return String(format: "%.1f GB free", Double(free) / 1e9)
 }
-private func rgb(_ c: Int) -> NSColor {
+func rgb(_ c: Int) -> NSColor {
   NSColor(
     srgbRed: Double(c >> 16) / 255, green: Double((c >> 8) & 255) / 255,
     blue: Double(c & 255) / 255, alpha: 1)
 }
-private func tile(_ r: CGRect, _ radius: Double, _ color: NSColor) {
+func tile(_ r: CGRect, _ radius: Double, _ color: NSColor) {
   color.setFill()
   NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
 }
-private func caption(
+func caption(
   _ s: String, _ x: Double, _ y: Double, _ size: Double, _ weight: NSFont.Weight, _ color: NSColor,
   _ trailing: Bool = false
 ) {
@@ -81,7 +81,7 @@ final class Dashboard: NSView {
   required init?(coder: NSCoder) { nil }
   init(_ app: SwiftWhale) {
     self.app = app
-    icon = thumbnail(app.skin, app.kind)
+    icon = app.lookState.icon(skin: app.skin, kind: app.kind)
     super.init(frame: CGRect(x: 0, y: 0, width: 360, height: 507))
     let items: [(String, String, Double, Double)] = [
       ("Feed", "fish", 12, 76), ("Jump", "water.waves", 92, 76), ("Hearts", "heart", 172, 108),

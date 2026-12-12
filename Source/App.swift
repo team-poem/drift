@@ -116,7 +116,11 @@ extension SwiftWhale {
       "mode": (prefs.object(forKey: "focus") as? Bool == false ? 0 : 1), "number": true,
       "animate": true, "pace": 100, "focus": true, "direct": true, "react": true,
     ])
+    growing = prefs.bool(forKey: "growthEnabled")
+    partnerIndex = prefs.integer(forKey: "podPartner") - 1
+    lookState = growthLook
     setupStatus()
+    connectUsage()
     let ws = NSWorkspace.shared.notificationCenter
     for n in [
       NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.screensDidSleepNotification,
@@ -140,7 +144,7 @@ extension SwiftWhale {
       Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.measure() }
     }
     #if DRIFT_TEST
-      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.exercise() }
+      Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { _ in self.exercise() }
     #endif
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -172,7 +176,12 @@ extension SwiftWhale {
       || CGDisplayIsInMirrorSet(CGMainDisplayID()) != 0
   }
   func restart(_ delay: Double) {
+    // A hidden whale can have a new request queued. Never replay an interrupted game for XP.
+    if swimming { game = 0 }
     sprayImage = nil
+    companionImage = nil
+    if trick == 8 { lookState = growthLook }
+    trick = 0
     clearTouch()
     timer?.invalidate()
     timer = nil
@@ -195,14 +204,14 @@ extension SwiftWhale {
     direct = prefs.bool(forKey: "direct")
     react = prefs.bool(forKey: "react")
     rate = Double(int("pace", 65...140)) / 100
-    kind = int("species", 0...3)
+    kind = growing ? journey.whale.species : int("species", 0...3)
     skin = int("skin", 0...4)
     companions = int("fish", 0...2)
     lane = int("lane", 0...3)
     turnAtEdge = prefs.integer(forKey: "interval") == 0
     watchKeys = prefs.bool(forKey: "focus") && prefs.integer(forKey: "mode") != 0
     dim = prefs.integer(forKey: "mode") == 1
-    base = Double(int("size", 75...160)) / 100
+    base = Double(int("size", 75...160)) / 100 * lookState.width / 112
     opacity = Double(int("alpha", 1...100)) / 100
   }
   func desired() -> Double { rate * (react ? 12 + 92 * load : 23) }
@@ -210,7 +219,12 @@ extension SwiftWhale {
     school = companions == 1 || (companions == 0 && battery()?.charging == true)
     target = base
     if react, let bytes = memoryUsed() {
-      target = base * (0.92 + 0.24 * min(1, bytes / Double(ProcessInfo.processInfo.physicalMemory)))
+      let fraction = min(1, bytes / Double(ProcessInfo.processInfo.physicalMemory))
+      if growing {
+        if growthMode != 2 { target = base * (0.96 + 0.08 * fraction) }
+      } else {
+        target = base * (0.92 + 0.24 * fraction)
+      }
     }
   }
 }
