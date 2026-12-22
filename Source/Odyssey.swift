@@ -3,11 +3,17 @@ import UniformTypeIdentifiers
 
 let waters = [0x196f88, 0x293984, 0x317eaf, 0xb55969, 0x554293, 0x436079]
 
+func discoveryRequirement(_ i: Int) -> String {
+  i == 0 ? "1 km" : "Lv. \(Journey.regionLevels[i])  ·  \(number(Journey.regionKM[i])) km"
+}
 func number(_ value: Int) -> String { value.formatted(.number) }
-func sky(_ rect: CGRect, route: Int, seed: UInt32 = 0) {
+// Menu backgrounds follow the selected habitat. The evolution preview keeps its own palette.
+private let habitatColors = [0x127876, 0x903e61, 0x1669a6, 0x377690, 0x332777, 0x864434, 0x703e9a]
+func sky(_ rect: CGRect, route: Int, seed: UInt32 = 0, region: Int? = nil) {
   NSGraphicsContext.saveGraphicsState()
   NSBezierPath(rect: rect).addClip()
-  NSGradient(starting: rgb(0x0a203e), ending: rgb(waters[route]))?.draw(in: rect, angle: 330)
+  let horizon = region.map { habitatColors[$0] } ?? waters[route]
+  NSGradient(starting: rgb(0x0a203e), ending: rgb(horizon))?.draw(in: rect, angle: 330)
   for k in 0...2 {
     let p = NSBezierPath()
     p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
@@ -24,8 +30,14 @@ func sky(_ rect: CGRect, route: Int, seed: UInt32 = 0) {
     let x = rect.minX + Double((i * 97 + Int(seed)) % Int(rect.width))
     let y = rect.minY + Double((i * i * 7 + i * 43 + 47) % Int(rect.height))
     let r = Double(i % 3 + 1)
-    NSColor.white.withAlphaComponent(0.32).setStroke()
-    NSBezierPath(ovalIn: CGRect(x: x, y: y, width: r, height: r)).stroke()
+    if region == 6 || region == 4 {
+      rgb(region == 6 ? 0xffe9a3 : 0x6dffef).withAlphaComponent(0.46).setFill()
+      CGRect(x: x, y: y - r, width: 1, height: 2 * r + 1).fill()
+      CGRect(x: x - r, y: y, width: 2 * r + 1, height: 1).fill()
+    } else {
+      NSColor.white.withAlphaComponent(0.32).setStroke()
+      NSBezierPath(ovalIn: CGRect(x: x, y: y, width: r, height: r)).stroke()
+    }
   }
   NSGraphicsContext.restoreGraphicsState()
 }
@@ -45,6 +57,19 @@ func meterBar(_ rect: CGRect, _ value: Double, _ color: NSColor) {
         height: rect.height), rect.height / 2, color)
   }
 }
+// The bright tip marks the part of this level earned by the latest award.
+func levelMeter(_ rect: CGRect, _ whale: WhaleProfile, _ gain: XPNotice?) {
+  let aqua = rgb(0x72f0d4)
+  let value = Double(whale.levelXP) / Double(whale.nextXP)
+  meterBar(rect, value, gain == nil ? aqua : aqua.withAlphaComponent(0.55))
+  guard let gain, whale.level < 100 && whale.levelXP > 0 else { return }
+  let earned = min(whale.levelXP, gain.amount)
+  let width = max(rect.height, rect.width * Double(earned) / Double(whale.nextXP))
+  let end = rect.minX + max(rect.height, rect.width * value)
+  tile(
+    CGRect(x: end - width, y: rect.minY, width: width, height: rect.height),
+    rect.height / 2, gain.bonus ? rgb(0xffd168) : .white)
+}
 func headline(
   _ string: String, _ rect: CGRect, _ size: Double, _ color: NSColor,
   _ align: NSTextAlignment = .left
@@ -63,7 +88,9 @@ func headline(
 final class DriftTabs: NSView {
   unowned let app: SwiftWhale
   let tabs = NSSegmentedControl(
-    labels: ["Overview", "Whale", "Journey"], trackingMode: .selectOne, target: nil, action: nil)
+    labels: ["Overview", "Whale", "Journey", "Tokens", tr("Play", "놀이"), "Shop", "Map"].map(local),
+    trackingMode: .selectOne,
+    target: nil, action: nil)
   var page: NSView?
   override func draw(_ dirtyRect: NSRect) {
     let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -75,7 +102,8 @@ final class DriftTabs: NSView {
     self.app = app
     super.init(frame: CGRect(x: 0, y: 0, width: 360, height: 548))
     tabs.frame = CGRect(x: 10, y: 6, width: 340, height: 30)
-    tabs.segmentDistribution = .fillEqually
+    tabs.font = .systemFont(ofSize: 11, weight: .medium)
+    tabs.segmentDistribution = .fillProportionally
     tabs.target = self
     tabs.action = #selector(switchPage)
     tabs.selectedSegment = 0
@@ -85,16 +113,24 @@ final class DriftTabs: NSView {
   @objc func switchPage() {
     page?.removeFromSuperview()
     let v: NSView
-    if tabs.selectedSegment == 0 {
-      v = Dashboard(app)
-    } else {
-      v = WhalePage(app, history: tabs.selectedSegment == 2)
+    switch tabs.selectedSegment {
+    case 0: v = Dashboard(app)
+    case 3: v = TokenPage(app)
+    case 4: v = PlayPage(app)
+    case 5: v = ShopPage(app)
+    case 6: v = MapPage(app)
+    default: v = WhalePage(app, history: tabs.selectedSegment == 2)
     }
     v.setFrameOrigin(CGPoint(x: 0, y: 41))
     addSubview(v)
     page = v
   }
+  func select(_ index: Int) {
+    tabs.selectedSegment = index
+    switchPage()
+  }
   func update() {
+    (page as? DeckPage)?.update()
     (page as? Dashboard)?.update()
     (page as? WhalePage)?.update()
   }
@@ -121,14 +157,15 @@ final class WhalePage: NSView {
   }
   func update() {
     if !app.growing {
-      primary.title = app.journey.hasStarted ? "Resume growth" : "Start growing"
-      secondary.title = "Preview stages"
+      primary.title =
+        app.journey.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작")
+      secondary.title = tr("Preview stages", "성장 미리보기")
     } else if history {
-      primary.title = "Field guide"
-      secondary.title = "Manage pod"
+      primary.title = tr("Field guide", "생물 도감")
+      secondary.title = tr("Manage pod", "무리 관리")
     } else {
-      primary.title = app.journey.whale.pending ? "Evolve…" : "My whale"
-      secondary.title = "Connect AI…"
+      primary.title = app.journey.whale.pending ? tr("Evolve…", "진화…") : tr("My whale", "내 고래")
+      secondary.title = tr("Connect AI…", "AI 도구 연결…")
     }
     needsDisplay = true
   }
@@ -157,39 +194,55 @@ final class WhalePage: NSView {
     let w = j.whale
     let paused = !app.growing && j.hasStarted
     let state = app.growing ? app.growthLook : WhaleLook(w, mode: 0, accent: 0)
-    sky(CGRect(x: 0, y: 0, width: 360, height: 163), route: state.route, seed: w.seed)
+    sky(
+      CGRect(x: 0, y: 0, width: 360, height: 163), route: state.route, seed: w.seed,
+      region: app.growing ? app.habitat : nil)
     caption(
       app.growing
-        ? "LV. \(w.level)   /   " + Journey.stages[w.stage].uppercased() : "WHALE ODYSSEY", 20, 19,
+        ? "LV. \(w.level)   /   " + stageName(w.stage).uppercased() : tr("WHALE ODYSSEY", "고래의 여정"),
+      20, 19,
       11, .bold, rgb(0x8df2df))
     headline(
-      app.growing || paused ? w.name : "Meet your calf",
+      app.growing || paused ? w.name : tr("Meet your calf", "아기 고래와 첫 만남"),
       CGRect(x: 19, y: 38, width: 188, height: 37), 24,
       .white)
     caption(
       app.growing
-        ? Journey.routes[w.route] + " · " + species[w.species]
-        : paused ? "Growth paused" : "Grow at your own pace",
+        ? speciesName(w.species) + " · " + tr("\(seaName(w.route)) theme", "\(seaName(w.route)) 테마")
+        : paused ? tr("Growth paused", "성장 일시 정지") : tr("Grow at your own pace", "내 속도에 맞춰 키워보세요"),
       20, 77, 12, .medium, rgb(0xd6ebff))
     drawIcon(
       state.icon(skin: app.skin, kind: w.species), CGPoint(x: 272, y: 62),
       min(152, state.width * 1.28))
-    meterBar(
-      CGRect(x: 20, y: 111, width: 320, height: 7),
-      w.level == 100 ? 1 : Double(w.levelXP) / Double(max(1, w.nextXP)), rgb(0x72f0d4))
+    let gain = app.rewards.visible(at: now())
+    levelMeter(CGRect(x: 20, y: 109, width: 320, height: 9), w, gain)
     caption(
-      w.level == 100 ? "Max level" : "\(number(w.levelXP)) / \(number(w.nextXP)) XP", 20, 124, 11,
+      w.level == 100 ? tr("Max level", "최고 레벨") : "\(number(w.levelXP)) / \(number(w.nextXP)) XP",
+      20, 124, 11,
       .semibold, .white)
+    let recent = gain.map { "\(local($0.source))   +\($0.amount) XP" }
     caption(
-      w.pending ? "Ready to evolve" : "+" + number(j.dailyXP) + " XP today", 340, 124, 11, .medium,
-      .white, true)
+      recent
+        ?? (w.pending
+          ? tr("Ready to evolve", "진화 준비 완료")
+          : "+" + number(j.dailyXP) + tr(" XP today", " XP (오늘)")),
+      340, 124, 11, .semibold, gain?.bonus == true ? rgb(0xffd168) : .white, true)
     tile(CGRect(x: 12, y: 153, width: 336, height: 286), 14, card)
     if !app.growing {
-      caption("A lifetime of swims", 27, 172, 16, .bold, ink)
+      caption(tr("A lifetime of swims", "함께 떠나는 바다 여행"), 27, 172, 16, .bold, ink)
       for (i, row) in [
-        ("01", "Name your whale", "Start small and grow through six stages."),
-        ("02", "Earn XP", "Play, finish a focus timer or connect AI."),
-        ("03", "Choose a path", "At level 20, choose a sea to call home."),
+        (
+          "01", tr("Name your whale", "이름 지어주기"),
+          tr("Start small and grow through six stages.", "아기 고래부터 여섯 단계로 자라요.")
+        ),
+        (
+          "02", tr("Earn XP", "경험치 모으기"),
+          tr("Play, finish a focus timer or connect AI.", "놀이, 집중 타이머, AI 도구로 XP를 얻어요.")
+        ),
+        (
+          "03", tr("Pick a theme", "외형 테마 정하기"),
+          tr("Choose your markings at level 20.", "레벨 20에서 외형을 바꿀 바다 테마를 골라요.")
+        ),
       ].enumerated() {
         let y = 209 + Double(i) * 64
         caption(row.0, 28, y, 12, .bold, accent)
@@ -197,29 +250,74 @@ final class WhalePage: NSView {
         caption(row.2, 60, y + 20, 12, .regular, sub)
       }
       caption(
-        paused ? "Resume to reconnect your selected tools." : "AI connections are off by default.",
+        paused
+          ? tr("Resume to reconnect your selected tools.", "성장을 재개하면 선택한 도구를 다시 연결해요.")
+          : tr("AI connections are off by default.", "처음에는 AI 도구가 연결되어 있지 않아요."),
         27, 404, 12, .medium, accent)
     } else if !history {
-      caption("Today", 27, 170, 16, .bold, ink)
+      caption(tr("Level \(w.level)", "레벨 \(w.level)"), 27, 169, 19, .bold, ink)
       caption(
-        number(j.today.values.reduce(0, +)) + " tokens", 333, 171, 14, .semibold, accent, true)
-      let enabled = app.sources
-      let today = j.today
-      for (i, key) in AIUsage.providers.enumerated() {
-        let y = 209.0 + Double(i) * 30
-        tile(CGRect(x: 28, y: y + 4, width: 8, height: 8), 4, rgb(providerColors[i]))
-        caption(key, 46, y, 13, .medium, ink)
-        let count = today[key] ?? 0
-        caption(
-          enabled.contains(key) || count > 0 ? number(count) : "Off", 332, y, 13, .medium, sub, true
-        )
+        w.level == 100
+          ? tr("Max level", "최고 레벨")
+          : tr(
+            "\(w.nextXP - w.levelXP) XP to level \(w.level+1)",
+            "레벨 \(w.level+1)까지 \(w.nextXP - w.levelXP) XP"), 333, 174,
+        12, .semibold, accent, true)
+      caption(
+        w.pending
+          ? tr("Ready for ", "다음 진화   ·   ") + stageName(w.nextStage)
+          : w.stage == 5
+            ? tr("All stages unlocked", "모든 성장 단계 달성")
+            : tr(
+              "Next stage   ·   \(stageName(w.nextStage)) at level \(Journey.milestones[w.nextStage])",
+              "다음 진화   ·   레벨 \(Journey.milestones[w.nextStage]) \(stageName(w.nextStage))"),
+        27, 200, 12, .medium, sub)
+      let next = app.moveList.first { $0.level > w.level }
+      caption(
+        next.map {
+          tr(
+            "Next move   ·   \($0.name) at level \($0.level)",
+            "다음 동작   ·   레벨 \($0.level) \(local($0.name))")
+        }
+          ?? tr("All eight moves unlocked", "여덟 가지 동작을 모두 배웠어요"), 27, 220, 12, .medium, sub)
+      tile(CGRect(x: 27, y: 249, width: 305, height: 1), 0, sub.withAlphaComponent(0.2))
+      caption(tr("Today", "오늘"), 27, 262, 15, .semibold, ink)
+      caption("+\(number(j.dailyXP)) XP", 333, 263, 13, .semibold, accent, true)
+      var breakdown = [
+        (
+          tr("AI tools", "AI 도구"),
+          tr(
+            "\(UsagePulse.compact(j.newToday)) tokens   ·   +\(j.tokenXPToday) XP",
+            "토큰 \(UsagePulse.compact(j.newToday))개   ·   +\(j.tokenXPToday) XP")
+        ),
+        (
+          tr("Auto catches", "자동 먹이"),
+          tr(
+            "\(j.catchesToday) today   ·   +\(j.catchXPToday) XP",
+            "오늘 \(j.catchesToday)회   ·   +\(j.catchXPToday) XP")
+        ),
+        (tr("Play", "놀이"), "\(j.playsToday) / 3   ·   +\(j.playsToday * 5) XP"),
+        (tr("Focus sessions", "집중 타이머"), "\(j.focusToday) / 3   ·   +\(j.focusToday * 20) XP"),
+        (
+          tr("Fish Hunt", "먹이 사냥"),
+          j.huntWon
+            ? tr("Complete   ·   +15 XP", "완료   ·   +15 XP")
+            : tr("Catch 5 for +15 XP", "5개 잡으면 +15 XP")
+        ),
+      ]
+      if j.snackXPToday > 0 {
+        breakdown.append((tr("XP snacks", "경험치 간식"), "+\(number(j.snackXPToday)) XP"))
       }
-      caption(number(j.cachedToday) + " cached tokens excluded", 27, 365, 11, .regular, sub)
-      tile(CGRect(x: 27, y: 392, width: 305, height: 1), 0, sub.withAlphaComponent(0.2))
-      caption("Bond   \(w.bond)%", 27, 405, 12, .semibold, accent)
+      for (i, row) in breakdown.enumerated() {
+        let y = 285 + Double(i) * (breakdown.count > 5 ? 17 : 20)
+        caption(row.0, 27, y, 12, .medium, sub)
+        caption(row.1, 332, y, 12, .semibold, ink, true)
+      }
+      tile(CGRect(x: 27, y: 390, width: 305, height: 1), 0, sub.withAlphaComponent(0.2))
+      caption(tr("Bond   \(w.bond)%", "친밀도   \(w.bond)%"), 27, 405, 12, .semibold, accent)
       caption(j.daysTogether, 332, 405, 12, .medium, sub, true)
     } else {
-      caption(j.region, 27, 169, 16, .bold, ink)
+      caption(regionName(j.activeRegion), 27, 169, 16, .bold, ink)
       caption(
         String(format: "%.1f km", Double(j.totalTokens) / 1000), 332, 171, 13, .semibold, accent,
         true)
@@ -229,13 +327,18 @@ final class WhalePage: NSView {
         tile(
           CGRect(x: 28, y: y + 4, width: 8, height: 8), 4,
           discovered ? accent : sub.withAlphaComponent(0.32))
-        caption(Journey.regions[i], 46, y, 12, .medium, discovered ? ink : sub)
+        caption(regionName(i), 46, y, 12, .medium, discovered ? ink : sub)
         caption(
-          discovered ? "Found" : String(format: "%.0f km", Journey.discoveryKm[i]), 331, y, 12,
+          discovered ? tr("Found", "발견") : discoveryRequirement(i), 331, y, 12,
           .medium, discovered ? accent : sub, true)
       }
-      caption("\(j.discoveries.count)/7 discoveries", 27, 403, 12, .semibold, accent)
-      caption("\(j.achievements.count) achievements", 332, 403, 12, .medium, sub, true)
+      caption(
+        tr("\(j.discoveries.count)/7 discoveries", "생물 \(j.discoveries.count)/7종 발견"), 27, 403, 12,
+        .semibold, accent)
+      caption(
+        tr(
+          j.achievements.count == 1 ? "1 achievement" : "\(j.achievements.count) achievements",
+          "업적 \(j.achievements.count)개"), 332, 403, 12, .medium, sub, true)
     }
   }
 }
@@ -264,25 +367,28 @@ final class WhaleCard: NSView {
       min(310, appearance.width * 2.3))
     headline(w.name, CGRect(x: 24, y: 232, width: 432, height: 48), 34, .white, .center)
     headline(
-      "Lv. \(w.level)  ·  \(Journey.stages[w.stage])  ·  \(Journey.routes[w.route]) \(species[w.species])",
+      "Lv. \(w.level)  ·  \(stageName(w.stage))  ·  \(seaName(w.route)) \(speciesName(w.species))",
       CGRect(x: 10, y: 280, width: 460, height: 32), 16, rgb(0x87f2df), .center)
     tile(CGRect(x: 28, y: 332, width: 424, height: 1), 0, NSColor.white.withAlphaComponent(0.32))
     headline(
       totals
         ? j.daysTogether + String(format: "     ·     %.1f km", w.km)
-        : "\(j.daysTogether)     ·     Bond \(w.bond)%",
+        : tr(
+          "\(j.daysTogether)     ·     Bond \(w.bond)%",
+          "\(j.daysTogether)     ·     친밀도 \(w.bond)%"),
       CGRect(x: 24, y: 354, width: 432, height: 34), 19, .white, .center)
     if totals {
       headline(
-        number(w.totalTokens) + " tokens", CGRect(x: 20, y: 391, width: 440, height: 25), 15,
+        number(w.totalTokens) + tr(" tokens", " 토큰"), CGRect(x: 20, y: 391, width: 440, height: 25),
+        15,
         .white, .center)
     }
     if tools {
       let mix = j.mix
       let total = max(1, mix.values.reduce(0, +))
-      let list = AIUsage.providers.compactMap { key -> String? in
+      let list = AIUsage.allProviders.compactMap { key -> String? in
         guard let n = mix[key], n > 0 else { return nil }
-        return key + " " + String(Int(round(100 * Double(n) / Double(total)))) + "%"
+        return local(key) + " " + String(Int(round(100 * Double(n) / Double(total)))) + "%"
       }
       headline(
         list.prefix(3).joined(separator: "  ·  "), CGRect(x: 12, y: 420, width: 456, height: 21),

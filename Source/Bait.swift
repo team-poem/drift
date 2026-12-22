@@ -1,0 +1,304 @@
+import AppKit
+import QuartzCore
+
+// Keep the food in its own tiny, click-through window. A single surface covering
+// both the menu bar and the swimmer would be as large as the display.
+final class Bait {
+  static let thresholds = [5000, 1000, 20000, 0]
+  static let approachSpeed = 385.0
+  struct Drop {
+    let source: String
+    let queued: Double
+  }
+  var pending: Drop?, scheduled: Drop?
+  var nextDrop = 0.0, origin = CGPoint.zero, destination = CGPoint.zero, point = CGPoint.zero
+  var biteTime = -100.0, spawnTime = 0.0, phase = 0.0
+  var chaseLimit = 14.0
+  var isChasing = false, automatic = false
+  var color = 0xffc95c, display = 0, lastDirection = 1.0
+  private var panel: NSPanel?
+  private var layer: CALayer?
+  private var lastPhase = -1
+  private var frames = [CGImage]()
+
+  func count(_ fresh: Int, total: Int, source: String, threshold: Int, time: Double) {
+    guard threshold > 0 && fresh > 0 && total / threshold > max(0, total - fresh) / threshold else {
+      return
+    }
+    // Collapse a burst of writes, including a single very large response, into one meal.
+    pending = Drop(source: source, queued: time)
+  }
+  func clear() {
+    isChasing = false
+    automatic = false
+    scheduled = nil
+    panel?.orderOut(nil)
+    layer?.contents = nil
+    frames.removeAll()
+    lastPhase = -1
+  }
+  func prepare(_ tint: Int, hunt: Bool, region: Int) {
+    if panel == nil {
+      let w = floatingPanel()
+      w.setContentSize(NSSize(width: 48, height: 48))
+      let v = NSView(frame: NSRect(x: 0, y: 0, width: 48, height: 48))
+      let l = CALayer()
+      l.magnificationFilter = .nearest
+      l.minificationFilter = .nearest
+      v.layer = l
+      v.wantsLayer = true
+      w.contentView = v
+      panel = w
+      layer = l
+    }
+    color = tint
+    lastPhase = -1
+    frames = (0..<8).map {
+      habitatBaitSprite(region, phase: $0, hunt: hunt, accent: automatic ? tint : nil)
+    }
+  }
+  func draw(at position: CGPoint, time: Double, fade: Double) {
+    guard let panel, let layer, !frames.isEmpty else { return }
+    let k = Int(max(0, time) * 10) % frames.count
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if k != lastPhase {
+      layer.contents = frames[k]
+      lastPhase = k
+    }
+    let alpha = limit(fade, 0, 1)
+    if abs(panel.alphaValue - alpha) > 0.005 { panel.alphaValue = alpha }
+    panel.setFrameOrigin(CGPoint(x: round(position.x) - 24, y: round(position.y) - 24))
+    if !panel.isVisible { panel.orderFrontRegardless() }
+    CATransaction.commit()
+  }
+  var showing: Bool { panel?.isVisible == true }
+  var clickThrough: Bool { panel?.ignoresMouseEvents == true }
+}
+
+extension SwiftWhale {
+  var chasing: Bool { game == 3 || game == 5 || game == 6 }
+  var threshold: Int { Bait.thresholds[dropSetting] }
+  var feedingEnabled: Bool {
+    growing && threshold > 0 && !paused && !locked && !sleeping && !aligning
+      && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  }
+  func receiveUsage(_ source: String, _ fresh: Int, _ cached: Int) {
+    guard growing else { return }
+    pulse.record(source, fresh, cached)
+    reward(source: source, tokens: fresh) { $0.tokens(source, fresh, cached) }
+    if feedingEnabled && !blocked() {
+      bait.count(fresh, total: journey.newToday, source: source, threshold: threshold, time: now())
+      checkFood(now())
+    }
+  }
+  @objc func newDay() {
+    bait.pending = nil
+    rewards = XPFeedback()
+    guard growing else { return }
+    if !pendingShow && trick != 8 { lookState = growthLook }
+    refreshJourney()
+  }
+  func checkFood(_ t: Double) {
+    guard let drop = bait.pending else { return }
+    guard
+      feedingEnabled && sources.contains(AIUsage.source(for: drop.source)) && t - drop.queued < 150
+    else {
+      bait.pending = nil
+      return
+    }
+    guard t >= bait.nextDrop && idleForPlay && !pendingShow else { return }
+    bait.pending = nil
+    bait.nextDrop = t + 45
+    startDrop(source: drop.source)
+    bait.scheduled = drop
+  }
+  // If work resumes mid-chase, rejoin the route from here. Never extend the
+  // original deadline, replace a newer meal, or interrupt a manual game.
+  func deferAutomaticDrop(at t: Double) {
+    guard game == 5, let meal = bait.scheduled, bait.automatic else { return }
+    if bait.pending == nil && t - meal.queued < 150 { bait.pending = meal }
+    cancelPlay()
+  }
+  var idleForPlay: Bool {
+    guard
+      swimming && !paused && !aligning && !locked && !sleeping && game == 0 && trick == 0
+        && queued == 0 && now() >= resultUntil
+        && !holding && !swimmingPose.turning && look < 0.05 && clickDue == 0 && diving == 0
+        && focus < 2 && popover == nil && deadline == 0 && !blocked() && now() - start > 1
+        && (panel?.isOnActiveSpace ?? false)
+    else { return false }
+    return inputIsQuiet(
+      keyIdle: CGEventSource.secondsSinceLastEventType(
+        .combinedSessionState, eventType: .keyDown))
+  }
+  func ambientPlay(_ t: Double) {
+    if bait.pending != nil { checkFood(t) }
+    guard t >= nextIdlePlay && swimming && prefs.bool(forKey: "ambientPlay") else { return }
+    guard idleForPlay, !pendingShow, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    else {
+      nextIdlePlay = t + 3
+      return
+    }
+    turnSign = 1
+    trigger(4, manual: false)
+    nextIdlePlay = t + Double.random(in: 100...180)
+  }
+  func cancelPlay() {
+    if game != 0 || trick != 0 {
+      game = 0
+      queued = 0
+      trick = 0
+      sprayImage = nil
+      bait.clear()
+      if swimming && !holding { resume(at: positionNow, time: now()) }
+    }
+  }
+  func startDrop(source: String?) {
+    guard swimming && !holding else { return }
+    let t = now()
+    game = 5
+    playStart = t
+    focus = 0
+    diving = 0
+    bait.isChasing = true
+    bait.automatic = source != nil
+    bait.biteTime = -100
+    bait.phase = Double.random(in: 0...6.28)
+    startChase()
+    let physicalPoint = status.button?.window?.frame
+    var screen = screenIndex
+    if let frame = physicalPoint,
+      let index = physical.firstIndex(where: {
+        $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+      }),
+      index == screenIndex || hop(to: index) != screenIndex
+    {
+      screen = index
+    }
+    let area = displays[screen].safe
+    var bar = CGPoint(x: physicalPoint?.midX ?? area.midX, y: physical[screen].safe.maxY)
+    if screen == alignment.side { bar = mapPoint(alignment, bar, false) }
+    let margin = min(area.width * 0.28, 115 * max(1, scale))
+    bait.display = screen
+    bait.origin = CGPoint(x: limit(bar.x, area.minX + 20, area.maxX - 20), y: area.maxY - 11)
+    let spread = min(300, area.width * 0.28)
+    let side = bait.origin.x > area.midX ? -1.0 : 1.0
+    let offset = Double.random(in: 0.42...1) * spread * side
+    bait.destination = CGPoint(
+      x: limit(bait.origin.x + offset, area.minX + margin, area.maxX - margin),
+      y: area.minY + area.height * Double.random(in: 0.25...0.53))
+    setChaseLimit(from: positionNow, elapsed: 0)
+    bait.point = bait.origin
+    bait.prepare(source.map(providerColor) ?? 0xffb94b, hunt: false, region: habitat)
+    if source == nil { reward { $0.play() } }
+  }
+  func setChaseLimit(from p: CGPoint, elapsed: Double) {
+    // Each hop can cross a full display. Allow time to turn and catch the drifting fish.
+    let distance =
+      screenIndex == bait.display
+      ? hypot(bait.destination.x - p.x, bait.destination.y - p.y)
+      : hypot(sea.width, sea.height)
+    bait.chaseLimit = max(14, elapsed + distance / Bait.approachSpeed + 4)
+  }
+  func startChase() {
+    screenIndex = screen(at: positionNow)
+    sea = displays[screenIndex].safe
+    chaseX = positionNow.x - sea.minX
+    chaseY = positionNow.y - sea.minY
+    score = 0
+    heartUntil = 0
+    returnStart = 0
+    hoverUntil = 0
+    touch = Gesture()
+    swimmingPose.edgeDuration = 0
+  }
+  func placePrey(at p: CGPoint, time t: Double) {
+    let area = displays[screenIndex].safe
+    bait.display = screenIndex
+    let radius = min(255, 0.31 * min(area.width, area.height))
+    let mx = min(area.width * 0.32, 108 * max(1, scale))
+    let my = min(area.height * 0.27, 63 * max(1, scale))
+    var best = CGPoint(x: area.midX, y: area.midY)
+    var bestDistance = -1.0
+    let phase = Double.random(in: 0...6.28)
+    for i in 0..<9 {
+      let angle = phase + 2 * .pi * Double(i) / 9
+      let x = limit(p.x + radius * cos(angle), area.minX + mx, area.maxX - mx)
+      let y = limit(p.y + radius * sin(angle), area.minY + my, area.maxY - my)
+      let distance = hypot(x - p.x, y - p.y)
+      if distance > bestDistance {
+        bestDistance = distance
+        best = CGPoint(x: x, y: y)
+      }
+      if distance > radius * 0.83 { break }
+    }
+    bait.destination = best
+    bait.point = best
+    bait.spawnTime = t
+  }
+  func preyStep(_ t: Double, elapsed: Double) {
+    let u = limit(elapsed / 1.65, 0, 1)
+    var alpha = smooth(elapsed / 0.18)
+    if game == 5 {
+      let v = u * u * (2.45 - 1.45 * u)
+      let arc = 22 * sin(.pi * u) * sin(.pi * u * 2)
+      bait.point.x = bait.origin.x + (bait.destination.x - bait.origin.x) * smooth(u) + arc
+      bait.point.y = bait.origin.y + (bait.destination.y - bait.origin.y) * v
+      if t >= bait.biteTime && bait.biteTime > 0 { return }
+    } else {
+      alpha = smooth((t - bait.spawnTime) / 0.19)
+      bait.point = bait.destination
+    }
+    let drift = game == 6 ? t - bait.spawnTime : max(0, elapsed - 1.65)
+    bait.point.x += 14 * sin(drift * 1.6)
+    bait.point.y += 6 * sin(drift * 3)
+    let world = bait.display == alignment.side ? mapPoint(alignment, bait.point, true) : bait.point
+    bait.draw(at: world, time: elapsed, fade: alpha)
+  }
+  func mouth(_ p: CGPoint) -> CGPoint {
+    let half = (kind >= 4 ? 46.0 : 43.0) * scale * swimmingPose.heading
+    return CGPoint(x: p.x + half * cos(pitch), y: p.y + half * sin(pitch) - 3 * scale)
+  }
+  func catchPrey(_ p: CGPoint, time t: Double, elapsed: Double) {
+    let m = mouth(p)
+    let caught = hypot(m.x - bait.point.x, m.y - bait.point.y) < max(17, 20 * scale)
+    if game == 5 {
+      if caught && elapsed > 1.1 && bait.biteTime < 0 {
+        let automatic = bait.automatic
+        bait.biteTime = t
+        bait.clear()
+        if automatic {
+          reward(source: "Catch", bonus: true) { $0.catchTokenFish() }
+        }
+      }
+      if (bait.biteTime > 0 && t - bait.biteTime > 0.43) || elapsed >= bait.chaseLimit {
+        game = 0
+        bait.clear()
+        resume(at: p, time: t)
+      }
+    } else if game == 6 {
+      if caught && t - bait.spawnTime > 0.24 && elapsed < 20 {
+        score += 1
+        heartUntil = elapsed + 0.6
+        bait.biteTime = t
+        if score == 5 && growing {
+          reward(source: "Fish Hunt") { if $0.completeHunt(score) { self.bonusUntil = t + 3 } }
+        }
+        placePrey(at: m, time: t)
+        updateBar()
+      }
+    }
+  }
+  func finishChase(_ p: CGPoint, time t: Double) {
+    resultWasHunt = game == 6
+    let key = resultWasHunt ? "Hunt" : "Score"
+    prefs.set(score, forKey: "last" + key)
+    prefs.set(max(score, prefs.integer(forKey: "best" + key)), forKey: "best" + key)
+    resultUntil = t + 5
+    game = 0
+    bait.clear()
+    resume(at: p, time: t)
+    updateBar()
+  }
+}

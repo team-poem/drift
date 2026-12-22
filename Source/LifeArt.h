@@ -57,7 +57,7 @@ static LifeArt lifeArt(const Pixel *base, int stage, int route, unsigned seed, P
 }
 
 static void lifeEye(Pixel *a, int x, int y, LifeArt art) {
-    int r = art.stage ? 3 : 4;
+    int r = art.stage ? 2 : 3;
     for (int j = -r; j <= r; ++j)
         for (int i = -r; i <= r; ++i)
             if (i * i + j * j <= r * r + 1)
@@ -66,10 +66,6 @@ static void lifeEye(Pixel *a, int x, int y, LifeArt art) {
         for (int i = 0; i < r - 1; ++i)
             dot(a, x + i - r + 2, y + j - r + 2, 0xf4fff8);
     dot(a, x + r - 2, y + r - 2, art.ice);
-    if (!art.stage) {
-        dot(a, x - 6, y + 3, 0xff9f9d);
-        dot(a, x - 5, y + 3, 0xff9f9d);
-    }
 }
 
 static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank, double head,

@@ -14,18 +14,21 @@ static double pulseB(double t, double a, double b, double c) {
 // Time is normalized to the takeoff/impact interval. A cubic underwater
 // approach meets the ballistic arc at its initial velocity. The recovery
 // dissipates that velocity instead of reversing it on the impact frame.
-static Breach breachPose(double elapsed, int big, double turn) {
-    double flight = big ? 1.42 : 1.19;
-    double u = (elapsed - .43) / flight;
-    double z = 4 * u * (1 - u);
+static double flightLift(double u, double approach) {
     if (u < 0) {
-        double q = fmax(0, elapsed / .43);
-        z = 4 * .43 / flight * q * q * (q - 1);
+        double q = fmax(0, 1 + u / approach);
+        return 4 * approach * q * q * (q - 1);
     }
     if (u > 1) {
         double v = u - 1;
-        z = -4 * v * exp(-13 * v) * (1 - betweenB(v, .28, .58));
+        return -4 * v * exp(-13 * v) * (1 - betweenB(v, .28, .58));
     }
+    return 4 * u * (1 - u);
+}
+static Breach breachPose(double elapsed, int big, double turn) {
+    double flight = big ? 1.42 : 1.19;
+    double u = (elapsed - .43) / flight;
+    double z = flightLift(u, .43 / flight);
     double bank = pulseB(u, .04, .55, 1.14) * (big ? 1 : .56);
     double nose = -.21 * pulseB(u, -.29, -.17, -.06) + 1.13 * pulseB(u, -.17, .045, .76) -
                   .76 * pulseB(u, .46, .93, 1.28) + .12 * pulseB(u, 1.15, 1.34, 1.55);

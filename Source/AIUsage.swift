@@ -4,13 +4,21 @@ import Foundation
 /// New usage only. Subscribe to file changes without scanning the user's session history.
 final class AIUsage {
   static let providers = ["Claude Code", "Codex", "Gemini CLI", "Cursor", "Other"]
+  // Each switch controls a file source. Several bridge providers share the Other switch.
+  static let allProviders = [
+    "Claude Code", "Codex", "Gemini CLI", "Cursor", "OpenCode", "Copilot", "Other",
+  ]
+  static func source(for provider: String) -> String {
+    providers.contains(provider) ? provider : "Other"
+  }
+
   static func detail(_ provider: String) -> String {
     switch provider {
     case "Claude Code": return "Local Claude Code sessions"
     case "Codex": return "Local Codex sessions"
     case "Gemini CLI": return "Saved Gemini CLI chats with token counts"
     case "Cursor": return "Requires a bridge to cursor.jsonl"
-    default: return "Append usage records to usage.jsonl"
+    default: return "Bridge for OpenCode, Copilot and other tools via usage.jsonl"
     }
   }
 
@@ -108,6 +116,8 @@ private struct CursorState {
   let inode: UInt64
   var offset: UInt64
   var lastTotal: Count?
+  var sessionHash: Int?
+  var snapshotTip: (index: Int, id: Int)?
   var ignoringPartial = false
 }
 
@@ -210,13 +220,20 @@ private final class Reader {
   private func decode(_ row: Record, source: String, cursor: inout CursorState) -> Count {
     switch source {
     case "Codex":
-      guard let payload = row["payload"] as? Record, payload["type"] as? String == "token_count",
+      guard let payload = row["payload"] as? Record else { return Count() }
+      if row["type"] as? String == "session_meta", let name = payload["id"] as? String {
+        if let previous = cursor.sessionHash, previous != name.hashValue { cursor.lastTotal = nil }
+        cursor.sessionHash = name.hashValue
+        return Count()
+      }
+      guard payload["type"] as? String == "token_count",
         let info = payload["info"] as? Record, let total = info["total_token_usage"] as? Record
       else { return Count() }
       let current = codex(total)
       let previous = cursor.lastTotal
       guard current.positive else { return Count() }
-      cursor.lastTotal = current
+      // Replaced session files can replay earlier cumulative values before the new tail.
+      cursor.lastTotal = previous.map { $0 + current.delta($0) } ?? current
       guard qualifying(row) else { return Count() }
       if let previous {
         return current.delta(previous)
@@ -235,7 +252,24 @@ private final class Reader {
         value, provider: source, id: message["id"] ?? row["requestId"], include: qualifying(row))
     case "Gemini CLI":
       if let messages = row["messages"] as? [Record] {
-        return messages.reduce(Count()) { sum, message in sum + gemini(message) }
+        // Gemini rewrites the whole conversation. Keep historical rows out of the
+        // ID cache. For long append-only snapshots revisit the tail for revisions;
+        // a replaced or shortened conversation starts from its own IDs.
+        var start = 0
+        if let tip = cursor.snapshotTip, messages.indices.contains(tip.index),
+          (messages[tip.index]["id"] as? String)?.hashValue == tip.id {
+          start = max(0, tip.index - 127)
+        }
+        cursor.snapshotTip = nil
+        var extra = Count()
+        for i in start..<messages.count {
+          let message = messages[i]
+          guard let id = message["id"] as? String,
+            let count = geminiCount(message), qualifying(message) else { continue }
+          cursor.snapshotTip = (i, id.hashValue)
+          extra = extra + increment(count, provider: source, id: id, include: true)
+        }
+        return extra
       }
       return gemini(row)
     default:
@@ -247,14 +281,17 @@ private final class Reader {
     }
   }
 
-  private func gemini(_ message: Record) -> Count {
+  private func geminiCount(_ message: Record) -> Count? {
     guard message["type"] as? String == "gemini", let usage = message["tokens"] as? Record else {
-      return Count()
+      return nil
     }
     let input = tokens(usage, "input")
     let cached = min(input, tokens(usage, "cached"))
-    let value = Count(
+    return Count(
       fresh: input - cached + tokens(usage, "output") + tokens(usage, "thoughts"), cached: cached)
+  }
+  private func gemini(_ message: Record) -> Count {
+    guard let value = geminiCount(message) else { return Count() }
     return increment(value, provider: "Gemini CLI", id: message["id"], include: qualifying(message))
   }
 
@@ -284,9 +321,20 @@ private final class Reader {
       attrs[.type] as? FileAttributeType == .typeRegular,
       let size = attrs[.size] as? UInt64, let inode = attrs[.systemFileNumber] as? UInt64
     else { return }
+    if files[path] == nil, source == "Codex", let root = roots[source],
+      let old = files.first(where: { $0.value.inode == inode && $0.key.hasPrefix(root + "/") }),
+      !FileManager.default.fileExists(atPath: old.key)
+    {
+      files[path] = files.removeValue(forKey: old.key)
+    }
     var cursor = files[path] ?? CursorState(inode: inode, offset: 0)
     if cursor.inode != inode || cursor.offset > size || snapshot {
-      cursor = CursorState(inode: inode, offset: 0)
+      cursor = CursorState(inode: inode, offset: 0, lastTotal: cursor.lastTotal,
+        sessionHash: cursor.sessionHash, snapshotTip: cursor.snapshotTip)
+    }
+    if size == 0 {
+      if files[path] != nil { files[path] = cursor }
+      return
     }
     guard size > cursor.offset, !snapshot || size <= maxBytes else { return }
     if size - cursor.offset > maxBytes {
@@ -297,10 +345,22 @@ private final class Reader {
     defer { try? file.close() }
     do { try file.seek(toOffset: cursor.offset) } catch { return }
     guard let data = try? file.read(upToCount: Int(size - cursor.offset)) else { return }
-    var total = Count()
+    // Coalesce a file update per tool, keeping the most recently active provider last.
+    var totals = [String: Count]()
+    var active = [String]()
+    func accumulate(_ row: Record) {
+      let provider = source == "Other" ? UsageBridge.sharedProvider(row["provider"]) : source
+      let value = decode(row, source: provider, cursor: &cursor)
+      guard value.positive else { return }
+      totals[provider] = (totals[provider] ?? Count()) + value
+      if active.last != provider {
+        active.removeAll { $0 == provider }
+        active.append(provider)
+      }
+    }
     if snapshot {
       guard let json = try? JSONSerialization.jsonObject(with: data) as? Record else { return }
-      total = decode(json, source: source, cursor: &cursor)
+      accumulate(json)
     } else {
       var startIndex = 0
       for i in data.indices where data[i] == 10 {
@@ -310,23 +370,26 @@ private final class Reader {
           continue
         }
         let line = data[startIndex..<i]
-        if source == "Codex" && line.range(of: Data("\"token_count\"".utf8)) == nil { continue }
+        if source == "Codex" && line.range(of: Data("\"token_count\"".utf8)) == nil
+          && line.range(of: Data("\"session_meta\"".utf8)) == nil { continue }
         if source == "Claude Code" && line.range(of: Data("\"usage\"".utf8)) == nil { continue }
         autoreleasepool {
           if let row = try? JSONSerialization.jsonObject(with: line) as? Record {
-            total = total + decode(row, source: source, cursor: &cursor)
+            accumulate(row)
           }
         }
       }
       cursor.offset += UInt64(startIndex)
-      if files.count >= 256 && files[path] == nil,
-        let old = files.keys.first(where: { !bridges.values.contains($0) })
-      {
-        files[old] = nil
-      }
-      files[path] = cursor
     }
-    if total.positive { receive(source, total.fresh, total.cached) }
+    if files.count >= 256 && files[path] == nil,
+      let old = files.keys.first(where: { !bridges.values.contains($0) })
+    {
+      files[old] = nil
+    }
+    files[path] = cursor
+    for provider in active {
+      if let total = totals[provider] { receive(provider, total.fresh, total.cached) }
+    }
   }
 }
 
@@ -335,7 +398,9 @@ private final class Reader {
     static func selfTest() {
       let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: home) }
+      UsagePulse.selfTest()
       var sums = [String: Count]()
+      var callbacks = [String]()
       func write(_ url: URL, _ line: String, _ append: Bool = false) {
         try! FileManager.default.createDirectory(
           at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -356,6 +421,7 @@ private final class Reader {
         start: Date(timeIntervalSince1970: 1_735_689_600)
       ) { name, fresh, cached in
         sums[name] = sums[name, default: Count()] + Count(fresh: fresh, cached: cached)
+        callbacks.append(name)
       }
       let claude = home.appendingPathComponent(".claude/projects/demo/demo.jsonl")
       let gemini = home.appendingPathComponent(".gemini/tmp/demo/chats/session-demo.json")
@@ -401,10 +467,52 @@ private final class Reader {
       precondition(sums["Cursor"]?.fresh == 25)
       precondition((try? UsageBridge.append(["other", "id", "50", "1", "60"], home: home)) == nil)
       precondition((try? UsageBridge.append(["invalid", "id", "1", "1"], home: home)) == nil)
+      // Request IDs from different tools in the same bridge are independent.
+      callbacks.removeAll()
+      try! UsageBridge.append(["opencode", "shared", "900", "55", "120"], home: home)
+      try! UsageBridge.append(["copilot", "shared", "400", "20", "20"], home: home)
+      try! UsageBridge.append(["GitHub Copilot", "shared", "400", "20", "20"], home: home)
+      try! UsageBridge.append(["OpenCode", "second", "50", "10"], home: home)
+      observer.changed(bridge.path)
+      observer.changed(bridge.path)
+      precondition(callbacks == ["Copilot", "OpenCode"])
+      precondition(sums["Copilot"]?.fresh == 400 && sums["Copilot"]?.cached == 20)
+      precondition(sums["OpenCode"]?.fresh == 895 && sums["OpenCode"]?.cached == 120)
+      precondition(source(for: "OpenCode") == "Other" && source(for: "Copilot") == "Other")
+      precondition(source(for: "Cursor") == "Cursor" && source(for: "Codex") == "Codex")
+      for label in ["Codex", "Cursor", "unspecified"] {
+        write(bridge, "{\"id\":\"\(label)\",\"input\":3,\"provider\":\"\(label)\"}\n", true)
+      }
+      observer.changed(bridge.path)
+      precondition(sums["Other"]?.fresh == 469 && sums["Codex"]?.fresh == 70)
+      precondition(sums["Cursor"]?.fresh == 25)
+      // Atomically saving a longer session, then renaming it, must credit just the new tail.
+      let replacement = openAI(old, 100, 30, 40) + openAI(new, 210, 90, 60) + openAI(new, 240, 90, 60)
+      try! Data(replacement.utf8).write(to: codex, options: .atomic)
+      observer.changed(codex.path)
+      let renamed = codex.deletingLastPathComponent().appendingPathComponent("moved.jsonl")
+      try! FileManager.default.moveItem(at: codex, to: renamed)
+      observer.changed(renamed.path)
+      precondition(sums["Codex"]?.fresh == 100)
+      let h = try! FileHandle(forWritingTo: cursor)
+      try! h.truncate(atOffset: 0)
+      try! h.close()
+      observer.changed(cursor.path)
+      try! UsageBridge.append(["cursor", "new-02", "20", "5"], home: home)
+      observer.changed(cursor.path)
+      precondition(sums["Cursor"]?.fresh == 50)
+      let history = (0..<4096).map {
+        "{\"timestamp\":\"\(old)\",\"type\":\"gemini\",\"id\":\"\($0)\",\"tokens\":{\"input\":30}}"
+      }.joined(separator: ",")
+      write(gemini, "{\"messages\":[\(history),{\"timestamp\":\"\(new)\",\"type\":\"gemini\",\"id\":\"g2\",\"tokens\":{\"input\":55}}]}")
+      observer.changed(gemini.path)
+      observer.changed(gemini.path)
+      precondition(sums["Gemini CLI"]?.fresh == 90)
       let disabled = Reader(home: home, env: [:], enabled: []) { _, _, _ in
         preconditionFailure("Disabled source")
       }
       disabled.changed(claude.path)
+      disabled.changed(bridge.path)
       print(
         "Synthetic usage, cached tokens, partial lines, history exclusion and duplicate checks passed."
       )

@@ -62,9 +62,12 @@ extension SwiftWhale {
     layoutDisplays()
     guard alignment.side >= 0 && !blocked() else {
       let a = NSAlert()
-      a.messageText = "Check your display layout"
+      a.messageText = tr("Check your display layout", "디스플레이 배치를 확인하세요")
       a.informativeText =
-        "Extend your desktop across two side-by-side displays with at least 240 points of vertical overlap. Exit full screen first."
+        tr(
+          "Extend your desktop across two side-by-side displays with at least 240 points of vertical overlap. Exit full screen first.",
+          "전체 화면을 종료하고 두 디스플레이를 확장 모드로 설정하세요. 좌우로 나란히 놓고 세로로 240포인트 이상 겹치게 배치하세요.")
+      a.addButton(withTitle: tr("OK", "확인"))
       a.runModal()
       return
     }
@@ -95,7 +98,7 @@ func dialog(_ title: String, _ width: Double, _ height: Double) -> NSWindow {
 }
 final class Calibration: NSObject, NSWindowDelegate {
   unowned let app: SwiftWhale
-  let window = dialog("Drift  ·  Align Displays", 460, 300)
+  let window = dialog(tr("Drift  ·  Align Displays", "Drift  ·  디스플레이 정렬"), 460, 300)
   let guides = [floatingPanel(), floatingPanel()]
   let height = NSSlider(), size = NSSlider()
   var timer: Timer?, start = 0.0
@@ -108,11 +111,22 @@ final class Calibration: NSObject, NSWindowDelegate {
     let root = window.contentView!
     let side = Int(app.alignment.side)
     window.delegate = self
-    label(root, "Right display  ·  " + app.layout[side].localizedName, 22, 256, 420).font =
+    label(
+      root, tr("Right display  ·  ", "오른쪽 디스플레이  ·  ") + app.layout[side].localizedName, 22, 256,
+      420
+    ).font =
       .boldSystemFont(ofSize: 14)
-    label(root, "If the whale sits lower on the right, press ↑. If higher, press ↓.", 22, 228, 420)
-    label(root, "Line up the yellow guides, then preview both directions.", 22, 206, 420)
-    label(root, "Only Drift uses these adjustments.", 22, 70, 420)
+    label(
+      root,
+      tr(
+        "If the whale sits lower on the right, press ↑. If higher, press ↓.",
+        "오른쪽에서 고래가 더 낮게 보이면 ↑, 더 높게 보이면 ↓를 누르세요."), 22, 228, 420)
+    label(
+      root,
+      tr(
+        "Line up the yellow guides, then preview both directions.",
+        "노란 안내선을 맞춘 뒤 미리보기로 양쪽 방향을 확인하세요."), 22, 206, 420)
+    label(root, tr("Only Drift uses these adjustments.", "이 설정은 Drift에만 적용됩니다."), 22, 70, 420)
     @discardableResult func button(
       _ title: String, _ x: Double, _ y: Double, _ w: Double, _ action: Selector
     ) -> NSButton {
@@ -124,9 +138,14 @@ final class Calibration: NSObject, NSWindowDelegate {
     for (i, slider) in [height, size].enumerated() {
       let y = 162.0 - 44 * Double(i)
       let first = i == 0
-      label(root, first ? "Height" : "Size", 22, y, 48)
-      button(first ? "↓" : "−", 65, y - 5, 40, #selector(nudge)).tag = -(i + 1)
-      button(first ? "↑" : "+", 314, y - 5, 40, #selector(nudge)).tag = i + 1
+      label(root, first ? tr("Height", "높이") : tr("Size", "크기"), 22, y, 48)
+      let less = button(first ? "↓" : "−", 65, y - 5, 40, #selector(nudge))
+      less.tag = -(i + 1)
+      less.setAccessibilityLabel(first ? tr("Move down", "아래로 이동") : tr("Decrease size", "크기 줄이기"))
+      let more = button(first ? "↑" : "+", 314, y - 5, 40, #selector(nudge))
+      more.tag = i + 1
+      more.setAccessibilityLabel(first ? tr("Move up", "위로 이동") : tr("Increase size", "크기 키우기"))
+      slider.setAccessibilityLabel(first ? tr("Height", "높이") : tr("Size", "크기"))
       slider.frame = CGRect(x: 113, y: y, width: 195, height: 22)
       slider.minValue = first ? -app.range : 50
       slider.maxValue = first ? app.range : 170
@@ -148,10 +167,10 @@ final class Calibration: NSObject, NSWindowDelegate {
         view.layer?.addSublayer(bar)
       }
     }
-    button("Reset", 16, 17, 90, #selector(nudge))
-    replay = button("Preview", 110, 17, 145, #selector(preview))
-    button("Cancel", 270, 17, 80, #selector(cancel)).keyEquivalent = "\u{1b}"
-    button("Save", 354, 17, 90, #selector(save)).keyEquivalent = "\r"
+    button(tr("Reset", "초기화"), 16, 17, 90, #selector(nudge))
+    replay = button(tr("Preview", "미리보기"), 110, 17, 145, #selector(preview))
+    button(tr("Cancel", "취소"), 270, 17, 80, #selector(cancel)).keyEquivalent = "\u{1b}"
+    button(tr("Save", "저장"), 354, 17, 90, #selector(save)).keyEquivalent = "\r"
     refresh()
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
@@ -170,7 +189,7 @@ final class Calibration: NSObject, NSWindowDelegate {
   @objc func refresh() {
     timer?.invalidate()
     timer = nil
-    replay.title = "Preview"
+    replay.title = tr("Preview", "미리보기")
     app.applyAlignment(height.doubleValue, size.doubleValue)
     let a = app.alignment
     height.doubleValue = a.offset
@@ -215,7 +234,7 @@ final class Calibration: NSObject, NSWindowDelegate {
     }
     guides.forEach { $0.orderOut(nil) }
     start = now()
-    replay.title = "Show guides"
+    replay.title = tr("Show guides", "안내선 보기")
     timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 18, repeats: true) { [weak self] _ in
       self?.step()
     }

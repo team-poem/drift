@@ -1,0 +1,123 @@
+// Compare the same pose on both sides of the mirror operation in Renderer.
+#include "Whale.h"
+#include <assert.h>
+#include <stdio.h>
+
+static void checkTurn(int species) {
+    Pixel left[W * H], right[W * H];
+    int peak = 0;
+    for (int stage = 0; stage < 6; stage++) {
+        for (int step = 0; step < 120; step++) {
+            double t = step * M_PI / 60;
+            SwimStyle swim = {1, .92 + .08 * sin(t), .87, 0, .3 * sin(t), cos(t)};
+            drawLifeWhale(left, t, 0, -1, 0, 0, species, (Breach){0}, swim, stage, 0, 15, 0);
+            swim.slip *= -1;
+            drawLifeWhale(right, t, 0, -1, 0, 0, species, (Breach){0}, swim, stage, 0, 15, 0);
+            int diff = 0, area = 0;
+            for (int y = 0; y < H; y++) {
+                for (int x = 0; x < W; x++) {
+                    Pixel a = left[y * W + x], b = right[y * W + W - 1 - x];
+                    diff += (!a) != (!b);
+                    area += a != 0;
+                }
+            }
+            assert(area > 350);
+            if (diff > peak)
+                peak = diff;
+        }
+    }
+    printf("Species %d, 720 head-on comparisons, peak outline difference %d pixels\n", species,
+           peak);
+    assert(peak <= 2);
+}
+
+// When the two flippers exchange depth, the nearer one must not suddenly
+// cover the chest. Compare colors too, since the outline alone can match.
+static void checkRoll(int species) {
+    Pixel frames[2][W * H];
+    for (int direction = -1; direction <= 1; direction += 2) {
+        for (int t = 0; t < 64; t++) {
+            for (int i = 0; i < 2; i++) {
+                Breach pose = {.roll = direction * M_PI_2 + (2 * i - 1) * .000001, .sweep = .83};
+                drawLifeWhale(frames[i], t * .1, 0, -1, 0, 0, species, pose,
+                              (SwimStyle){.power = .8}, 2, 0, 0, 0);
+            }
+            int changes = 0;
+            for (int i = 0; i < W * H; i++)
+                changes += frames[0][i] != frames[1][i];
+            assert(changes <= 2);
+        }
+    }
+}
+
+static void checkPalette(int species) {
+    Pixel buffer[W * H], dry[W * H];
+    for (int stage = 0; stage < 6; stage++) {
+        for (int sea = 0; sea < 6; sea++) {
+            for (int i = 0; i < 180; i++) {
+                double t = M_PI * i / 90;
+                double front = i < 90 ? sin(t) : 0;
+                Breach pose = i < 90 ? (Breach){0} : breachPose(.031 * (i - 90), 1, 1);
+                if (i >= 90 && species < 4 && i % 2)
+                    pose.roll = (t - M_PI) * 2;
+                SwimStyle style = {front,
+                                   cos(t) > 0 ? front : -front,
+                                   .2 + 1.04 * sin(t) * sin(t),
+                                   .35 * cos(3 * t),
+                                   .45 * sin(t + .4),
+                                   sin(t)};
+                drawLifeWhale(buffer, t, i % 2, t - .3, i % 5, .89, species, pose, style, stage,
+                              sea, 0xff0122 + i, 0xa6def8);
+                if (species >= 4) {
+                    drawLifeWhale(dry, t, i % 2, -1, i % 5, .89, species, pose, style, stage, sea,
+                                  0xff0122 + i, 0xa6def8);
+                    assert(!memcmp(buffer, dry, sizeof buffer));
+                    if (i % 4 == 0)
+                        sharkBite(buffer, species, fabs(sin(t)));
+                }
+                int area = 0;
+                for (int j = 0; j < W * H; j++) {
+                    Pixel px = buffer[j];
+                    unsigned alpha = px >> 24;
+                    assert((px & 255) <= alpha && ((px >> 8) & 255) <= alpha &&
+                           ((px >> 16) & 255) <= alpha);
+                    area += alpha > 0;
+                }
+                assert(area > 350);
+            }
+        }
+    }
+}
+
+static void checkStrokes(void) {
+    double mid[4] = {0}, paddle[4] = {0};
+    for (int i = 0; i < 240; i++) {
+        double t = M_PI * i / 120;
+        for (int k = 0; k < 4; k++) {
+            WhaleStroke s = whaleStroke(k, t, 1, (Breach){0}, (SwimStyle){.power = 1});
+            assert(whaleArc(s, 0) == 0 && fabs(whaleArc(s, .5) - s.middle) < 1e-10);
+            assert(fabs(whaleArc(s, 1) - s.stock) < 1e-10 && s.shorten >= 0);
+            mid[k] = fmax(mid[k], fabs(s.middle));
+            paddle[k] = fmax(paddle[k], fabs(s.paddle));
+        }
+        SharkStroke white = sharkStroke(t, 0, 1, 1);
+        SharkStroke spotted = sharkStroke(t, 1, 1, 1);
+        assert(white.joint[1].x == 0 && white.joint[1].y == 0);
+        assert(isfinite(white.reach) && isfinite(spotted.reach));
+        assert(white.reach > 0 && spotted.reach > 0);
+    }
+    assert(mid[1] < mid[2] && mid[2] < mid[0] && mid[0] < mid[3]);
+    assert(paddle[0] > paddle[1] && paddle[0] > paddle[2]);
+    assert(belugaNeck(4, 1, 1) < belugaNeck(22, 1, 1) && belugaNeck(34, 1, 1) == 0);
+}
+
+int main(void) {
+    checkStrokes();
+    for (int i = 0; i <= 5; i++) {
+        checkTurn(i);
+        if (i < 4)
+            checkRoll(i);
+        checkPalette(i);
+    }
+    puts("Checked 38,880 frames across six species, life stages and seas.");
+}

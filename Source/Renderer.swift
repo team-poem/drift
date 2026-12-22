@@ -7,12 +7,20 @@ extension SwiftWhale {
     k: Double
   ) {
 
+    let style = swimmingPose.style(phase, pose)
     drawLifeWhale(
-      pixels, phase, school && pose.weight < 0.16 ? 1 : 0, leap ? -1 : (age - breath) / 1.45,
-      Int32(skin), react && !leap ? load : 0, Int32(kind), pose, swimmingPose.style(phase, pose),
+      pixels, phase, !growing && school && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
+      leap ? -1 : (age - breath) / 1.45,
+      Int32(skin), react && !leap ? load : 0, Int32(kind), pose, style,
       Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent)
+    dressSwimmer(
+      pixels, kind: kind, stage: lookState.stage, style: style, pose: pose,
+      hat: lookState.hat, dye: lookState.dye, phase: phase)
+    if showHabitatLife {
+      drawHabitatLife(pixels, region: habitat, kind: kind, time: age, front: style.front)
+    }
     sprayImage = nil
-    if leap && game != 0 && impactSet && pose.impact < 0.80 {
+    if leap && game != 0 && actionSplash(kind, game == 4) && impactSet && pose.impact < 0.80 {
       let w = Int(SW)
       let h = Int(SH)
       var data = Data(count: w * h * 4)
@@ -35,7 +43,26 @@ extension SwiftWhale {
           width: Double(w) * k, height: Double(h) * k
         ).integral
     }
-    if game == 1 { treat(pixels, (elapsed - 0.25) / 0.95) }
+    if game == 1 {
+      drawHabitatTreat(pixels, region: habitat, progress: (elapsed - 0.25) / 0.95)
+    }
+    signatureImage = nil
+    if game == 4 && !swimmingPose.turning
+      && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    {
+      signatureImage = signatureArt(kind, elapsed, phase)
+      signatureEffects(pixels, kind, elapsed)
+    }
+    if kind >= 4 {
+      let amount = max(
+        game == 1 ? pulseB(elapsed, 0.42, 0.89, 1.2) : 0,
+        pulseB(time - bait.biteTime, 0, 0.10, 0.39))
+      if amount > 0 && !swimmingPose.turning { sharkBite(pixels, Int32(kind), amount) }
+    }
+    let afterBite = time - bait.biteTime
+    if afterBite >= 0 && afterBite < 0.52 && !swimmingPose.turning {
+      feedingBubbles(pixels, afterBite / 0.52)
+    }
     if game == 3 && heartUntil > elapsed {
       heart(pixels, 18, Int32(6 + 6 * (heartUntil - elapsed)))
     }
@@ -44,17 +71,19 @@ extension SwiftWhale {
     }
     if growing { effects(time) }
     if lookState.stage >= 2 && look > 0.25 && game == 0 && !swimmingPose.turning {
-      let eye: Int32 = kind == 2 ? 32 : 22
+      let eye: Int32 = [22, 22, 32, 22, 18, 14][kind]
+      let eyeY: Int32 =
+        kind == 3 ? Int32(round(30 + belugaNeck(22, 1, style.nod))) : kind >= 4 ? 28 : 30
       let dx = (mouse.x - positionNow.x) * (right ? -1.0 : 1.0)
       let ex = Int32(round(limit(dx / (18 * scale) + 1, -1, 1)))
       let ey = Int32(round(limit((positionNow.y - mouse.y) / (10 * scale), -1, 1)))
-      for j in -2...2 {
-        for i in -2...2 where i * i + j * j <= 5 {
-          dot(pixels, eye + Int32(i), 30 + Int32(j), 0xfff1c9)
+      // Move the catchlight instead of replacing the eye with a white disc.
+      for j in -1...1 {
+        for i in -1...1 {
+          dot(pixels, eye + Int32(i), eyeY + Int32(j), 0x0a111b)
         }
       }
-      dot(pixels, eye + ex, 30 + ey, 0x122039)
-      dot(pixels, eye + ex, 31 + ey, 0x122039)
+      dot(pixels, eye + ex, eyeY + ey, 0xf5f9fa)
     }
     if swimmingPose.facingRight {
       for y in 0..<Int(H) {
@@ -80,6 +109,32 @@ extension SwiftWhale {
       let tilt = min(1, ceil(abs(pitch) * 4) / 4)
       box = image.insetBy(dx: -ceil(image.width * 0.075), dy: -ceil(image.width * tilt * 0.5))
     }
+    var accent = CGRect.zero
+    if let art = signatureImage {
+      let k = image.width / 112
+      let w = Double(art.width) * k
+      let h = Double(art.height) * k
+      accent = CGRect(x: image.midX - w / 2, y: image.midY - h / 2, width: w, height: h)
+      box = box.union(accent)
+    }
+    let t = now()
+    var badge = CGRect.zero
+    var awardImage: CGImage?
+    var awardOpacity: Float = 0
+    if let award = rewards.visible(at: t),
+      showGains && growing && swimming && !aligning
+        && !paused && deadline == 0 && (award.tokens == 0 || inputIdle)
+        && focus < 7 && game != 4 && game != 2 && !holding
+        && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    {
+      let safe = displays[screen(at: positionNow)].safe
+      badge = award.frame(near: image, safe: safe, at: t) { tail in
+        displays.contains { $0.safe.insetBy(dx: -0.5, dy: 0).contains(tail) }
+      }
+      awardImage = award.image(at: t)
+      awardOpacity = Float(award.opacity(at: t))
+      box = box.union(badge)
+    }
     if sprayImage != nil { box = box.union(sprayRect) }
     if companionImage != nil { box = box.union(companionBox) }
     CATransaction.begin()
@@ -89,26 +144,55 @@ extension SwiftWhale {
       let visible = displays[i].frame.intersects(box)
       guard let window = panel(at: i, create: visible) else { continue }
       if !visible {
-        if window.isVisible { window.orderOut(nil) }
+        if window.isVisible {
+          window.orderOut(nil)
+          (window.contentView as? Surface)?.clearEffects()
+        }
         continue
       }
       let calibrated = i == Int(alignment.side)
       let body = calibrated ? mapBox(alignment, image, true) : image
-      var rect = calibrated ? mapBox(alignment, box, true).integral : box
-      rect.origin.x = round(rect.origin.x)
-      rect.origin.y = round(rect.origin.y)
-      let r = physical[i].frame
-      rect.origin.x = limit(rect.minX, r.minX, r.maxX - rect.width)
-      rect.origin.y = limit(rect.minY, r.minY, r.maxY - rect.height)
-      if rect.size != window.frame.size {
-        window.setFrame(rect, display: false)
-      } else if rect.origin != window.frame.origin {
-        window.setFrameOrigin(rect.origin)
+      // Let the layer travel inside a small window. Moving an NSPanel for
+      // every pixel costs a round trip to the window server. Keep each panel
+      // within its own display so adjacent screens can use different scales.
+      let content = calibrated ? mapBox(alignment, box, true) : box
+      let screen = physical[i].frame
+      let old = window.frame
+      let visiblePart = content.intersection(screen)
+      let size = CGSize(
+        width: min(screen.width, ceil((content.width + 36) / 16) * 16),
+        height: min(screen.height, ceil((content.height + 16) / 16) * 16))
+      var rect = old
+      if !old.contains(visiblePart) || !screen.contains(old)
+        || old.width > size.width + 32 || old.height > size.height + 32
+      {
+        rect = CGRect(
+          x: limit(round(content.midX - size.width / 2), screen.minX, screen.maxX - size.width),
+          y: limit(round(content.midY - size.height / 2), screen.minY, screen.maxY - size.height),
+          width: size.width, height: size.height)
+        if rect.size != old.size {
+          window.setFrame(rect, display: false)
+        } else if rect.origin != old.origin {
+          window.setFrameOrigin(rect.origin)
+        }
       }
-      guard let root = window.contentView?.layer, let layers = root.sublayers, layers.count >= 2
-      else { continue }
-      let sprite = layers[0]
-      let water = layers[1]
+      guard let view = window.contentView as? Surface, let root = view.layer else { continue }
+      let sprite = view.sprite
+      let water = view.water
+      view.signature.contents = signatureImage
+      if signatureImage != nil {
+        let r = calibrated ? mapBox(alignment, accent, true) : accent
+        view.signature.bounds = CGRect(origin: .zero, size: r.size)
+        view.signature.position = CGPoint(x: r.midX - rect.minX, y: r.midY - rect.minY)
+        view.signature.setAffineTransform(
+          CGAffineTransform(scaleX: swimmingPose.facingRight ? -1 : 1, y: 1))
+      }
+      view.award.contents = awardImage
+      if awardImage != nil {
+        let r = calibrated ? mapBox(alignment, badge, true) : badge
+        view.award.frame = r.offsetBy(dx: -rect.minX, dy: -rect.minY)
+        view.award.opacity = awardOpacity
+      }
       sprite.bounds = CGRect(origin: .zero, size: body.size)
       sprite.position = CGPoint(x: body.midX - rect.minX, y: body.midY - rect.minY)
       sprite.setAffineTransform(
@@ -119,21 +203,10 @@ extension SwiftWhale {
         let mist = calibrated ? mapBox(alignment, sprayRect, true) : sprayRect
         water.frame = mist.offsetBy(dx: -rect.minX, dy: -rect.minY)
       }
-      if companionImage != nil || layers.count > 2 {
-        let follower: CALayer
-        if layers.count > 2 {
-          follower = layers[2]
-        } else {
-          follower = CALayer()
-          follower.magnificationFilter = .nearest
-          follower.minificationFilter = .nearest
-          root.addSublayer(follower)
-        }
-        follower.contents = companionImage
-        if companionImage != nil {
-          let world = calibrated ? mapBox(alignment, companionBox, true) : companionBox
-          follower.frame = world.offsetBy(dx: -rect.minX, dy: -rect.minY)
-        }
+      view.follower.contents = companionImage
+      if companionImage != nil {
+        let world = calibrated ? mapBox(alignment, companionBox, true) : companionBox
+        view.follower.frame = world.offsetBy(dx: -rect.minX, dy: -rect.minY)
       }
       if abs(window.alphaValue - alpha) > 0.001 { window.alphaValue = alpha }
       if !window.isVisible { window.orderFrontRegardless() }

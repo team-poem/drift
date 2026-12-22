@@ -23,6 +23,10 @@ struct WhaleProfile: Codable {
   fileprivate(set) var bond = 0
   fileprivate(set) var companion = -1
   fileprivate(set) var totalTokens = 0
+  fileprivate var hatID: String?
+  fileprivate var dyeID: String?
+  var hat: ShopItem? { hatID.flatMap(ShopItem.init(rawValue:)).flatMap { $0.isHat ? $0 : nil } }
+  var dye: ShopItem? { dyeID.flatMap(ShopItem.init(rawValue:)).flatMap { $0.isColor ? $0 : nil } }
   var km: Double { Double(totalTokens) / 1000 }
 
   // The first few levels take a day or two. The final levels take sustained activity.
@@ -30,7 +34,8 @@ struct WhaleProfile: Codable {
     let n = min(100, max(1, level)) - 1
     return 24 * n + 12 * n * n / 5
   }
-  var level: Int {
+  var level: Int { Self.level(at: xp) }
+  static func level(at xp: Int) -> Int {
     if xp >= Self.threshold(100) { return 100 }
     var low = 1
     var high = 100
@@ -57,6 +62,9 @@ struct WhaleProfile: Codable {
 /// One on-device log for the whole pod. Only the active whale receives XP and distance.
 /// Usage totals and daily bonuses stay shared so switching whales cannot reset them.
 final class Journey {
+  static let tokensPerPearl = 1_000
+  static let catchXP = 12
+  static let fullBonusCatches = 5
   static let stages = ["Calf", "Juvenile", "Adult", "Elder", "Mythic", "Leviathan"]
   static let milestones = [1, 5, 20, 50, 75, 100]
   static let routes = ["Ocean", "Abyss", "Arctic", "Coral", "Cosmic", "Spectral"]
@@ -68,10 +76,14 @@ final class Journey {
     "Hydrothermal Vents", "Astral Ocean",
   ]
   static let discoveryOrder = [3, 1, 2, 0, 5, 4, 6]
-  static let discoveryKm: [Double] = [1, 30, 120, 360, 800, 1500, 2500]
+  // The shallows are always open. Their first companion appears at 1 km.
+  static let regionKM = [0, 30, 120, 360, 800, 1500, 2500]
+  static let regionLevels = [1, 4, 8, 14, 21, 30, 40]
+  static let discoveryKm = [1.0] + regionKM.dropFirst().map(Double.init)
+  static let dailySnacks = 3
   static let colors: [String: UInt32] = [
     "Claude Code": 0xEF956D, "Codex": 0x67C8FF, "Gemini CLI": 0xBB98FF,
-    "Cursor": 0xBAC9D9, "Other": 0xFFE5AC,
+    "Cursor": 0xBAC9D9, "OpenCode": 0x69DDAC, "Copilot": 0xFF93B6, "Other": 0xFFE5AC,
   ]
 
   private struct Day: Codable {
@@ -80,13 +92,39 @@ final class Journey {
     var xp = 0
     var plays = 0
     var sessions = 0
+    var huntCompleted: Bool?
+    var snackXP: Int?
+    var tokenCatches: Int?  // Older journey.v1 entries omit this field.
     var fresh: Int { usage.values.reduce(0, sumCounts) }
-    var tokenXP: Int {
-      guard fresh > 0 else { return 0 }
-      return 50 + min(320, Int(sqrt(Double(fresh) / 10).rounded()))
+    var catchProgress: (count: Int, xp: Int, next: Int) {
+      let count = max(0, tokenCatches ?? 0)
+      let full = min(count, Journey.fullBonusCatches)
+      let xp = sumCounts(full * Journey.catchXP, count - full)
+      return (count, xp, count < Journey.fullBonusCatches ? Journey.catchXP : 1)
+    }
+    var tokenProgress: (xp: Int, untilNext: Int?) {
+      let count = fresh
+      guard count > 0 else { return (0, 1) }
+      let limit = 320
+      let bonus = min(limit, Int(sqrt(Double(count) / 10).rounded()))
+      let xp = 50 + bonus
+      guard bonus < limit else { return (xp, nil) }
+      // Rounding adds a point at ceil(10 × (bonus + 0.5)²).
+      let threshold = 10 * bonus * (bonus + 1) + 3
+      return (xp, threshold - count)
     }
   }
+  private struct Purchases: Codable {
+    var spent = 0
+    // Keep unknown item IDs readable if an older build opens a newer log.
+    var owned = Set<String>()
+  }
+  private struct Voyage: Codable {
+    var region = 0
+    var legacyFrontier = 0
+  }
   private struct Log: Codable {
+    var voyage: Voyage?
     var pod: [WhaleProfile]
     var active = 0
     var autoEvolve = true
@@ -94,6 +132,7 @@ final class Journey {
     var achievements: [String] = []
     var workDays = 0
     var focusCount = 0
+    var purchases: Purchases?
   }
   private static let key = "journey.v1"
   private let prefs: UserDefaults
@@ -110,20 +149,31 @@ final class Journey {
       let saved = try? PropertyListDecoder().decode(Log.self, from: data),
       saved.pod.indices.contains(saved.active),
       saved.pod.allSatisfy({ w in
-        (0...3).contains(w.species) && Self.stages.indices.contains(w.stage)
+        (0...5).contains(w.species) && Self.stages.indices.contains(w.stage)
           && Self.routes.indices.contains(w.route) && w.xp >= 0 && w.totalTokens >= 0
           && (w.companion == -1 || Self.creatures.indices.contains(w.companion))
       })
     {
       log = saved
-      if prune(day) { save() }
+      let migrated = log.voyage == nil
+      if migrated {
+        // Earlier versions granted every region by distance alone.
+        let frontier = Self.regionKM.lastIndex(where: { distanceKM >= Double($0) }) ?? 0
+        log.voyage = Voyage(region: frontier, legacyFrontier: frontier)
+      }
+      if let index = log.voyage?.region, !(0...furthestRegion).contains(index) {
+        log.voyage?.region = 0
+      }
+      if prune(day) || migrated { save() }
     } else {
-      let species = min(3, max(0, prefs.integer(forKey: "species")))
-      log = Log(pod: [
-        WhaleProfile(
-          name: "Mochi", species: species, seed: .random(in: 1...UInt32.max),
-          born: localDay(clock()))
-      ])
+      let species = min(5, max(0, prefs.integer(forKey: "species")))
+      log = Log(
+        voyage: Voyage(),
+        pod: [
+          WhaleProfile(
+            name: "Mochi", species: species, seed: .random(in: 1...UInt32.max),
+            born: localDay(clock()))
+        ])
     }
   }
 
@@ -131,22 +181,91 @@ final class Journey {
   var hasStarted: Bool { prefs.data(forKey: Self.key) != nil }
   var daysTogether: String {
     let days = max(1, day - whale.born + 1)
-    return days == 1 ? "1 day together" : "\(days) days together"
+    return tr(days == 1 ? "1 day together" : "\(days) days together", "함께한 지 \(days)일")
   }
   var whale: WhaleProfile { log.pod[active] }
   var pod: [WhaleProfile] { log.pod }
   var canAdopt: Bool { pod.contains { $0.level >= 50 } }
   var totalTokens: Int { pod.reduce(0) { sumCounts($0, $1.totalTokens) } }
+  // Lifetime fresh tokens already include earlier versions and every profile.
+  // Only spending needs to be saved, so reopening the app never credits tokens again.
+  var pearls: Int {
+    max(0, totalTokens / Self.tokensPerPearl - max(0, log.purchases?.spent ?? 0))
+  }
+  var tokensToPearl: Int { Self.tokensPerPearl - totalTokens % Self.tokensPerPearl }
+  var hat: ShopItem? { whale.hat.flatMap { owns($0) ? $0 : nil } }
+  var dye: ShopItem? { whale.dye.flatMap { owns($0) ? $0 : nil } }
+  func owns(_ item: ShopItem) -> Bool {
+    item != .snack && log.purchases?.owned.contains(item.rawValue) == true
+  }
+  func equipped(_ item: ShopItem) -> Bool {
+    (item.isHat && hat == item) || (item.isColor && dye == item)
+  }
+  @discardableResult func use(_ item: ShopItem) -> Bool {
+    if item == .snack && snacksLeft == 0 { return false }
+    let selection = equipped(item) ? nil : item.rawValue
+    if !owns(item) {
+      guard pearls >= item.price else { return false }
+      var purchases = log.purchases ?? Purchases()
+      purchases.spent = max(0, purchases.spent) + item.price
+      if item != .snack { purchases.owned.insert(item.rawValue) }
+      log.purchases = purchases
+    }
+    if item == .snack {
+      let key = day
+      var entry = log.recent[key] ?? Day()
+      entry.snackXP = sumCounts(entry.snackXP ?? 0, ShopItem.snackXP)
+      reward(ShopItem.snackXP, entry: entry, on: key)
+      return true
+    }
+    if item.isHat { log.pod[active].hatID = selection }
+    if item.isColor { log.pod[active].dyeID = selection }
+    save()
+    return true
+  }
+
   var today: [String: Int] { current.usage }
   var dailyXP: Int { current.xp }
+  var snackXPToday: Int { current.snackXP ?? 0 }
+  var snacksLeft: Int { max(0, Self.dailySnacks - snackXPToday / ShopItem.snackXP) }
+  var newToday: Int { current.fresh }
+  var tokenXPToday: Int { current.tokenProgress.xp }
+  var tokensUntilXP: Int? { current.tokenProgress.untilNext }
+  var catchesToday: Int { current.catchProgress.count }
+  var catchXPToday: Int { current.catchProgress.xp }
+  var nextCatchXP: Int { current.catchProgress.next }
+  var playsToday: Int { current.plays }
+  var focusToday: Int { current.sessions }
+  var huntWon: Bool { current.huntCompleted == true }
   var cachedToday: Int { current.cached }
   var achievements: [String] { log.achievements }
+  var distanceKM: Double { Double(totalTokens) / 1000 }
+  var bestLevel: Int { pod.map(\.level).max() ?? 1 }
+  var furthestRegion: Int {
+    let km = distanceKM
+    let level = bestLevel
+    let old = log.voyage?.legacyFrontier ?? 0
+    return Self.regionKM.indices.last {
+      km >= Double(Self.regionKM[$0]) && (level >= Self.regionLevels[$0] || $0 <= old)
+    } ?? 0
+  }
+  var activeRegion: Int {
+    let index = log.voyage?.region ?? 0
+    return Self.regions.indices.contains(index) ? index : 0
+  }
+  @discardableResult func travel(to index: Int) -> Bool {
+    guard Self.regions.indices.contains(index), index <= furthestRegion else { return false }
+    guard index != activeRegion else { return true }
+    log.voyage?.region = index
+    save()
+    return true
+  }
   var discoveries: [Int] {
-    let km = Double(totalTokens) / 1000
-    return Array(Self.discoveryOrder.prefix(Self.discoveryKm.prefix { $0 <= km }.count))
+    guard totalTokens >= 1000 else { return [] }
+    return Array(Self.discoveryOrder.prefix(furthestRegion + 1))
   }
   var nextDiscovery: Double? { Self.discoveryKm.dropFirst(discoveries.count).first }
-  var region: String { Self.regions[max(0, discoveries.count - 1)] }
+  var region: String { Self.regions[activeRegion] }
   var mix: [String: Int] { recentMix().usage }
   var accent: UInt32 { recentMix().color }
   var autoEvolve: Bool {
@@ -196,7 +315,7 @@ final class Journey {
     guard !hasStarted else { return }
     log.pod[0] = WhaleProfile(
       name: whale.name,
-      species: min(3, max(0, prefs.integer(forKey: "species"))), seed: whale.seed, born: day)
+      species: min(5, max(0, prefs.integer(forKey: "species"))), seed: whale.seed, born: day)
     save()
   }
 
@@ -210,7 +329,7 @@ final class Journey {
     save()
   }
   func setSpecies(_ species: Int) {
-    guard (0...3).contains(species), whale.species != species else { return }
+    guard (0...5).contains(species), whale.species != species else { return }
     log.pod[active].species = species
     save()
   }
@@ -221,7 +340,7 @@ final class Journey {
     save()
   }
   func adopt(_ name: String, species: Int) {
-    guard canAdopt, (0...3).contains(species) else { return }
+    guard canAdopt, (0...5).contains(species) else { return }
     let new = cleaned(name)
     var seed = UInt32.random(in: 1...UInt32.max)
     while pod.contains(where: { $0.seed == seed }) { seed = .random(in: 1...UInt32.max) }
@@ -260,7 +379,7 @@ final class Journey {
     guard fresh > 0 || cached > 0 else { return }
     let key = day
     var entry = log.recent[key] ?? Day()
-    let priorXP = entry.tokenXP
+    let priorXP = entry.tokenProgress.xp
     entry.cached = sumCounts(entry.cached, max(0, cached))
     if fresh > 0 {
       let source = Self.colors[provider] == nil ? "Other" : provider
@@ -270,8 +389,18 @@ final class Journey {
       log.pod[active].totalTokens = lifetime
       cachedMix = nil
     }
-    let earned = entry.tokenXP - priorXP
+    let earned = entry.tokenProgress.xp - priorXP
     reward(earned, entry: entry, on: key)
+  }
+  // The caller consumes each automatic drop once. The pod shares the first five bonuses.
+  @discardableResult func catchTokenFish() -> Bool {
+    let key = day
+    var entry = log.recent[key] ?? Day()
+    guard entry.fresh > 0 else { return false }
+    let progress = entry.catchProgress
+    entry.tokenCatches = sumCounts(progress.count, 1)
+    reward(progress.next, entry: entry, on: key)
+    return true
   }
   func play() {
     let key = day
@@ -280,6 +409,15 @@ final class Journey {
     entry.plays += 1
     log.pod[active].bond = min(100, whale.bond + 1)
     reward(5, entry: entry, on: key)
+  }
+  @discardableResult func completeHunt(_ score: Int) -> Bool {
+    guard score >= 5, !huntWon else { return false }
+    let key = day
+    var entry = log.recent[key] ?? Day()
+    entry.huntCompleted = true
+    log.pod[active].bond = min(100, whale.bond + 2)
+    reward(15, entry: entry, on: key)
+    return true
   }
   func focus() {
     let key = day
@@ -301,13 +439,16 @@ final class Journey {
     unlock("First 100 km", when: totalTokens >= 100_000)
     unlock("Seven days at sea", when: log.workDays >= 7)
     unlock("Ten focus sessions", when: log.focusCount >= 10)
-    unlock("Seven seas", when: discoveries.count == Self.creatures.count)
     unlock("Best friends", when: whale.bond == 100)
     unlock("A hundred days together", when: log.workDays >= 100)
+    // A level reached by this very reward can complete the final crossing.
+    log.pod[active].xp += earned
+    let baseEarned = earned
+    unlock("Seven seas", when: discoveries.count == Self.creatures.count)
+    log.pod[active].xp += earned - baseEarned
     updated.xp += earned
     if log.recent[key] == nil { prune(key) }
     log.recent[key] = updated
-    log.pod[active].xp += earned
     advance()
     save()
   }
@@ -315,7 +456,144 @@ final class Journey {
 
 #if DRIFT_TEST
   extension Journey {
+    private static func shopTest() {
+      let suite = "com.team-poem.drift.shop-tests.\(UUID().uuidString)"
+      let prefs = UserDefaults(suiteName: suite)!
+      defer { prefs.removePersistentDomain(forName: suite) }
+      var date = Date()
+      func load() -> Journey { Journey(prefs: prefs, clock: { date }) }
+
+      // Save an established pod without any shop fields, then age out the daily records.
+      let legacy = load()
+      legacy.begin()
+      legacy.log.pod[0].xp = WhaleProfile.threshold(50)
+      legacy.tokens("Codex", 999, 80_000)
+      precondition(legacy.pearls == 0 && legacy.tokensToPearl == 1)
+      precondition(ShopItem.allCases.allSatisfy { !legacy.use($0) })
+      legacy.tokens("Claude Code", 4500, 0)
+      date = Calendar.current.date(byAdding: .day, value: 31, to: date)!
+      let shop = load()
+      precondition(shop.whale.seed == legacy.whale.seed && shop.mix.isEmpty)
+      precondition(shop.pearls == 5 && shop.tokensToPearl == 501)
+      precondition(shop.use(.sailor) && shop.equipped(.sailor) && shop.pearls == 0)
+      precondition(!shop.use(.beanie) && !shop.owns(.beanie) && shop.hat == .sailor)
+      precondition(shop.use(.sailor) && shop.hat == nil && shop.owns(.sailor))
+      precondition(shop.use(.sailor) && shop.hat == .sailor && shop.pearls == 0)
+
+      shop.adopt("Pip", species: 5)
+      precondition(shop.active == 1 && shop.hat == nil && shop.dye == nil && shop.owns(.sailor))
+      precondition(shop.use(.sailor) && shop.pearls == 0)
+      shop.tokens("OpenCode", 501, 6000)
+      precondition(shop.pearls == 1 && shop.tokensToPearl == 1000)
+      shop.tokens("Copilot", 31_000, 0)
+      precondition(shop.use(.lagoon) && shop.pearls == 26 && shop.hat == .sailor)
+      precondition(shop.use(.beanie) && shop.pearls == 18 && shop.dye == .lagoon)
+      precondition(shop.use(.sunset) && shop.pearls == 8 && !shop.equipped(.lagoon))
+      precondition(shop.use(.sunset) && shop.dye == nil && shop.hat == .beanie)
+      precondition(shop.use(.sunset) && shop.equipped(.sunset) && shop.pearls == 8)
+
+      let restored = load()
+      precondition(restored.active == 1 && restored.hat == .beanie && restored.dye == .sunset)
+      restored.select(0)
+      precondition(restored.hat == .sailor && restored.dye == nil && restored.pearls == 8)
+      precondition(restored.use(.lagoon) && restored.dye == .lagoon && restored.pearls == 8)
+      restored.select(1)
+      let xp = restored.whale.xp
+      let today = restored.dailyXP
+      precondition(restored.use(.snack) && restored.pearls == 4 && restored.whale.xp == xp + 15)
+      precondition(!restored.owns(.snack) && !restored.equipped(.snack) && restored.dye == .sunset)
+      let again = load()
+      precondition(again.snackXPToday == ShopItem.snackXP)
+      precondition(again.pearls == 4 && again.dailyXP == today + 15 && again.hat == .beanie)
+      precondition(again.use(.snack) && again.pearls == 0 && !again.use(.snack))
+      precondition(again.whale.xp == xp + 30 && again.dailyXP == today + 30)
+      precondition(again.pod[0].xp == legacy.whale.xp && again.totalTokens == 37_000)
+      let empty = load()
+      precondition(empty.pearls == 0 && empty.use(.lagoon) && empty.dye == .lagoon)
+      let wardrobe = ShopItem.hats + ShopItem.colors
+      precondition(ShopItem.hats.count == 5 && ShopItem.colors.count == 5)
+      precondition(Set(wardrobe) == Set(ShopItem.allCases).subtracting([.snack]))
+      let price = wardrobe.filter { !empty.owns($0) }.reduce(0) { $0 + $1.price }
+      empty.tokens("Codex", price * Journey.tokensPerPearl, 0)
+      for item in wardrobe where !empty.owns(item) { precondition(empty.use(item)) }
+      precondition(empty.pearls == 0)
+      for hat in ShopItem.hats {
+        if !empty.equipped(hat) { precondition(empty.use(hat)) }
+        for color in ShopItem.colors {
+          if !empty.equipped(color) { precondition(empty.use(color)) }
+          let saved = load()
+          precondition(saved.hat == hat && saved.dye == color && saved.pearls == 0)
+        }
+      }
+      print("Pearls, shared purchases, 25 saved outfits and XP snacks passed")
+    }
+    static func testVoyage() {
+      let suite = "com.team-poem.drift.maps.\(UUID().uuidString)"
+      let prefs = UserDefaults(suiteName: suite)!
+      defer { prefs.removePersistentDomain(forName: suite) }
+      var date = Date()
+      func load() -> Journey { Journey(prefs: prefs, clock: { date }) }
+      let j = load()
+      j.begin()
+      precondition(j.activeRegion == 0 && j.furthestRegion == 0 && !j.travel(to: 1))
+      precondition(!j.travel(to: -1) && !j.travel(to: 7))
+      j.tokens("Codex", 3_000_000, 0)
+      precondition(j.bestLevel < 14 && j.furthestRegion == 2 && j.activeRegion == 0)
+      precondition(j.travel(to: 2) && !j.travel(to: 3) && load().activeRegion == 2)
+      for (i, km, level) in [
+        (1, 30, 4), (2, 120, 8), (3, 360, 14), (4, 800, 21), (5, 1500, 30), (6, 2500, 40),
+      ] {
+        j.log.pod[0].xp = WhaleProfile.threshold(level) - 1
+        j.log.pod[0].totalTokens = km * 1000
+        precondition(!j.travel(to: i))
+        j.log.pod[0].xp += 1
+        j.log.pod[0].totalTokens -= 1
+        precondition(!j.travel(to: i))
+        j.log.pod[0].totalTokens += 1
+        precondition(j.furthestRegion == i && j.travel(to: 0) && j.travel(to: i))
+        precondition(j.discoveries.count == i + 1)
+      }
+      j.log.pod[0].xp = WhaleProfile.threshold(50)
+      j.adopt("Pip", species: 1)
+      precondition(j.bestLevel == 50 && j.whale.level == 1 && j.activeRegion == 6)
+      precondition(j.travel(to: 1) && load().activeRegion == 1 && load().furthestRegion == 6)
+      let cost = j.pearls
+      for _ in 0..<3 { precondition(j.use(.snack)) }
+      j.select(0)
+      precondition(!j.use(.snack) && j.pearls == cost - 12 && load().snacksLeft == 0)
+      date = Calendar.current.date(byAdding: .day, value: 1, to: date)!
+      precondition(load().snacksLeft == 3 && j.use(.snack))
+      // Legacy saves have distance and a chosen companion but no map selection.
+      j.log.voyage = nil
+      j.log.pod[0].xp = 50
+      j.log.pod[0].totalTokens = 800_000
+      j.log.pod[0].companion = 5
+      j.save()
+      let old = load()
+      precondition(old.furthestRegion == 4 && old.activeRegion == 4 && old.whale.companion == 5)
+      precondition(old.travel(to: 1) && load().activeRegion == 1)
+      old.tokens("Codex", 2_000_000, 0)
+      precondition(load().furthestRegion == 4 && !old.travel(to: 5))
+      print("All seven regions, legacy unlocks, locked travel, adoption and daily snacks passed.")
+    }
     static func selfTest() {
+      testVoyage()
+      shopTest()
+      for level in 2...100 {
+        let xp = WhaleProfile.threshold(level)
+        precondition(WhaleProfile.level(at: xp - 1) == level - 1)
+        precondition(WhaleProfile.level(at: xp) == level)
+      }
+      precondition(WhaleProfile.level(at: 0) == 1 && WhaleProfile.level(at: Int.max) == 100)
+      // Check both sides of every rounding boundary, including the daily cap.
+      for point in 1...320 {
+        let edge = Double(point) - 0.5
+        let count = Int(ceil(10 * edge * edge))
+        let before = Day(usage: ["Codex": count - 1]).tokenProgress
+        let after = Day(usage: ["Codex": count]).tokenProgress
+        precondition(before.xp == 49 + point && before.untilNext == 1)
+        precondition(after.xp == 50 + point && after.untilNext == (point == 320 ? nil : 20 * point))
+      }
       let suite = "com.team-poem.drift.journey-tests.\(UUID().uuidString)"
       let prefs = UserDefaults(suiteName: suite)!
       defer { prefs.removePersistentDomain(forName: suite) }
@@ -334,9 +612,14 @@ final class Journey {
       precondition(journey.whale.level == 1 && journey.whale.species == 3)
       journey.tokens("Codex", 0, 200)
       precondition(journey.dailyXP == 0 && journey.cachedToday == 200 && journey.accent == 0)
-      journey.tokens("Codex", 1000, 400)
+      precondition(
+        !journey.catchTokenFish() && journey.tokenXPToday == 0 && journey.tokensUntilXP == 1)
+      journey.tokens("Codex", 1, 400)
+      precondition(journey.tokenXPToday == 50 && journey.tokensUntilXP == 2)
+      journey.tokens("Codex", 999, 0)
       precondition(
         journey.dailyXP == 60 && journey.whale.km == 1 && journey.accent == colors["Codex"])
+      precondition(journey.tokensUntilXP == 103)
       journey.tokens("Claude Code", 9000, 0)
       precondition(journey.dailyXP == 82 && journey.today["Claude Code"] == 9000)
       precondition(journey.discoveries == [3] && journey.nextDiscovery == 30)
@@ -349,16 +632,56 @@ final class Journey {
       }
       precondition(journey.whale.bond == 3 && journey.dailyXP == 157)
       precondition(journey.whale.stage == 1 && journey.whale.pending == false)
-      journey.adopt("Too soon", species: 0)
-      precondition(journey.pod.count == 1)
-      journey.rename("  Little   Dot  ")
+      // Before either type of catch, both optional fields are absent as in earlier saves.
+      let oldSave = Journey(prefs: prefs, clock: { date })
+      precondition(oldSave.whale.seed == firstSeed && oldSave.dailyXP == 157 && !oldSave.huntWon)
+      precondition(
+        oldSave.catchesToday == 0 && oldSave.tokenXPToday == 82 && oldSave.tokensUntilXP == 563)
+      precondition(oldSave.catchXPToday == 0 && oldSave.nextCatchXP == 12)
+      precondition(journey.completeHunt(5) && !journey.completeHunt(6))
+      precondition(journey.catchesToday == 0 && journey.dailyXP == 172)
+      for count in 1...5 {
+        if count > 1 { journey.tokens("Codex", 1000, 0) }
+        let before = journey.dailyXP
+        let tokens = journey.tokenXPToday
+        let remaining = journey.tokensUntilXP
+        precondition(journey.nextCatchXP == 12)
+        precondition(journey.catchTokenFish() && journey.catchesToday == count)
+        precondition(journey.catchXPToday == 12 * count)
+        precondition(journey.dailyXP == before + 12 && journey.whale.xp == before + 12)
+        precondition(journey.tokenXPToday == tokens && journey.tokensUntilXP == remaining)
+      }
+      let afterFive = Journey(prefs: prefs, clock: { date })
+      precondition(afterFive.catchesToday == 5 && afterFive.huntWon && afterFive.nextCatchXP == 1)
+      precondition(afterFive.catchXPToday == 60 && afterFive.dailyXP == journey.dailyXP)
+      for count in 6...9 {
+        afterFive.tokens("Codex", 1000, 0)
+        let before = afterFive.dailyXP
+        precondition(afterFive.catchTokenFish() && afterFive.catchesToday == count)
+        precondition(afterFive.dailyXP == before + 1 && afterFive.whale.xp == before + 1)
+        precondition(afterFive.catchXPToday == 60 + count - 5 && afterFive.nextCatchXP == 1)
+      }
+      let afterNine = Journey(prefs: prefs, clock: { date })
+      precondition(
+        afterNine.catchesToday == 9 && afterNine.catchXPToday == 64 && afterNine.nextCatchXP == 1)
+      precondition(
+        afterNine.dailyXP == afterFive.dailyXP && afterNine.whale.xp == afterFive.whale.xp)
+      afterNine.adopt("Too soon", species: 0)
+      precondition(afterNine.pod.count == 1)
+      afterNine.rename("  Little   Dot  ")
       passDays(1)
       let restored = Journey(prefs: prefs, clock: { date })
       precondition(restored.whale.seed == firstSeed && restored.whale.name == "Little Dot")
       precondition(restored.whale.companion == 3 && restored.dailyXP == 0)
+      precondition(restored.catchesToday == 0 && !restored.huntWon && restored.tokensUntilXP == 1)
+      precondition(
+        restored.catchXPToday == 0 && restored.nextCatchXP == 12 && !restored.catchTokenFish())
       restored.autoEvolve = false
       restored.tokens("Gemini CLI", 1_000_000, 7)
       precondition(restored.dailyXP == 50 + 316 + 30)
+      precondition(restored.tokenXPToday == 366 && restored.tokensUntilXP == 1723)
+      precondition(
+        restored.catchTokenFish() && restored.catchXPToday == 12 && restored.dailyXP == 408)
       passDays(29)
       precondition(restored.mix["Codex"] == nil && restored.accent == colors["Gemini CLI"])
       for _ in 0..<20 {
@@ -382,7 +705,10 @@ final class Journey {
       precondition(restored.pod.count == 2 && restored.active == 1 && restored.whale.level == 1)
       restored.tokens("Codex", 2500, 0)
       precondition(restored.whale.xp == 0 && restored.whale.totalTokens == 2500)
+      precondition(restored.tokenXPToday == 370 && restored.tokensUntilXP == nil)
+      precondition(restored.catchTokenFish() && restored.whale.xp == 12)
       restored.select(0)
+      precondition(restored.catchesToday == 1 && restored.tokensUntilXP == nil)
       precondition(restored.whale.route == 2 && restored.whale.seed == firstSeed)
       for _ in 0..<65 {
         passDays(1)
@@ -394,7 +720,9 @@ final class Journey {
       precondition(restored.totalTokens == restored.whale.totalTokens + 2500)
       let reloaded = Journey(prefs: prefs, clock: { date })
       precondition(reloaded.whale.xp == restored.whale.xp && reloaded.pod[1].name == "Dodo")
-      print("Journey XP, caps, provider mix, evolution, discoveries, pod and persistence passed")
+      print(
+        "Journey XP, token thresholds, catches, caps, provider mix, evolution, discoveries, pod and persistence passed"
+      )
     }
   }
 #endif

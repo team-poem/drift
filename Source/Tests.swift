@@ -1,7 +1,112 @@
 #if DRIFT_TEST
   import AppKit
   extension SwiftWhale {
+    private func testTurns() {
+      // Run a single isolated lane. At the farthest point the head faces us
+      // and the center is still rising. Check both sides and both frame rates.
+      let laneApp = SwiftWhale()
+      laneApp.sea = CGRect(x: 0, y: 0, width: 1024, height: 720)
+      for kind in species.indices {
+        for right in [true, false] {
+          for rate in [30.0, 60.0] {
+            laneApp.right = right
+            laneApp.lane = right ? 0 : 2
+            laneApp.swimmingPose = Swimming(right: right)
+            laneApp.speed = kind.isMultiple(of: 2) ? 33 : 92
+            laneApp.x = 850
+            let dt = 1 / rate
+            var lastX = laneApp.x
+            var oldLift = 0.0
+            var oldHeading = 1.0
+            var changes = 0
+            var finished = false
+            var slowest = Double.infinity
+            var fastest = 0.0
+            for i in 0..<Int(rate * 8) {
+              let lift = laneApp.advanceLane(dt, dt)
+              laneApp.swimmingPose.beat(age: Double(i) * dt, dt: dt, species: kind, load: 0.4)
+              let pitch = laneApp.swimmingPose.edgePitch
+              laneApp.swimmingPose.steer(
+                right: laneApp.right, angle: pitch, dt: dt, chasing: false, leaping: false)
+              let state = laneApp.swimmingPose
+              let heading = right ? state.heading : -state.heading
+              let x = laneApp.right == right ? laneApp.x : laneApp.sea.width - laneApp.x
+              precondition(x <= 962.01 && abs(x - lastX) <= laneApp.speed * dt + 0.01)
+              precondition(heading <= oldHeading + 1e-6)
+              if abs(heading) < 0.58 {
+                let velocity = abs(heading - oldHeading) / dt
+                slowest = min(slowest, velocity)
+                fastest = max(fastest, velocity)
+              }
+              if oldHeading > 0 && heading <= 0 {
+                changes += 1
+                precondition(x > 961.5 && abs(lift - oldLift) > dt * 3)
+              }
+              oldHeading = heading
+              oldLift = lift
+              lastX = x
+              if laneApp.right != right && !state.turning {
+                finished = true
+                break
+              }
+            }
+            precondition(finished && changes == 1 && slowest > 0.8 * fastest)
+          }
+        }
+      }
+      print("All 24 lane turns passed at 30 and 60 fps.")
+    }
+    // Compare equal lengths of time. A lower frame rate shouldn't change
+    // which species coasts, or how much a CPU sample affects the swim.
+    private func testCruise() {
+      func sample(_ kind: Int, fps: Int, load: Double) -> (phase: Double, thrust: Double) {
+        var body = Swimming()
+        var phase = 0.0
+        var thrust = 0.0
+        body.beat(age: 0, dt: 0, species: kind, load: load)
+        var lastY = body.heave(0, 0)
+        let dt = 1 / Double(fps)
+        for frame in 1...(fps * 24) {
+          let age = Double(frame) * dt
+          body.beat(age: age, dt: dt, species: kind, load: load)
+          phase += dt * body.cadence * (1.2 + 7.8 * load)
+          let drive = body.propulsion(phase)
+          thrust += drive * dt
+          let y = body.heave(age, phase)
+          let target = body.trim(age, phase)
+          body.steer(right: false, angle: target, dt: dt, chasing: false, leaping: false)
+          let style = body.style(phase, Breach())
+          precondition((0.16...1.25).contains(style.power) && (0.7...1.3).contains(drive))
+          precondition(abs(target) < 0.15 && abs(y) < 14 && abs(y - lastY) < 36 * dt)
+          precondition(kind == 3 || style.nod == 0)
+          lastY = y
+        }
+        return (phase, thrust / 24)
+      }
+      var cycles = [Double]()
+      for id in species.indices {
+        let normal = sample(id, fps: 60, load: 0.28)
+        let low = sample(id, fps: 18, load: 0.28)
+        precondition(abs(normal.phase - low.phase) < 0.25)
+        precondition(abs(normal.thrust - low.thrust) < 0.01)
+        precondition((0.94...1.06).contains(normal.thrust))
+        precondition(sample(id, fps: 30, load: 0.94).phase > normal.phase * 2)
+        precondition(sample(id, fps: 10, load: 0.02).phase < normal.phase * 0.55)
+        cycles.append(normal.phase)
+      }
+      precondition(cycles[1] > cycles[0] && cycles[0] > cycles[2])
+      precondition(cycles[4] > cycles[5] * 1.4)
+      print("Six cruising rhythms passed at low, normal and high CPU loads.")
+    }
+
+    func testSwimming() {
+      testCruise()
+      testSignatures()
+      testTurns()
+    }
+
     func exercise() {
+      testSwimming()
       precondition(swimming && !history.isEmpty && panel?.isVisible == true)
       precondition(traffic.n > 0 || !traffic.ready)
       precondition(rateText(1_500_000) == "1.50 MB/s")
@@ -166,6 +271,8 @@
         "Dashboard, settings, gestures, animation, focus timer and 30000 free-swim samples passed. Displays visited:",
         visited.count)
       exerciseGrowth()
+      exerciseFeeding()
+      try? FileManager.default.removeItem(at: testHome)
       prefs.removePersistentDomain(forName: testDomain)
       NSApp.terminate(nil)
     }

@@ -42,6 +42,7 @@ extension SwiftWhale {
     diving = 0
     focus = 0
     keyAt = start
+    inputIdle = false
     readAt = 0
     target = base
     scale = base
@@ -231,7 +232,7 @@ extension SwiftWhale {
   func roam(_ dt: Double) -> CGPoint {
     if pathU >= 1 { planLeg() }
     var p = onCurve(pathU)
-    let cruise = max(26 * rate, speed * 1.12)
+    let cruise = speed * 1.12
     var dist = dt * cruise * (1 - 0.38 * swimmingPose.bank)
     for _ in 0..<12 {
       if dist <= 0 || pathU >= 1 { break }
@@ -248,7 +249,8 @@ extension SwiftWhale {
     // Look along the tangent roughly half a turn ahead. Keep the previous
     // heading through vertical runs instead of flickering on small x changes.
     if game != 2 && game != 4 && dt > 0 {
-      let du = min(0.12, 0.015 * cruise * 0.46 / max(1, hypot(dx, dy)))
+      let lead = swimmingPose.turnTime * 0.45
+      let du = min(0.16, 0.015 * cruise * lead / max(1, hypot(dx, dy)))
       let future = min(0.985, pathU + du)
       let a = onCurve(future)
       let b = onCurve(future + 0.015)

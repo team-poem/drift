@@ -38,17 +38,28 @@ extension SwiftWhale {
     returnDuration = limit(
       0.9 + abs(point.y - laneY(displays[screenIndex], Int32(lane), depth)) / 240, 1.2, 5.5)
   }
-  func trigger(_ action: Int) {
-    if game == 3 {
-      resume(at: positionNow, time: now())
-      game = 0
-      if action == 3 { return }
+  func trigger(_ action: Int, manual: Bool = true) {
+    if manual && trick == 8 {
+      queued = action
+      return
+    }
+    if chasing {
+      let stop = action == game && game != 5
+      cancelPlay()
+      if stop {
+        updateBar()
+        return
+      }
     }
     if game != 0 {
       if action != game { queued = action }
       return
     }
-    if trick != 8 { reward { $0.play() } }
+    if action == 5 {
+      startDrop(source: nil)
+      return
+    }
+    if manual && trick != 8 { reward { $0.play() } }
     game = action
     playStart = now()
     focus = 0
@@ -56,24 +67,17 @@ extension SwiftWhale {
     resultUntil = 0
     touch = Gesture()
     hoverUntil = 0
-    if game == 3 {
-      screenIndex = screen(at: positionNow)
-      sea = displays[screenIndex].safe
-      chaseX = positionNow.x - sea.minX
-      chaseY = positionNow.y - sea.minY
-      score = 0
-      heartUntil = 0
-      returnStart = 0
+    if chasing {
+      startChase()
+      if action == 6 {
+        bait.prepare(0xffb353, hunt: true, region: habitat)
+        placePrey(at: mouth(positionNow), time: playStart)
+      }
+      updateBar()
     }
     if game == 2 || game == 4 {
       impactSet = false
-      let area = displays[screen(at: positionNow)].safe
-      let up = area.maxY - positionNow.y - 56 * scale
-      let down = positionNow.y - area.minY - 56 * scale
-      jumpHeight =
-        up >= 85
-        ? min((game == 4 ? 164 : 109) * base, up)
-        : -min((game == 4 ? 142 : 96) * base, max(0, down))
+      jumpHeight = actionHeight(kind, game == 4) * base
       if growing && lookState.stage == 0 { jumpHeight *= 0.76 }
     }
   }
@@ -151,7 +155,7 @@ extension SwiftWhale {
     let fast =
       trick != 0 || swimmingPose.turning || abs(swimmingPose.slope) > 0.22 || game != 0 || holding
       || loveUntil > t || returnStart != 0 || abs(touch.angleSum) > 1
-    if fast != quick || (game == 2 || game == 4) != highCadence {
+    if fast != quick || needsHighCadence != highCadence {
       quick = fast
       setCadence(fast)
     }
@@ -203,20 +207,23 @@ extension SwiftWhale {
       target.y = limit(m.y, sea.minY + my, sea.maxY - my)
     }
     if abs(target.x - p.x) > mx { right = target.x > p.x }
-    let nose = swimmingPose.heading * 36 * scale
+    let nose = swimmingPose.heading * (game == 3 ? 36 : kind >= 4 ? 46 : 43) * scale
     if goal == screenIndex { target.x = limit(target.x - nose, sea.minX + mx, sea.maxX - mx) }
     let dx = target.x - p.x
     let dy = target.y - p.y
-    let step = min(dt * 5, dt * 640 / max(1, hypot(dx, dy)))
+    let approach = game == 5 ? smooth(age / 0.52) : 1
+    let top = game == 5 ? (dest == screenIndex ? Bait.approachSpeed : 545.0) : 640
+    let step = approach * min(dt * 5, dt * top / max(1, hypot(dx, dy)))
     p.x += dx * step
     p.y += dy * step
     if dest != screenIndex && displays[dest].frame.contains(p) {
       screenIndex = dest
       sea = displays[dest].safe
+      if game == 5 { setChaseLimit(from: p, elapsed: age) }
     }
     chaseX = p.x - sea.minX
     chaseY = p.y - sea.minY
-    if hypot(m.x - p.x - nose, m.y - p.y) < 32 * scale && age > heartUntil
+    if game == 3 && hypot(m.x - p.x - nose, m.y - p.y) < 32 * scale && age > heartUntil
       && (score == 0 || hypot(m.x - lastCatch.x, m.y - lastCatch.y) >= 80)
     {
       lastCatch = m

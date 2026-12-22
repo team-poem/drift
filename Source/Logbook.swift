@@ -23,23 +23,31 @@ final class LifeScene: NSView {
     state.stage = stage
     state.route = route
     state.seed = w.seed
-    let title = demo ? Journey.stages[stage] : w.name
+    let title = demo ? stageName(stage) : w.name
     caption(
       demo
-        ? "PREVIEW   /   LV. \(Journey.milestones[stage])"
-        : "LV. \(w.level)   /   " + Journey.stages[w.stage].uppercased(), 24, 19, 11, .bold,
+        ? tr(
+          "PREVIEW   /   LV. \(Journey.milestones[stage])",
+          "미리보기   /   Lv. \(Journey.milestones[stage])")
+        : "LV. \(w.level)   /   " + stageName(w.stage).uppercased(), 24, 19, 11, .bold,
       rgb(0x80eeda))
     headline(title, CGRect(x: 22, y: 38, width: 258, height: 36), 26, .white)
-    caption(Journey.routes[route] + "  ·  " + species[kind], 24, 76, 13, .medium, rgb(0xd4efff))
+    caption(
+      tr("\(seaName(route)) theme", "\(seaName(route)) 테마") + "  ·  " + speciesName(kind), 24, 76,
+      13, .medium, rgb(0xd4efff))
     if demo {
-      caption("\(Int(growthWidths[stage])) pt at default size", 24, 104, 12, .medium, .white)
+      caption(
+        tr(
+          "\(Int(growthWidths[stage])) pt at default size", "기본 크기에서 \(Int(growthWidths[stage]))pt"),
+        24, 104, 12, .medium, .white)
     } else {
       meterBar(
         CGRect(x: 24, y: 102, width: 206, height: 6), Double(w.levelXP) / Double(w.nextXP),
         rgb(0x73efd5))
       caption(
         w.pending
-          ? "Ready to evolve" : w.level == 100 ? "Max level" : "\(w.levelXP) / \(w.nextXP) XP", 24,
+          ? tr("Ready to evolve", "진화 가능")
+          : w.level == 100 ? tr("Max level", "최고 레벨") : "\(w.levelXP) / \(w.nextXP) XP", 24,
         114, 11, .medium, .white)
     }
     let displayWidth = demo ? growthWidths[stage] : app.growing ? state.width : growthWidths[stage]
@@ -57,9 +65,12 @@ private final class LogBackground: NSView {
 final class Logbook: NSObject, NSWindowDelegate {
   unowned let app: SwiftWhale
   var j: Journey { app.journey }
-  let window = dialog("Drift  ·  Whale Journey", 540, 586)
+  let window = dialog(tr("Drift  ·  Whale Journey", "Drift  ·  고래의 여정"), 540, 586)
   let tabs = NSSegmentedControl(
-    labels: ["My whale", "Evolution", "Field guide", "Pod", "AI tools"], trackingMode: .selectOne,
+    labels: [
+      tr("My whale", "내 고래"), tr("Evolution", "진화"), tr("Field guide", "도감"), tr("Pod", "무리"),
+      tr("AI tools", "AI 도구"),
+    ], trackingMode: .selectOne,
     target: nil, action: nil)
   let scene: LifeScene
   let root = NSView(frame: CGRect(x: 0, y: 0, width: 540, height: 390))
@@ -67,9 +78,13 @@ final class Logbook: NSObject, NSWindowDelegate {
   var name: NSTextField?, adoption: NSTextField?, speciesList: NSPopUpButton?
   var amount: NSTextField?, bond: NSTextField?, distance: NSTextField?
   var distanceText: String {
-    String(format: "%.1f km  ·  %d of 7 found", Double(j.totalTokens) / 1000, j.discoveries.count)
+    String(
+      format: tr("%.1f km  ·  %d of 7 found", "%.1f km  ·  7종 중 %d종 발견"),
+      Double(j.totalTokens) / 1000, j.discoveries.count)
   }
-  var bondText: String { "Bond   \(j.whale.bond)%     ·     \(j.daysTogether)" }
+  var bondText: String {
+    tr("Bond", "친밀도") + "   \(j.whale.bond)%     ·     \(j.daysTogether)"
+  }
   var counters = [NSTextField]()
   var page: Int { tabs.selectedSegment }
   var revision = ""
@@ -157,7 +172,7 @@ final class Logbook: NSObject, NSWindowDelegate {
   var key: String {
     let w = j.whale
     return
-      "\(j.active)-\(w.level)-\(w.stage)-\(w.route)-\(w.species)-\(j.discoveries.count)-\(j.achievements.count)-\(app.growing)"
+      "\(j.active)-\(w.level)-\(w.stage)-\(w.route)-\(w.species)-\(j.discoveries.count)-\(j.achievements.count)-\(app.growing)-\(page == 2 ? j.activeRegion : 0)"
   }
   func refresh() {
     if !scene.demo {
@@ -176,16 +191,18 @@ final class Logbook: NSObject, NSWindowDelegate {
       let today = j.today
       for (i, l) in counters.enumerated() {
         let source = AIUsage.providers[i]
-        let count = today[source] ?? 0
+        let count = today.filter { AIUsage.source(for: $0.key) == source }.values.reduce(0, +)
         if app.sources.contains(source) {
           l.stringValue =
             app.usage[source]?.isWatching == true
-            ? (count == 0 ? "Waiting for usage" : number(count)) : "Monitor unavailable"
+            ? (count == 0 ? tr("Waiting for usage", "사용 기록 대기 중") : number(count))
+            : tr("Monitor unavailable", "사용량 확인 불가")
         } else {
-          l.stringValue = count > 0 ? number(count) + " · Off" : "Off"
+          l.stringValue = count > 0 ? number(count) + tr(" · Off", " · 꺼짐") : tr("Off", "꺼짐")
         }
       }
-      amount?.stringValue = number(today.values.reduce(0, +)) + " tokens today"
+      let total = number(today.values.reduce(0, +))
+      amount?.stringValue = tr("\(total) tokens today", "오늘 \(total)토큰")
     }
   }
   func build() {
@@ -205,55 +222,82 @@ final class Logbook: NSObject, NSWindowDelegate {
     scene.kind = w.species
     scene.needsDisplay = true
     if !app.growing && page != 1 {
-      text("Grow with your whale", 24, 341, 480, 17, true)
-      text("Earn XP by playing, finishing a focus timer or using a connected AI tool.", 24, 301)
-      text("Connections are optional. You choose which local files Drift can read.", 24, 275)
-      text("You can pause growth at any time without losing your progress.", 24, 249)
-      button(j.hasStarted ? "Resume growth" : "Start growing", 20, 185, 160, #selector(start))
-      button("Preview stages", 187, 185, 150, #selector(stages))
+      text(tr("Grow with your whale", "고래 키우기"), 24, 341, 480, 17, true)
+      text(
+        tr(
+          "Earn XP by playing, finishing a focus timer or using a connected AI tool.",
+          "고래와 놀거나 집중 시간을 채우면 XP를 받아요. AI 도구를 연결해 써도 XP가 쌓여요."), 24, 301)
+      text(
+        tr(
+          "Connections are optional. You choose which local files Drift can read.",
+          "AI 연결은 선택 사항이에요. Drift가 읽을 파일을 직접 정할 수 있어요."), 24, 275)
+      text(
+        tr(
+          "You can pause growth at any time without losing your progress.",
+          "언제든 성장을 멈춰도 지금까지 키운 기록은 그대로 남아요."), 24, 249)
+      button(
+        j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작"), 20, 185, 160,
+        #selector(start))
+      button(tr("Preview stages", "성장 단계 미리보기"), 187, 185, 150, #selector(stages))
       return
     }
     switch page {
     case 0:
-      let growth = check("Enable growth", app.growing, 354, 0)
+      let growth = check(tr("Enable growth", "성장 켜기"), app.growing, 354, 0)
       growth.frame.size.width = 175
       _ = check(
-        "Skip level-up and evolution effects", app.prefs.bool(forKey: "quietEvolution"), 354, 5, 212
+        tr("Skip level-up and evolution effects", "레벨 업과 진화 효과 건너뛰기"),
+        app.prefs.bool(forKey: "quietEvolution"), 354, 5, 212
       )
-      text("Name", 24, 315, 90)
+      text(tr("Name", "이름"), 24, 315, 90)
       name = field(w.name, 129, 314, 270)
       name?.target = self
       name?.action = #selector(rename)
-      button("Save", 404, 310, 115, #selector(rename))
-      text("Growth", 24, 276, 100)
-      _ = popup(displayModes, app.growthMode, 125, 273, 237, #selector(sizeMode))
-      button("Appearance…", 363, 270, 156, #selector(appearance))
+      button(tr("Save", "저장"), 404, 310, 115, #selector(rename))
+      text(tr("Growth", "성장 방식"), 24, 276, 100)
+      let modes = [
+        tr(displayModes[0], "자연스럽게 성장"), tr(displayModes[1], "작게 성장"),
+        tr(displayModes[2], "크기 고정"), tr(displayModes[3], "항상 새끼 고래"),
+      ]
+      _ = popup(modes, app.growthMode, 125, 273, 237, #selector(sizeMode))
+      button(tr("Appearance…", "외형 설정…"), 363, 270, 156, #selector(appearance))
       _ = check(
-        "Tint markings with my last 30 days of AI use", !app.prefs.bool(forKey: "noMarkings"), 238,
+        tr("Tint markings with my last 30 days of AI use", "최근 30일간 AI 도구별 사용량에 따라 무늬 색상 변경"),
+        !app.prefs.bool(forKey: "noMarkings"), 238,
         1)
-      _ = check("Evolve automatically except when choosing a sea", j.autoEvolve, 210, 2)
+      _ = check(
+        tr("Evolve automatically except when choosing a theme", "테마를 고르는 단계 외에는 자동 진화"),
+        j.autoEvolve,
+        210, 2)
       divider(194)
-      text("Moves", 24, 161, 150, 14, true)
+      text(tr("Moves", "동작"), 24, 161, 150, 14, true)
       bond = text(bondText, 184, 161, 330, 12)
       bond?.alignment = .right
-      let actions = learnedMoves.map { "Lv. \($0.level)   " + $0.name }
-      let moves = popup(["Choose a move…"] + actions, 0, 20, 124, 321, #selector(move))
-      for (i, m) in learnedMoves.enumerated() {
+      let actions = app.moveList.map { "Lv. \($0.level)   " + local($0.name) }
+      let moves = popup(
+        [tr("Choose a move…", "동작 선택…")] + actions, 0, 20, 124, 321, #selector(move))
+      for (i, m) in app.moveList.enumerated() {
         moves.item(at: i + 1)?.isEnabled = w.level >= m.level
       }
       moves.menu?.autoenablesItems = false
-      button("How XP works", 350, 121, 169, #selector(help))
-      text("The whale song plays only when you choose it.", 24, 98, 476, 11)
+      button(tr("How XP works", "XP 획득 방법"), 350, 121, 169, #selector(help))
+      text(
+        tr("The whale song plays only when you choose it.", "고래의 노래는 직접 선택할 때만 들을 수 있어요."), 24, 98,
+        476, 11)
       divider(85)
-      text("Profile card", 24, 52, 130, 14, true)
-      let totals = check("Include token total", app.prefs.bool(forKey: "cardTotals"), 22, 3)
+      text(tr("Profile card", "프로필 카드"), 24, 52, 130, 14, true)
+      let totals = check(
+        tr("Include token total", "토큰 합계 표시"), app.prefs.bool(forKey: "cardTotals"), 22, 3)
       totals.frame.size.width = 168
-      let tools = check("Include AI mix", app.prefs.bool(forKey: "cardTools"), 22, 4, 204)
+      let tools = check(
+        tr("Include AI mix", "도구별 비율 표시"), app.prefs.bool(forKey: "cardTools"), 22, 4, 204)
       tools.frame.size.width = 138
-      button("Save PNG…", 354, 23, 165, #selector(exportCard))
+      button(tr("Save PNG…", "PNG 저장…"), 354, 23, 165, #selector(exportCard))
     case 1:
-      text("Life stages", 24, 355, 300, 15, true)
-      text("Preview any stage or sea without spending XP.", 24, 330, 480, 12)
+      text(tr("Life stages", "성장 단계"), 24, 355, 300, 15, true)
+      text(
+        tr("Preview any stage or theme without spending XP.", "XP를 쓰지 않고 성장 단계와 테마를 미리 볼 수 있어요."),
+        24, 330, 480, 12)
       let stages = NSSegmentedControl(
         labels: Journey.milestones.map { "Lv. " + String($0) }, trackingMode: .selectOne,
         target: self, action: #selector(stage))
@@ -261,11 +305,12 @@ final class Logbook: NSObject, NSWindowDelegate {
       stages.segmentDistribution = .fillEqually
       stages.frame = CGRect(x: 20, y: 289, width: 500, height: 32)
       root.addSubview(stages)
-      text("Choose a sea", 24, 244, 230, 15, true)
-      text("Available from level 20", 268, 244, 244, 12).alignment = .right
-      for (i, s) in Journey.routes.enumerated() {
+      text(tr("Choose a theme", "외형 테마 선택"), 24, 244, 230, 15, true)
+      text(tr("Available from level 20", "레벨 20부터 선택 가능"), 268, 244, 244, 12).alignment = .right
+      for i in Journey.routes.indices {
         let b = button(
-          s, Double(19 + 168 * (i % 3)), Double(198 - 44 * (i / 3)), 164, #selector(route), i)
+          seaName(i), Double(19 + 168 * (i % 3)), Double(198 - 44 * (i / 3)), 164, #selector(route),
+          i)
         b.image = NSImage(
           systemSymbolName: [
             "water.waves", "moon.stars", "snowflake", "sun.max", "sparkles", "cloud.fog",
@@ -278,28 +323,41 @@ final class Logbook: NSObject, NSWindowDelegate {
       divider(130)
       let subtitle =
         w.pending
-        ? "Your next stage is " + Journey.stages[w.nextStage] + "."
+        ? tr(
+          "Your next stage is \(stageName(w.nextStage)).", "다음 진화 단계 · \(stageName(w.nextStage))")
         : w.stage == 5
-          ? "Your whale has reached Leviathan."
-          : "Next stage at level \(Journey.milestones[w.nextStage])  ·  "
-            + Journey.stages[w.nextStage]
+          ? tr("Your whale has reached Leviathan.", "고래가 리바이어던으로 진화했어요.")
+          : tr(
+            "Next stage at level \(Journey.milestones[w.nextStage])  ·  ",
+            "다음 진화는 레벨 \(Journey.milestones[w.nextStage])  ·  ")
+            + stageName(w.nextStage)
       text(subtitle, 24, 92, 480, 14, true)
-      text("Each sea has its own markings. You can change seas later.", 24, 68, 490, 12)
-      button("Current stage", 20, 18, 165, #selector(currentStage))
+      text(
+        tr(
+          "A theme changes your markings. It keeps you in your current region.",
+          "테마를 바꾸면 무늬가 달라져요. 지도에서 선택한 지역은 그대로예요."), 24, 68, 490, 12)
+      button(tr("Current stage", "현재 단계"), 20, 18, 165, #selector(currentStage))
       if !app.growing {
-        button(j.hasStarted ? "Resume growth" : "Start growing", 300, 18, 218, #selector(start))
+        button(
+          j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작"), 300, 18, 218,
+          #selector(start))
       } else {
         let ready = w.pending && previewStage == w.nextStage
         let b = button(
-          ready ? "Evolve into " + Journey.stages[w.nextStage] : "Apply sea", 289, 18, 230,
+          ready
+            ? tr("Evolve into \(stageName(w.nextStage))", "\(stageName(w.nextStage)) 단계로 진화")
+            : tr("Apply theme", "테마 적용"), 289, 18, 230,
           #selector(evolve))
         b.isEnabled = ready || (w.stage >= 2 && previewStage == w.stage && previewRoute != w.route)
       }
     case 2:
-      text(j.region, 24, 355, 300, 16, true)
+      text(local(j.region), 24, 355, 300, 16, true)
       distance = text(distanceText, 255, 355, 256, 12)
       distance?.alignment = .right
-      text("Your whole pod explores together. Pick a friend to swim beside you.", 24, 329, 490, 12)
+      text(
+        tr(
+          "Your whole pod explores together. Pick a friend to swim beside you.",
+          "무리 전체가 함께 탐험해요. 옆에서 같이 헤엄칠 친구를 골라 보세요."), 24, 329, 490, 12)
       for (i, index) in Journey.discoveryOrder.enumerated() {
         let y = 284.0 - 34 * Double(i)
         let found = j.discoveries.contains(index)
@@ -307,73 +365,97 @@ final class Logbook: NSObject, NSWindowDelegate {
         v.image = buddyIcon(index)
         v.alphaValue = found ? 1 : 0.35
         root.addSubview(v)
-        text(Journey.creatures[index], 71, y, 144, 13, true)
-        text(Journey.regions[i], 214, y, 172, 12)
+        text(creatureName(index), 71, y, 144, 13, true)
+        text(regionName(i), 214, y, 172, 12)
         if found {
           button(
-            w.companion == index && app.partner < 0 ? "Dismiss" : "Swim", 390, y - 7, 128,
+            w.companion == index && app.partner < 0
+              ? tr("Dismiss", "함께 수영 끝내기") : tr("Swim", "함께 수영"), 390, y - 7, 128,
             #selector(companion), index)
         } else {
-          text(String(format: "%.0f km", Journey.discoveryKm[i]), 394, y, 113, 12).alignment =
-            .right
+          text(discoveryRequirement(i), 375, y, 139, 12).alignment = .right
         }
       }
       divider(58)
-      button("Achievements (\(j.achievements.count))", 20, 14, 193, #selector(badges))
-      text("1,000 new tokens = 1 km", 247, 21, 264, 12).alignment = .right
+      button(
+        tr("Achievements (\(j.achievements.count))", "업적 (\(j.achievements.count))"), 20, 14, 193,
+        #selector(badges))
+      text(tr("1,000 new tokens = 1 km", "신규 토큰 1,000개 = 1 km"), 247, 21, 264, 12).alignment =
+        .right
     case 3:
-      text("Your pod", 24, 350, 450, 16, true)
-      text("The active whale earns XP. Each whale keeps its own level and sea.", 24, 322, 490, 12)
+      text(tr("Your pod", "내 무리"), 24, 350, 450, 16, true)
+      text(
+        tr(
+          "The active whale earns XP. Each whale keeps its own level and theme.",
+          "선택한 고래가 XP를 받아요. 레벨과 테마는 고래마다 따로 저장돼요."), 24, 322, 490, 12)
       _ = popup(
         j.pod.enumerated().map {
           "\($0.offset+1).  \($0.element.name)   ·   Lv. \($0.element.level)   ·   "
-            + species[$0.element.species]
+            + speciesName($0.element.species)
         }, j.active, 20, 279, 500, #selector(selectWhale))
-      text("Swim together", 24, 239, 140)
-      var labels = ["Swim alone"]
+      text(tr("Swim together", "함께 수영"), 24, 239, 140)
+      var labels = [tr("Swim alone", "혼자 수영")]
       var ids = [-1]
       for (i, p) in j.pod.enumerated() where i != j.active {
-        labels.append(p.name + " · " + species[p.species])
+        labels.append(p.name + " · " + speciesName(p.species))
         ids.append(i)
       }
       if w.companion >= 0 && app.partner < 0 {
-        labels[0] = Journey.creatures[w.companion] + " · Field guide"
+        labels[0] = creatureName(w.companion) + tr(" · Field guide", " · 도감")
       }
       let follower = popup(
         labels, ids.firstIndex(of: app.partner) ?? 0, 171, 235, 348, #selector(partner))
       for (i, id) in ids.enumerated() { follower.item(at: i)?.tag = id }
-      text("A pod member takes the place of your field guide companion.", 24, 205, 490, 12)
+      text(
+        tr(
+          "A pod member takes the place of your field guide companion.",
+          "무리에서 고래를 고르면 도감 친구 대신 그 고래가 따라와요."), 24, 205, 490, 12)
       divider(180)
-      text("Adopt a calf", 24, 140, 400, 16, true)
+      text(tr("Adopt a calf", "새끼 고래 입양"), 24, 140, 400, 16, true)
       text(
         j.canAdopt
-          ? "Welcome a new calf and make it your active whale."
-          : "Reach level 50 with any whale to adopt a calf.", 24, 111, 480, 12)
+          ? tr("Welcome a new calf and make it your active whale.", "입양하면 바로 새끼 고래로 전환돼요.")
+          : tr(
+            "Reach level 50 with any whale to adopt a calf.",
+            "고래 한 마리라도 레벨 50에 도달하면 새끼 고래를 입양할 수 있어요."), 24, 111, 480, 12)
       adoption = field("", 24, 64, 235)
-      adoption?.placeholderString = "Name your calf"
+      adoption?.placeholderString = tr("Name your calf", "새끼 고래 이름")
       adoption?.isEnabled = j.canAdopt
-      speciesList = popup(species, 0, 267, 62, 252, nil)
+      speciesList = popup(species.indices.map(speciesName), 0, 267, 62, 252, nil)
       speciesList?.isEnabled = j.canAdopt
-      button("Adopt", 350, 16, 169, #selector(adopt)).isEnabled = j.canAdopt
+      button(tr("Adopt", "입양하기"), 350, 16, 169, #selector(adopt)).isEnabled = j.canAdopt
     case 4:
-      text("AI connections", 24, 355, 253, 16, true)
+      text(tr("AI connections", "AI 도구 연결"), 24, 355, 253, 16, true)
       amount = text("", 260, 355, 252, 13, true)
       amount?.alignment = .right
-      text("Drift reads new records in the local files you select while it runs.", 24, 327, 493, 12)
       text(
-        "It saves daily counts on this Mac. It never uploads or stores chat text.", 24, 307, 493, 12
+        tr(
+          "Drift reads new local records while it runs. No Keychain access needed.",
+          "Drift가 실행 중일 때 추가된 사용량을 집계해요. 키체인 접근은 필요 없어요."), 24, 327, 493, 12)
+      text(
+        tr(
+          "Drift saves daily counts on this Mac and discards the chat text.",
+          "이 Mac에 일별 사용량을 저장해요. 대화 내용은 저장하지 않아요."), 24, 307, 493, 12
       )
       for (i, key) in AIUsage.providers.enumerated() {
         let y = 264.0 - 44 * Double(i)
-        let c = check(key, app.sources.contains(key), y, 10 + i)
+        let c = check(local(key), app.sources.contains(key), y, 10 + i)
         c.frame.size.width = 259
         let count = text("", 291, y, 219, 13, true)
         count.alignment = .right
         counters.append(count)
-        text(AIUsage.detail(key), 44, y - 18, 469, 11)
+        let detail: String
+        switch key {
+        case "Claude Code": detail = "이 Mac에 저장된 Claude Code 세션"
+        case "Codex": detail = "이 Mac에 저장된 Codex 세션"
+        case "Gemini CLI": detail = "토큰 수가 포함된 Gemini CLI 대화 기록"
+        case "Cursor": detail = "사용량을 cursor.jsonl에 기록하도록 연결하세요."
+        default: detail = "OpenCode, Copilot 등의 사용량을 usage.jsonl에 기록하도록 연결하세요."
+        }
+        text(tr(AIUsage.detail(key), detail), 44, y - 18, 469, 11)
       }
-      button("Local bridge…", 20, 20, 163, #selector(bridge))
-      button("How XP works", 345, 20, 174, #selector(help))
+      button(tr("Local bridge…", "다른 도구 연결…"), 20, 20, 163, #selector(bridge))
+      button(tr("How XP works", "XP 획득 방법"), 345, 20, 174, #selector(help))
       refresh()
     default: break
     }
@@ -404,7 +486,7 @@ final class Logbook: NSObject, NSWindowDelegate {
       if state { selected.insert(key) } else { selected.remove(key) }
       app.prefs.set(selected.sorted(), forKey: "sources")
       app.connectUsage()
-      refresh()
+      app.refreshJourney()
     }
   }
   @objc func rename() {
@@ -470,33 +552,52 @@ final class Logbook: NSObject, NSWindowDelegate {
   @objc func move(_ p: NSPopUpButton) {
     let i = p.indexOfSelectedItem - 1
     p.selectItem(at: 0)
-    guard learnedMoves.indices.contains(i) && j.whale.level >= learnedMoves[i].level else { return }
+    guard app.moveList.indices.contains(i) && j.whale.level >= app.moveList[i].level else { return }
     app.performMove(i + 1)
   }
   func message(_ title: String, _ body: String) {
     let a = NSAlert()
     a.messageText = title
     a.informativeText = body
+    a.addButton(withTitle: tr("OK", "확인"))
     a.beginSheetModal(for: window)
   }
   @objc func help() {
     message(
-      "How to earn XP",
-      "Your first AI work each day earns 50 XP. As you use more tokens, you can earn up to 320 extra XP per day. Cached reads don’t count.\n\nPlay with your whale for 5 XP or finish a focus timer for 20 XP, up to three times each per day across the pod. Each achievement earns 30 XP. Taking a break never costs XP."
+      tr("How to earn XP", "XP 획득 방법"),
+      tr(
+        "Your first AI work each day earns 50 XP. As you use more tokens, you can earn up to 320 extra XP per day. Cached reads don’t count. Every 1,000 new tokens also earn one pearl to spend in the Shop. The pod can share up to three XP snacks a day.\n\nCatching food that drops automatically from the menu bar earns \(Journey.catchXP) XP for each of the first \(Journey.fullBonusCatches) catches of the day, then 1 XP per catch. Choosing Drop food counts as play. Make five catches in a single round of Fish Hunt for 15 XP once a day.\n\nPlay with your whale for 5 XP or finish a focus timer for 20 XP, up to three times each per day across the pod. Each achievement earns 30 XP. Taking a break never costs XP.",
+        """
+        매일 처음 AI 도구를 쓰면 50 XP를 받아요. 이후 토큰 사용량에 따라 하루에 최대 320 XP를 더 받을 수 있어요. 캐시에서 읽은 토큰은 제외해요. 신규 토큰 1,000개마다 상점에서 쓸 수 있는 진주 1개도 받아요. 경험치 간식은 무리 전체가 하루에 3개까지 먹을 수 있어요.
+
+        메뉴 막대에서 자동으로 떨어지는 먹이를 잡으면 매일 처음 \(Journey.fullBonusCatches)번은 \(Journey.catchXP) XP씩, 이후에는 1 XP씩 받아요. 직접 ‘먹이 떨어뜨리기’를 선택하면 놀이로 계산해요. ‘먹이 사냥’ 한 판에서 먹이 5개를 잡으면 하루 한 번 15 XP를 받아요.
+
+        고래와 놀면 5 XP, 집중 시간을 채우면 20 XP를 받아요. 두 보상은 무리 전체가 각각 하루 3번까지 받을 수 있어요. 업적 하나를 달성하면 30 XP를 받아요. 쉬는 동안에도 XP는 줄지 않아요.
+        """)
     )
   }
   @objc func bridge() {
     message(
-      "Connect another tool",
-      "Enable Other or Cursor first. Have your tool call Drift after each request. For example, to report 100 input tokens, 20 output tokens and 10 cached reads, run this command if Drift is in Applications.\n\n/Applications/Drift.app/Contents/MacOS/Drift --record-usage other run-42 100 20 10\n\nUse a unique request ID each time. Replace other with cursor for Cursor. Never pass prompts or API keys."
+      tr("Connect another tool", "다른 도구 연결"),
+      tr(
+        "Enable Other or Cursor first. Have your tool call Drift after each request. For example, to report 100 input tokens, 20 output tokens and 10 cached reads, run this command if Drift is in Applications.\n\n/Applications/Drift.app/Contents/MacOS/Drift --record-usage other run-42 100 20 10\n\nUse a unique request ID each time. Use cursor for Cursor. OpenCode and Copilot use opencode and copilot with Other enabled. Never pass prompts or API keys.",
+        """
+        먼저 ‘기타’ 또는 ‘Cursor’를 켜고, 요청을 마칠 때마다 도구가 Drift를 실행하도록 설정하세요. Drift가 응용 프로그램 폴더에 있다면 아래 명령으로 입력 토큰 100개, 출력 토큰 20개, 캐시에서 읽은 토큰 10개를 기록할 수 있어요.
+
+        /Applications/Drift.app/Contents/MacOS/Drift --record-usage other run-42 100 20 10
+
+        요청마다 고유한 ID를 사용하세요. Cursor는 cursor를 입력하세요. OpenCode와 Copilot은 ‘기타’를 켠 뒤 각각 opencode와 copilot을 입력하세요. 명령에 프롬프트나 API 키를 넣지 마세요.
+        """)
     )
   }
   @objc func badges() {
     message(
-      "Achievements",
+      tr("Achievements", "업적"),
       j.achievements.isEmpty
-        ? "Your first badge is waiting. Travel 100 km or finish ten focus sessions to earn one."
-        : j.achievements.joined(separator: "\n"))
+        ? tr(
+          "Your first badge is waiting. Travel 100 km or finish ten focus sessions to earn one.",
+          "100km를 이동하거나 집중 시간을 10번 채우면 첫 배지를 받아요.")
+        : j.achievements.map(local).joined(separator: "\n"))
   }
   @objc func exportCard() {
     let save = NSSavePanel()
@@ -505,13 +606,13 @@ final class Logbook: NSObject, NSWindowDelegate {
     let card = WhaleCard(
       app, totals: app.prefs.bool(forKey: "cardTotals"), tools: app.prefs.bool(forKey: "cardTools"))
     guard let data = card.png() else {
-      message("Couldn’t create the card", "Please try again.")
+      message(tr("Couldn’t create the card", "카드를 만들 수 없습니다"), tr("Please try again.", "다시 시도하세요."))
       return
     }
     save.beginSheetModal(for: window) { [weak self] result in
       guard result == .OK, let url = save.url else { return }
       do { try data.write(to: url, options: .atomic) } catch {
-        self?.message("Couldn’t save the card", error.localizedDescription)
+        self?.message(tr("Couldn’t save the card", "카드를 저장할 수 없습니다"), error.localizedDescription)
       }
     }
   }

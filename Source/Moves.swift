@@ -29,12 +29,21 @@ func buddyIcon(_ index: Int) -> NSImage {
 }
 
 extension SwiftWhale {
+  var moveList: [(level: Int, name: String)] {
+    var list = learnedMoves
+    if kind != 0 { list[4].name = signatureName(kind) + " · Encore" }
+    if kind >= 4 {
+      list[6].name = "Bubble trail"
+      list[7].name = "Pup duet"
+    }
+    return list
+  }
   func performMove(_ number: Int) {
     guard
       growing && (1...learnedMoves.count).contains(number)
         && journey.whale.level >= learnedMoves[number - 1].level
     else { return }
-    if number == 7 { sing() }
+    if number == 7 && kind < 4 { sing() }
     if !swimming {
       recall()
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -46,7 +55,7 @@ extension SwiftWhale {
   }
   private func startMove(_ number: Int) {
     guard trick != 8 && !holding else { return }
-    if game == 3 { trigger(3) }
+    if chasing { cancelPlay() }
     if game != 0 { return }
     trick = number == 8 ? 9 : number
     orbitTarget = positionNow
@@ -62,7 +71,10 @@ extension SwiftWhale {
     _ t: Double, _ p: inout CGPoint, _ pose: inout Breach, _ mouse: CGPoint, _ opacity: inout Double
   ) {
     let age = t - trickStart
-    let duration = [0.0, 2.7, 1.8, 2.4, 4.2, 3.0, 6.0, 3.0, 4.2, 4.2][trick]
+    let duration = [
+      0.0, 2.7, 1.8, 2.4, 4.2, max(3, signatureDuration(kind)), 6.0, 3.0,
+      max(4.2, 0.8 + signatureDuration(kind)), max(4.2, signatureDuration(kind) + 0.38),
+    ][trick]
     let u = min(1, age / duration)
     let q = sin(.pi * u)
     let sign = swimmingPose.heading
@@ -77,7 +89,8 @@ extension SwiftWhale {
       pitch -= sign * 0.44 * slap
       pose.kick += pulseB(u, 0.41, 0.56, 0.75)
     case 3:
-      pose.roll = sin(2 * .pi * smooth(u)) * 0.83
+      let turn = 2 * Double.pi * Swimming.sweep(u)
+      pose.roll = kind < 4 ? turn : sin(turn) * 0.83
       pose.sweep = q
       pitch += sign * 0.15 * sin(2 * .pi * u)
     case 4:
@@ -110,7 +123,7 @@ extension SwiftWhale {
         sample()
         scale = target
         turnSign = 1
-        trigger(4)
+        trigger(4, manual: false)
       }
     default: break
     }
@@ -154,7 +167,7 @@ extension SwiftWhale {
 
   func effects(_ t: Double) {
     let age = t - trickStart
-    if t < sparkUntil {
+    if t < sparkUntil && deadline == 0 && (trick == 8 || inputIdle) {
       for i in 0..<10 {
         let a = Double(i) * 2.4
         let r = 13 + 24 * (1 - (sparkUntil - t) / 3)
@@ -199,18 +212,40 @@ extension SwiftWhale {
       return
     }
     let right = swimmingPose.facingRight
-    if companionImage == nil || t >= companionTimer || right != companionFacing {
-      companionTimer = t + 0.11
+    let age = t - start + 1.7
+    let interval = family && swimmingPose.turning ? 1.0 / 32 : 0.11
+    if companionImage == nil || t - companionAt >= interval || right != companionFacing {
+      let dt = companionImage == nil ? 0 : limit(t - companionAt, 0, 0.20)
+      companionAt = t
       companionFacing = right
       if family {
         let w = other >= 0 ? journey.pod[other] : journey.whale
-        let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: 112 * 60)
-        defer { buffer.deallocate() }
         let stage = other < 0 ? 0 : w.stage
+        // Share the turn, but keep each animal's own stroke and glide.
+        if companionImage == nil {
+          companionPose = Swimming(right: right)
+          companionPhase = -1.3
+        }
+        companionPose.yaw = swimmingPose.yaw
+        companionPose.slip = swimmingPose.slip
+        companionPose.slope = swimmingPose.slope
+        companionPose.trailingSlope = swimmingPose.trailingSlope
+        companionPose.beat(age: age, dt: dt, species: w.species, load: react ? load : 0)
+        let frequency =
+          ageTempo(stage) * companionPose.cadence * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate)
+        // Hold at least eight samples per cycle at the companion's lower refresh rate.
+        companionPhase += min(.pi / 4, dt * frequency)
+        let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
+        defer { buffer.deallocate() }
+        let style = companionPose.style(companionPhase, Breach())
         drawLifeWhale(
-          buffer, phase * 1.5 - 1.3, 0, -1, Int32(skin), 0, Int32(w.species), Breach(),
-          SwimStyle(front: 0, slip: 0, power: 0.9, curl: 0, fin: 0), Int32(stage), Int32(w.route),
-          w.seed, 0)
+          buffer, companionPhase, 0, -1, Int32(skin), 0, Int32(w.species), Breach(),
+          style, Int32(stage), Int32(w.route), w.seed, 0)
+        if other >= 0 {
+          dressSwimmer(
+            buffer, kind: w.species, stage: stage, style: style, pose: Breach(),
+            hat: w.hat, dye: w.dye, phase: companionPhase)
+        }
         if right {
           for y in 0..<60 {
             let row = UnsafeMutableBufferPointer(start: buffer.advanced(by: y * 112), count: 112)
@@ -224,10 +259,11 @@ extension SwiftWhale {
     }
     let w = family ? min(82, max(49, image.width * 0.54)) : 36
     let shift = (image.width * 0.48 + w * 0.40) * swimmingPose.heading
-    var y = image.midY + 22 + sin(t * 2.2) * 4
+    let bob = family ? 0.46 * companionPose.heave(age, companionPhase) : sin(t * 2.2) * 4
+    var y = image.midY + 22 + bob
     if family && (game == 4 || game == 2) {
-      let main = breachPose(elapsed, game == 4 ? 1 : 0, turnSign)
-      let follower = breachPose(max(0, elapsed - 0.38), game == 4 ? 1 : 0, turnSign)
+      let main = actionPose(kind, elapsed, turnSign, game == 4)
+      let follower = actionPose(kind, max(0, elapsed - 0.38), turnSign, game == 4)
       y += jumpHeight * (0.5 * follower.lift - main.lift)
     }
     let area = displays[screen(at: CGPoint(x: image.midX - shift, y: y))].safe

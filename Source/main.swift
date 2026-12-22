@@ -11,13 +11,27 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     let prefs = UserDefaults.standard
   #endif
   lazy var journey = Journey(prefs: prefs)
+  let updates = DriftUpdates()
   var partnerIndex = -1, evolutionSurfaced = false, orbitTarget = CGPoint.zero
+  var showHabitatLife = false, inputIdle = false, habitatEnabled = true
   var growing = false, pendingShow = false
   var usage = [String: AIUsage]()
+  var pulse = UsagePulse()
+  let bait = Bait()
+  var rewards = XPFeedback()
+  var showGains = true
+  var signatureImage: CGImage?
+  var lastCPUValid = false, systemLoad = 0.0, userLoad = 0.0
+  var received = 0.0, sent = 0.0
+  var levelVisible = true, tokenDisplay = 0, dropSetting = 0, metric = 0
+  var resultWasHunt = false, bonusUntil = 0.0
+  var nextIdlePlay = 0.0
+  var lastKind = -1
   var logbook: Logbook?
   var lookState = WhaleLook()
   var trick = 0, trickStart = 0.0, sparkUntil = 0.0
-  var companionImage: CGImage?, companionBox = CGRect.zero, companionTimer = 0.0
+  var companionImage: CGImage?, companionBox = CGRect.zero, companionAt = 0.0
+  var companionPose = Swimming(), companionPhase = -1.3
   var companionFacing = false, song: NSSound?
   var status: NSStatusItem!
   var marks = [NSImage]()
@@ -74,8 +88,9 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     RunLoop.main.add(t, forMode: .common)
     return t
   }
+  var needsHighCadence: Bool { game == 2 || game == 4 || trick == 3 || swimmingPose.turning }
   @objc func setCadence(_ fast: Bool) {
-    highCadence = game == 2 || game == 4
+    highCadence = needsHighCadence
     let low =
       ProcessInfo.processInfo.isLowPowerModeEnabled
       || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -127,27 +142,44 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     }
     var total = 0.0
     var idle = 0.0
+    var kernel = 0.0
     withUnsafeBytes(of: info.cpu_ticks) { bytes in
       for (i, value) in bytes.bindMemory(to: UInt32.self).enumerated() {
         let diff = Double(value &- previous[i])
         previous[i] = value
         total += diff
         if i == CPU_STATE_IDLE { idle = diff }
+        if i == CPU_STATE_SYSTEM { kernel = diff }
       }
     }
     let valid = primed && total > 0
-    if valid { load = min(1, max(0, 1 - idle / total)) }
+    if valid {
+      load = min(1, max(0, 1 - idle / total))
+      systemLoad = kernel / total
+      userLoad = max(0, load - systemLoad)
+    }
     primed = true
     recordLoad(valid)
   }
   @objc func frame(_ sender: Timer!) { advance() }
   @objc func present(_ box: NSRect, alpha: Double) { render(box, alpha: alpha) }
 }
+#if DRIFT_TEST
+  if CommandLine.arguments.contains("--verify-map") {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+    SwiftWhale().verifyMap()
+    exit(0)
+  }
+#endif
 if CommandLine.arguments.dropFirst().first == "--record-usage" {
+  let arguments = Array(CommandLine.arguments.dropFirst(2))
+  if arguments == ["--help"] || arguments == ["-h"] {
+    print(UsageBridge.help)
+    exit(0)
+  }
   do {
-    try UsageBridge.append(
-      Array(CommandLine.arguments.dropFirst(2)),
-      home: FileManager.default.homeDirectoryForCurrentUser)
+    try UsageBridge.append(arguments, home: FileManager.default.homeDirectoryForCurrentUser)
   } catch UsageBridge.BridgeError.invalidArguments {
     FileHandle.standardError.write(Data((UsageBridge.help + "\n").utf8))
     exit(64)

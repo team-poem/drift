@@ -20,7 +20,7 @@ func thumbnail(_ skin: Int, _ kind: Int) -> NSImage {
   whale(buffer, -0.65, 0, -1, Int32(skin), 0, Int32(kind))
   return NSImage(cgImage: bitmap(buffer)!, size: CGSize(width: 112, height: 60))
 }
-func battery() -> (charging: Bool, level: Int)? {
+func battery() -> (charging: Bool, level: Int, pluggedIn: Bool)? {
   guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
     let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
   else { return nil }
@@ -31,11 +31,17 @@ func battery() -> (charging: Bool, level: Int)? {
       let cap = d[kIOPSMaxCapacityKey] as? Double, cap > 0,
       let current = d[kIOPSCurrentCapacityKey] as? Double
     else { continue }
-    return (d[kIOPSIsChargingKey] as? Bool ?? false, Int(round(100 * current / cap)))
+    let charging = d[kIOPSIsChargingKey] as? Bool ?? false
+    let pluggedIn = charging || d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
+    return (charging, Int(round(100 * current / cap)), pluggedIn)
   }
   return nil
 }
-func memoryUsed() -> Double? {
+struct MemoryReading {
+  let used, wired, compressed: Double
+}
+func memoryUsed() -> Double? { memoryReading()?.used }
+func memoryReading() -> MemoryReading? {
   let host = mach_host_self()
   defer { mach_port_deallocate(mach_task_self_, host) }
   var vm = vm_statistics64()
@@ -47,11 +53,19 @@ func memoryUsed() -> Double? {
     }
   }
   guard result == KERN_SUCCESS else { return nil }
-  return (Double(vm.active_count) + Double(vm.wire_count) + Double(vm.compressor_page_count))
-    * Double(vm_kernel_page_size)
+  let page = Double(vm_kernel_page_size)
+  let wired = Double(vm.wire_count) * page
+  let compressed = Double(vm.compressor_page_count) * page
+  return MemoryReading(
+    used: Double(vm.active_count) * page + wired + compressed, wired: wired, compressed: compressed)
 }
 final class Surface: NSView {
   weak var app: SwiftWhale?
+  let sprite = CALayer(), water = CALayer(), signature = CALayer(), follower = CALayer()
+  let award = CALayer()
+  func clearEffects() {
+    for effect in [signature, water, follower, award] { effect.contents = nil }
+  }
   override var mouseDownCanMoveWindow: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) { app?.handle(e) }
@@ -83,12 +97,12 @@ extension SwiftWhale {
       v.layer = CALayer()
       v.wantsLayer = true
       v.layer?.masksToBounds = true
-      for _ in 0..<2 {
-        let layer = CALayer()
+      for layer in [v.signature, v.sprite, v.water, v.follower] {
         layer.magnificationFilter = .nearest
         layer.minificationFilter = .nearest
         v.layer?.addSublayer(layer)
       }
+      v.layer?.addSublayer(v.award)
       w.contentView = v
       windows[i] = w
     }
@@ -116,11 +130,21 @@ extension SwiftWhale {
       "mode": (prefs.object(forKey: "focus") as? Bool == false ? 0 : 1), "number": true,
       "animate": true, "pace": 100, "focus": true, "direct": true, "react": true,
     ])
+    DriftLanguage.load(prefs)
     growing = prefs.bool(forKey: "growthEnabled")
     partnerIndex = prefs.integer(forKey: "podPartner") - 1
     lookState = growthLook
     setupStatus()
     connectUsage()
+    updates.changed = { [weak self] in
+      guard let self else { return }
+      self.settings?.refreshUpdates()
+      self.updateBar()
+      (self.popover?.contentViewController?.view as? DriftTabs)?.update()
+    }
+    #if !DRIFT_TEST
+      if !CommandLine.arguments.contains("--measure") { updates.start() }
+    #endif
     let ws = NSWorkspace.shared.notificationCenter
     for n in [
       NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.screensDidSleepNotification,
@@ -139,6 +163,8 @@ extension SwiftWhale {
     paused = prefs.bool(forKey: "paused")
     monitor()
     restart(0.25)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(newDay), name: .NSCalendarDayChanged, object: nil)
     if CommandLine.arguments.contains("--align") { alignDisplays() }
     if CommandLine.arguments.contains("--measure") {
       Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.measure() }
@@ -178,14 +204,20 @@ extension SwiftWhale {
   func restart(_ delay: Double) {
     // A hidden whale can have a new request queued. Never replay an interrupted game for XP.
     if swimming { game = 0 }
+    bait.clear()
+    if nextIdlePlay == 0 { nextIdlePlay = now() + Double.random(in: 100...180) }
     sprayImage = nil
+    signatureImage = nil
     companionImage = nil
     if trick == 8 { lookState = growthLook }
     trick = 0
     clearTouch()
     timer?.invalidate()
     timer = nil
-    for case let w? in windows where w.isVisible { w.orderOut(nil) }
+    for case let w? in windows where w.isVisible {
+      w.orderOut(nil)
+      (w.contentView as? Surface)?.clearEffects()
+    }
     swimming = false
     guard !aligning && !paused && !sleeping && !locked else { return }
     timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
@@ -200,11 +232,19 @@ extension SwiftWhale {
     showNumber = prefs.bool(forKey: "number")
     animate =
       prefs.bool(forKey: "animate") && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    status.length = showNumber ? 74 : 28
+    levelVisible = !prefs.bool(forKey: "hideLevel")
+    showGains = !prefs.bool(forKey: "hideXP")
+    tokenDisplay = int("tokenDisplay", 0...3)
+    dropSetting = int("dropSetting", 0...3)
+    metric = int("metric", 0...3)
     direct = prefs.bool(forKey: "direct")
     react = prefs.bool(forKey: "react")
     rate = Double(int("pace", 65...140)) / 100
-    kind = growing ? journey.whale.species : int("species", 0...3)
+    kind = growing ? journey.whale.species : int("species", 0...5)
+    if kind != lastKind {
+      buildMarks()
+      lastKind = kind
+    }
     skin = int("skin", 0...4)
     companions = int("fish", 0...2)
     lane = int("lane", 0...3)
@@ -214,9 +254,23 @@ extension SwiftWhale {
     base = Double(int("size", 75...160)) / 100 * lookState.width / 112
     opacity = Double(int("alpha", 1...100)) / 100
   }
-  func desired() -> Double { rate * (react ? 12 + 92 * load : 23) }
+  func desired() -> Double {
+    let pace = react ? 12 + 92 * load : 23
+    return rate * (lane == 3 ? max(26 / 1.12, pace) : pace)
+  }
+  func setNearbyLife(
+    power: (charging: Bool, level: Int, pluggedIn: Bool)?, lowPower: Bool, reduceMotion: Bool
+  ) {
+    // Keep the original charging rule outside Growth. Desktop Macs can explore on mains.
+    let available = !lowPower && !reduceMotion
+    school = available && (companions == 1 || (companions == 0 && power?.charging == true))
+    habitatEnabled =
+      available && (companions == 1 || (companions == 0 && power?.pluggedIn != false))
+  }
   func sample() {
-    school = companions == 1 || (companions == 0 && battery()?.charging == true)
+    setNearbyLife(
+      power: battery(), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+      reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     target = base
     if react, let bytes = memoryUsed() {
       let fraction = min(1, bytes / Double(ProcessInfo.processInfo.physicalMemory))

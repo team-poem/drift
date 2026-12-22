@@ -99,6 +99,13 @@
       applyProfile()
       frame(nil)
       precondition(companionImage != nil && partner == 1)
+      let followerPhase = companionPhase
+      updateBuddy(
+        CGRect(x: positionNow.x - 56, y: positionNow.y - 30, width: 112, height: 60),
+        companionAt + 0.14, 0)
+      var calf = Swimming()
+      calf.beat(age: 0, dt: 0, species: journey.pod[partner].species, load: 0)
+      precondition(companionPhase > followerPhase && companionPose.turnTime == calf.turnTime)
       partner = -1
       journey.setCompanion(1)
       applyProfile()
@@ -135,7 +142,7 @@
       enableGrowth(true)
       precondition(journey.pod.count == 2 && journey.whale.name == "Lumi" && lookState.stage == 5)
       // Toggle a second source while a bridge write is still waiting for an FSEvents callback.
-      defer { try? FileManager.default.removeItem(at: testHome) }
+
       prefs.set(["Other"], forKey: "sources")
       connectUsage()
       let originalReader = usage["Other"]!

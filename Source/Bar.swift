@@ -1,0 +1,201 @@
+import AppKit
+
+extension SwiftWhale {
+  var tokenSummary: String {
+    guard growing else { return tr("Growth is off", "성장 꺼짐") }
+    let today = number(journey.newToday)
+    let minute = number(pulse.minute)
+    return tr("\(today) today   ·   \(minute) in 60s", "오늘 \(today)개   ·   최근 60초 \(minute)개")
+  }
+  var levelSummary: String {
+    guard growing else {
+      return tr("Growth is off · Choose Whale to get started", "성장 꺼짐 · ‘고래’에서 성장을 시작하세요")
+    }
+    let w = journey.whale
+    let progress = w.level == 100 ? tr("Max level", "최고 레벨") : "\(w.levelXP)/\(w.nextXP) XP"
+    return "Lv. \(w.level)   ·   \(stageName(w.stage))   ·   " + progress
+      + (w.pending ? tr("   ·   Ready to evolve", "   ·   진화 가능") : "")
+  }
+  func updateBar() {
+    guard let b = status?.button else { return }
+    let t = now()
+    var parts = [String]()
+    var width = 31.0
+    var hint = ""
+    if growing && levelVisible {
+      parts.append("Lv.\(journey.whale.level)")
+      width += 48
+      hint = levelSummary + "\n"
+      if let gain = rewards.visible(at: t) {
+        hint += "\(local(gain.source))   +\(gain.amount) XP\n"
+      }
+    }
+    if swimming && (game == 3 || game == 6) {
+      let remaining = Int(max(0, ceil(20 - t + playStart)))
+      parts.append(
+        String(
+          format: game == 3 ? tr("♥ %d  %02ds", "♥ %d  %02d초") : tr("◈ %d  %02ds", "◈ %d  %02d초"),
+          score, remaining))
+      if t < bonusUntil && game == 6 {
+        parts.append("+15 XP")
+        width += 54
+      }
+      width += 78
+    } else if t < resultUntil && deadline == 0 {
+      let lastScore = prefs.integer(forKey: resultWasHunt ? "lastHunt" : "lastScore")
+      parts.append(resultWasHunt ? tr("Catch \(lastScore)", "먹이 \(lastScore)개") : "♥ \(lastScore)")
+      width += 65
+    } else {
+      if deadline > 0 || finished > t {
+        parts.append(deadline > 0 ? clockText : "✓")
+        width += 48
+      } else if showNumber {
+        switch metric {
+        case 1:
+          let used = memoryUsed().map { 100 * $0 / Double(ProcessInfo.processInfo.physicalMemory) }
+          parts.append(used.map { String(format: "RAM %.0f%%", min(100, $0)) } ?? "RAM –")
+          width += 72
+        case 2, 3:
+          let i = traffic.n - 1
+          let value =
+            !traffic.ready || i < 0
+            ? "–" : rateText(metric == 2 ? downloadAt(&traffic, i) : uploadAt(&traffic, i))
+          parts.append((metric == 2 ? "↓" : "↑") + value)
+          width += 100
+        default:
+          parts.append(lastCPUValid ? percent : "–")
+          width += 44
+        }
+      }
+      if growing && tokenDisplay != 3 && !usage.isEmpty {
+        let latest = pulse.latest
+        let short = UsagePulse.compact
+        if tokenDisplay == 0, levelVisible, let gain = rewards.visible(at: t),
+          gain.bonus || (gain.tokens > 0 && t - gain.start > 1.1)
+        {
+          parts.append(
+            gain.bonus
+              ? tr("+\(gain.amount) bonus XP", "보너스 +\(gain.amount) XP") : "+\(gain.amount) XP")
+        } else if let latest, latest.age < 2.6 && latest.fresh > 0 && tokenDisplay == 0 {
+          let key =
+            ["Claude Code": "Claude", "Gemini CLI": "Gemini"][latest.provider] ?? latest.provider
+          parts.append("\(local(key)) +\(short(latest.fresh))")
+        } else {
+          switch tokenDisplay {
+          case 1: parts.append(short(pulse.minute) + tr("/m", "/분"))
+          case 2: parts.append(short(pulse.session) + tr(" tok", " 토큰"))
+          default: parts.append(short(journey.newToday) + tr(" tok", " 토큰"))
+          }
+        }
+        width += 105
+      }
+    }
+    if growing && tokenDisplay != 3 && !usage.isEmpty {
+      hint += tr("Tokens   ", "토큰   ") + tokenSummary + "\n"
+      if let e = pulse.latest {
+        let fresh = number(e.fresh)
+        let cached = number(e.cached)
+        hint += tr(
+          "\(e.provider)   +\(fresh) new   ·   \(cached) cached\n",
+          "\(local(e.provider))   신규 +\(fresh)개   ·   캐시 \(cached)개\n")
+      }
+    }
+    if let version = updates.available {
+      parts.append("↑")
+      width += 17
+      hint =
+        tr(
+          "Drift \(version) available · Open Overview to update\n",
+          "Drift \(version) 출시 · ‘요약’에서 업데이트하세요.\n") + hint
+    }
+    if growing { hint += tr("Shop   \(journey.pearls) pearls\n", "상점   진주 \(journey.pearls)개\n") }
+    hint += "CPU  \(lastCPUValid ? percent : "–")   ·   " + networkText
+    let title = parts.isEmpty ? "" : " " + parts.joined(separator: "  ")
+    let measured =
+      ceil(
+        (title as NSString).size(withAttributes: [.font: b.font ?? NSFont.systemFont(ofSize: 12)])
+          .width) + 34
+    let length = parts.isEmpty ? 29 : max(width, measured)
+    if abs(status.length - length) > 0.5 { status.length = length }
+    if b.title != title { b.title = title }
+    if b.toolTip != hint {
+      b.toolTip = hint
+      b.setAccessibilityLabel("Drift. " + hint)
+    }
+  }
+  @objc func barOptions() {
+    let m = barMenu()
+    popover?.close()
+    m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+  }
+  func barMenu() -> NSMenu {
+    let m = NSMenu()
+    func choice(_ name: String, _ tag: Int, _ on: Bool) {
+      let i = m.addItem(withTitle: name, action: #selector(barChoice(_:)), keyEquivalent: "")
+      i.target = self
+      i.tag = tag
+      i.state = on ? .on : .off
+    }
+    choice(tr("Show level while growing", "성장 중 레벨 표시"), 0, levelVisible)
+    choice(tr("Show XP above swimmer", "고래 위에 XP 표시"), 41, showGains)
+    func group(_ s: String) {
+      m.addItem(.separator())
+      if #available(macOS 14.0, *) {
+        m.addItem(NSMenuItem.sectionHeader(title: s))
+      } else {
+        m.addItem(withTitle: s, action: nil, keyEquivalent: "")
+      }
+    }
+    group(tr("System reading", "시스템 정보"))
+    for (i, label) in [
+      tr("CPU usage", "CPU 사용량"), tr("Memory usage", "메모리 사용량"), tr("Download rate", "다운로드 속도"),
+      tr("Upload rate", "업로드 속도"), tr("Off", "끔"),
+    ]
+    .enumerated() {
+      choice(label, 10 + i, showNumber ? metric == i : i == 4)
+    }
+    group(tr("Tokens from connected tools", "연결한 도구의 토큰 사용량"))
+    for (i, label) in [
+      tr("Today with live updates", "오늘 누적 및 실시간 사용량"), tr("Last 60 seconds", "최근 60초"),
+      tr("Since launch", "앱 실행 후 누적"), tr("Off", "끔"),
+    ]
+    .enumerated() {
+      choice(label, 20 + i, tokenDisplay == i)
+    }
+    group(tr("Drop food", "먹이 떨어뜨리기"))
+    for (i, label) in [
+      tr("Every 5,000 tokens", "5,000토큰마다"), tr("Every 1,000 tokens", "1,000토큰마다"),
+      tr("Every 20,000 tokens", "20,000토큰마다"), tr("Off", "끔"),
+    ]
+    .enumerated() {
+      choice(label, 30 + i, dropSetting == i)
+    }
+    m.addItem(.separator())
+    choice(
+      tr("Occasional moves while idle", "쉬는 동안 가끔 고유 동작 보여주기"), 40,
+      prefs.bool(forKey: "ambientPlay"))
+    return m
+  }
+  @objc func barChoice(_ sender: NSMenuItem) {
+    let n = sender.tag
+    switch n {
+    case 0: prefs.set(levelVisible, forKey: "hideLevel")
+    case 10...14:
+      prefs.set(n != 14, forKey: "number")
+      if n != 14 { prefs.set(n - 10, forKey: "metric") }
+    case 20...23: prefs.set(n - 20, forKey: "tokenDisplay")
+    case 30...33:
+      prefs.set(n - 30, forKey: "dropSetting")
+      bait.pending = nil
+      if n == 33 && bait.automatic { cancelPlay() }
+    case 41: prefs.set(showGains, forKey: "hideXP")
+    case 40:
+      prefs.set(!prefs.bool(forKey: "ambientPlay"), forKey: "ambientPlay")
+      nextIdlePlay = now() + Double.random(in: 80...150)
+    default: return
+    }
+    configure()
+    settings?.updatePreview()
+    refreshJourney()
+  }
+}
