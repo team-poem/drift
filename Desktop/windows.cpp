@@ -16,7 +16,13 @@
 #include <shlobj.h>
 #include <shellscalingapi.h>
 
-#include "drift.hpp"
+#include "native.hpp"
+#include "updates.hpp"
+#include <commdlg.h>
+#include <wincodec.h>
+#include <mmsystem.h>
+#include <psapi.h>
+#include <wtsapi32.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -44,6 +50,46 @@ std::wstring wide(const std::string &s) {
     return result;
 }
 
+struct NamePrompt {
+    std::wstring initial;
+    bool ko;
+    std::string value{};
+    static INT_PTR CALLBACK dispatch(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_INITDIALOG) {
+            auto &prompt = *reinterpret_cast<NamePrompt *>(lp);
+            SetWindowLongPtrW(w, DWLP_USER, lp);
+            if (prompt.ko) {
+                SetWindowTextW(w, L"이름 짓기");
+                SetDlgItemTextW(w, IDCANCEL, L"취소");
+                SetDlgItemTextW(w, IDOK, L"저장");
+            }
+            SendDlgItemMessageW(w, 21, EM_SETLIMITTEXT, 24, 0);
+            SetDlgItemTextW(w, 21, prompt.initial.c_str());
+            SendDlgItemMessageW(w, 21, EM_SETSEL, 0, -1);
+            return TRUE;
+        }
+        if (msg != WM_COMMAND) return FALSE;
+        if (LOWORD(wp) == IDOK) {
+            auto *self = reinterpret_cast<NamePrompt *>(GetWindowLongPtrW(w, DWLP_USER));
+            wchar_t name[25]{};
+            char encoded[100]{};
+            int n = GetDlgItemTextW(w, 21, name, 25);
+            if (self && n &&
+                WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, n, encoded, 99, nullptr,
+                                    nullptr))
+                self->value = encoded;
+        } else if (LOWORD(wp) != IDCANCEL)
+            return FALSE;
+        EndDialog(w, LOWORD(wp));
+        return TRUE;
+    }
+};
+HFONT textFont(int height, bool bold, bool ko) {
+    return CreateFontW(-height, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, FALSE, FALSE, FALSE,
+                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                       DEFAULT_PITCH, ko ? L"Malgun Gothic" : L"Segoe UI");
+}
+
 struct WindowsHost final : Host {
     bool smoke;
     std::wstring startup;
@@ -52,6 +98,62 @@ struct WindowsHost final : Host {
         DWORD n = GetModuleFileNameW(nullptr, file, MAX_PATH);
         // The Run key accepts at most 260 characters, including both quotes.
         if (n > 0 && n <= MAX_PATH - 2) startup = std::wstring(L"\"") + file + L"\"";
+    }
+    HWND parent = nullptr;
+    bool modal = false;
+    std::string promptName(const std::string &current, bool ko) override {
+        if (smoke) return {};
+        NamePrompt dialog{wide(current), ko};
+        modal = true;
+        DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(20), parent, NamePrompt::dispatch,
+                        reinterpret_cast<LPARAM>(&dialog));
+        modal = false;
+        return dialog.value;
+    }
+    int savePNG(const Panel &card, bool ko) override;
+    void song() override {
+        if (!smoke)
+            PlaySoundW(reinterpret_cast<LPCWSTR>(whaleSong().data()), nullptr,
+                       SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+    int readingWidth(const std::string &text, bool ko) override {
+        auto value = wide(text);
+        auto primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        UINT dx = 96, dy = 96;
+        GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &dx, &dy);
+        HDC dc = GetDC(nullptr);
+        if (!dc) return Host::readingWidth(text, ko);
+        auto font = textFont(MulDiv(13, dy, 96), true, ko);
+        auto previous = SelectObject(dc, font);
+        RECT r{};
+        DrawTextW(dc, value.c_str(), int(value.size()), &r, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+        SelectObject(dc, previous);
+        DeleteObject(font);
+        ReleaseDC(nullptr, dc);
+        return r.right > 0 ? MulDiv(r.right, 96, dx) : Host::readingWidth(text, ko);
+    }
+    bool license() override {
+        wchar_t path[32768];
+        DWORD n = GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));
+        if (smoke || !n || n >= std::size(path)) return false;
+        auto file = fs::path(path).parent_path() / L"LICENSE";
+        std::error_code ec;
+        if (!fs::is_regular_file(file, ec)) return false;
+        wchar_t folder[MAX_PATH];
+        UINT length = GetSystemDirectoryW(folder, MAX_PATH);
+        if (!length || length >= MAX_PATH) return false;
+        auto editor = fs::path(folder) / L"notepad.exe";
+        auto argument = L"\"" + file.wstring() + L"\"";
+        return reinterpret_cast<INT_PTR>(ShellExecuteW(parent, L"open", editor.c_str(),
+                                                       argument.c_str(), nullptr, SW_SHOW)) > 32;
+    }
+    bool monitor() override {
+        wchar_t system[MAX_PATH];
+        UINT n = GetSystemDirectoryW(system, MAX_PATH);
+        if (smoke || !n || n >= MAX_PATH) return false;
+        auto file = fs::path(system) / L"Taskmgr.exe";
+        return reinterpret_cast<INT_PTR>(
+                   ShellExecuteW(parent, L"open", file.c_str(), nullptr, nullptr, SW_SHOW)) > 32;
     }
     bool testMode() const override { return smoke; }
     bool startsAtLogin() override {
@@ -105,6 +207,9 @@ struct Counters {
             stats.totalGiB = double(mem.ullTotalPhys) / (1024 * 1024 * 1024);
         }
 
+        PERFORMANCE_INFORMATION info{};
+        if (GetPerformanceInfo(&info, sizeof(info)))
+            stats.cacheGiB = double(info.SystemCache) * info.PageSize / 1073741824.;
         // Match counters by interface, since adapters can disappear or reset.
         // Skip VPNs when their underlying hardware is already represented.
         std::map<ULONG64, Bytes> current;
@@ -119,14 +224,22 @@ struct Counters {
                 auto id = row.InterfaceLuid.Value;
                 current[id] = {row.InOctets, row.OutOctets};
                 auto prior = previous.find(id);
-                if (prior == previous.end() || elapsed <= 0 || elapsed >= 4) continue;
+                if (prior == previous.end() || elapsed <= 0 || elapsed >= 4) {
+                    stats.networkReset = true;
+                    continue;
+                }
                 auto old = prior->second;
-                if (row.InOctets < old.received || row.OutOctets < old.sent) continue;
+                if (row.InOctets < old.received || row.OutOctets < old.sent) {
+                    stats.networkReset = true;
+                    continue;
+                }
                 stats.down += (row.InOctets - old.received) / elapsed;
                 stats.up += (row.OutOctets - old.sent) / elapsed;
             }
             FreeMibTable(table);
         }
+        stats.networkReset |= current.size() != previous.size();
+        if (stats.networkReset) stats.down = stats.up = 0;
         previous.swap(current);
         return stats;
     }
@@ -175,6 +288,90 @@ struct Bitmap {
         pixels = static_cast<Color *>(data);
     }
 };
+
+unsigned render(Bitmap &canvas, const Panel &panel, bool ko) {
+    unsigned textDraws = 0;
+    auto &bg = panel.background;
+    auto info = description(bg.w, bg.h);
+    HDC dc = canvas.dc;
+    SetStretchBltMode(dc, COLORONCOLOR);
+    if (StretchDIBits(dc, 0, 0, canvas.w, canvas.h, 0, 0, bg.w, bg.h, bg.pixels.data(), &info,
+                      DIB_RGB_COLORS, SRCCOPY) <= 0)
+        throw std::runtime_error("Could not draw the dashboard.");
+    // Draw the text at native device resolution after scaling the pixel art.
+    SetBkMode(dc, TRANSPARENT);
+    auto x = [&](int v) { return MulDiv(v, canvas.w, bg.w); };
+    auto y = [&](int v) { return MulDiv(v, canvas.h, bg.h); };
+    std::map<int, HFONT> fonts;
+    for (auto &t : panel.texts) {
+        if (t.value.empty()) continue;
+        auto &font = fonts[t.size * 2 + int(t.bold)];
+        if (!font) font = textFont(y(t.size), t.bold, ko);
+        auto previous = SelectObject(dc, font);
+        auto c = t.rgb;
+        SetTextColor(dc, RGB(c >> 16, c >> 8, c));
+        auto b = t.bounds;
+        RECT rect{x(b.x), y(b.y), x(b.x + b.w), y(b.y + b.h)};
+        UINT align = t.align == 2 ? DT_RIGHT : t.align == 1 ? DT_CENTER : DT_LEFT;
+        auto value = wide(t.value);
+        if (DrawTextW(dc, value.c_str(), int(value.size()), &rect,
+                      DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER | DT_END_ELLIPSIS | align))
+            ++textDraws;
+        SelectObject(dc, previous);
+    }
+    for (auto &entry : fonts)
+        DeleteObject(entry.second);
+    GdiFlush();
+    return textDraws;
+}
+
+// The card is composed locally, with all text drawn using the same font as the dashboard.
+int WindowsHost::savePNG(const Panel &card, bool ko) {
+    if (smoke) return 0;
+    wchar_t path[32768] = L"Drift.png";
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = parent;
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = DWORD(std::size(path));
+    dialog.lpstrDefExt = L"png";
+    dialog.lpstrFilter = L"PNG (*.png)\0*.png\0";
+    dialog.lpstrTitle = ko ? L"프로필 카드 저장" : L"Save profile card";
+    dialog.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+    modal = true;
+    BOOL chosen = GetSaveFileNameW(&dialog);
+    modal = false;
+    if (!chosen) return CommDlgExtendedError() ? -1 : 0;
+    Bitmap canvas;
+    canvas.size(card.background.w, card.background.h);
+    render(canvas, card, ko);
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IWICImagingFactory *factory = nullptr;
+    IWICStream *stream = nullptr;
+    IWICBitmapEncoder *encoder = nullptr;
+    IWICBitmapFrameEncode *frame = nullptr;
+    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+    for (int i = 0; i < canvas.w * canvas.h; ++i)
+        canvas.pixels[i] |= 0xff000000;
+    bool ok = SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                         IID_PPV_ARGS(&factory))) &&
+              SUCCEEDED(factory->CreateStream(&stream)) &&
+              SUCCEEDED(stream->InitializeFromFilename(path, GENERIC_WRITE)) &&
+              SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
+              SUCCEEDED(encoder->Initialize(stream, WICBitmapEncoderNoCache)) &&
+              SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
+              SUCCEEDED(frame->Initialize(nullptr)) && SUCCEEDED(frame->SetSize(canvas.w, canvas.h)) &&
+              SUCCEEDED(frame->SetPixelFormat(&format)) && format == GUID_WICPixelFormat32bppBGRA &&
+              SUCCEEDED(frame->WritePixels(canvas.h, canvas.w * 4, canvas.w * canvas.h * 4,
+                                           reinterpret_cast<BYTE *>(canvas.pixels))) &&
+              SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
+    if (frame) frame->Release();
+    if (encoder) encoder->Release();
+    if (stream) stream->Release();
+    if (factory) factory->Release();
+    if (SUCCEEDED(init)) CoUninitialize();
+    return ok ? 1 : -1;
+}
 
 struct Layer : Bitmap {
     HWND window = nullptr;
@@ -239,7 +436,73 @@ struct Desktop {
     WindowsHost host;
     App app;
     Counters counters;
-    Layer whale, decorations, food;
+    Layer whale, decorations, food, strip;
+    ActivityClock activity;
+    Rect barBounds{};
+    Surface bar;
+    bool redrawBar = true, locked = false, mirrored = false;
+    bool clonedOutputs() const {
+        UINT32 paths = 0, modes = 0;
+        if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths, &modes) != ERROR_SUCCESS ||
+            paths < 2)
+            return false;
+        std::vector<DISPLAYCONFIG_PATH_INFO> links(paths);
+        std::vector<DISPLAYCONFIG_MODE_INFO> details(modes);
+        if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, links.data(), &modes, details.data(),
+                               nullptr) != ERROR_SUCCESS)
+            return false;
+        for (UINT32 i = 0; i < paths; ++i) {
+            auto &a = links[i].sourceInfo;
+            for (UINT32 j = 0; j < i; ++j) {
+                auto &b = links[j].sourceInfo;
+                if (a.id == b.id && a.adapterId.HighPart == b.adapterId.HighPart &&
+                    a.adapterId.LowPart == b.adapterId.LowPart)
+                    return true;
+            }
+        }
+        return false;
+    }
+    void updateBar() {
+        bool redraw = redrawBar;
+        if (redraw) {
+            redrawBar = false;
+            auto &reading = app.readings();
+            barBounds = {};
+            if (reading.background.w) {
+                MONITORINFO monitor{};
+                monitor.cbSize = sizeof(monitor);
+                auto primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+                if (GetMonitorInfoW(primary, &monitor)) {
+                    auto r = monitor.rcWork;
+                    UINT dx = 96, dy = 96;
+                    GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &dx, &dy);
+                    int w = MulDiv(reading.background.w, dx, 96),
+                        h = MulDiv(reading.background.h, dy, 96);
+                    barBounds = statusRect(
+                        app.corner(),
+                        {int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)}, w, h);
+                    bar.x = barBounds.x;
+                    bar.y = barBounds.y;
+                    app.anchor(bar.x + MulDiv(16, dx, 96), bar.y + h / 2);
+                    strip.size(w, h);
+                    render(strip, reading, app.korean());
+                    // GDI clears the alpha byte when painting text.
+                    for (int i = 0; i < w * h; ++i)
+                        if (strip.pixels[i]) strip.pixels[i] |= 0xff000000;
+                }
+            }
+        }
+        RECT panel{};
+        if (IsWindowVisible(dashboard)) GetWindowRect(dashboard, &panel);
+        bool show = barBounds.w && app.corner() != 4 &&
+                    !obscures(barBounds, activity.sample,
+                              {int(panel.left), int(panel.top), int(panel.right - panel.left),
+                               int(panel.bottom - panel.top)});
+        if (!show)
+            strip.hide();
+        else if (redraw || !IsWindowVisible(strip.window))
+            strip.present(bar, dashboard);
+    }
     HWND dashboard = nullptr;
     Bitmap canvas;
     const Panel *page = nullptr;
@@ -259,8 +522,9 @@ struct Desktop {
         : instance(module), host(smoke),
           app(folder, home, PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_KOREAN, host) {}
     ~Desktop() {
+        if (dashboard) WTSUnRegisterSessionNotification(dashboard);
         if (installed) Shell_NotifyIconW(NIM_DELETE, &tray);
-        for (HWND w : {whale.window, decorations.window, food.window, dashboard})
+        for (HWND w : {whale.window, decorations.window, food.window, strip.window, dashboard})
             if (w) DestroyWindow(w);
     }
 
@@ -299,6 +563,9 @@ struct Desktop {
         decorations.window = window(overlay | WS_EX_TRANSPARENT, overlayClass);
         whale.window = window(overlay, overlayClass);
         food.window = window(overlay | WS_EX_TRANSPARENT, overlayClass);
+        strip.window = window(overlay | WS_EX_TRANSPARENT, overlayClass);
+        host.parent = dashboard;
+        WTSRegisterSessionNotification(dashboard, NOTIFY_FOR_THIS_SESSION);
         tray.cbSize = sizeof(tray);
         tray.hWnd = dashboard;
         tray.uID = trayID;
@@ -307,6 +574,7 @@ struct Desktop {
     }
 
     void monitors() {
+        mirrored = clonedOutputs();
         std::vector<Rect> areas;
         EnumDisplayMonitors(nullptr, nullptr, collectMonitor, reinterpret_cast<LPARAM>(&areas));
         auto same = [](Rect a, Rect b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; };
@@ -403,45 +671,13 @@ struct Desktop {
 
     void renderPanel() {
         page = &app.panel(hover);
-        auto &bg = page->background;
-        auto info = description(bg.w, bg.h);
-        HDC dc = canvas.dc;
-        SetStretchBltMode(dc, COLORONCOLOR);
-        if (StretchDIBits(dc, 0, 0, canvas.w, canvas.h, 0, 0, bg.w, bg.h, bg.pixels.data(), &info,
-                          DIB_RGB_COLORS, SRCCOPY) <= 0)
-            throw std::runtime_error("Could not draw the dashboard.");
-        // Draw the text at native device resolution after scaling the pixel art.
-        SetBkMode(dc, TRANSPARENT);
-        auto x = [&](int v) { return MulDiv(v, canvas.w, panelW); };
-        auto y = [&](int v) { return MulDiv(v, canvas.h, panelH); };
-        std::map<int, HFONT> fonts;
-        for (auto &t : page->texts) {
-            if (t.value.empty()) continue;
-            auto &font = fonts[t.size * 2 + int(t.bold)];
-            if (!font)
-                font = CreateFontW(-y(t.size), 0, 0, 0, t.bold ? FW_SEMIBOLD : FW_NORMAL, FALSE, FALSE,
-                                   FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                   CLEARTYPE_QUALITY, DEFAULT_PITCH,
-                                   app.korean() ? L"Malgun Gothic" : L"Segoe UI");
-            auto previous = SelectObject(dc, font);
-            auto c = t.rgb;
-            SetTextColor(dc, RGB(c >> 16, c >> 8, c));
-            auto b = t.bounds;
-            RECT rect{x(b.x), y(b.y), x(b.x + b.w), y(b.y + b.h)};
-            UINT align = t.align == 2 ? DT_RIGHT : t.align == 1 ? DT_CENTER : DT_LEFT;
-            auto value = wide(t.value);
-            if (DrawTextW(dc, value.c_str(), int(value.size()), &rect,
-                          DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER | DT_END_ELLIPSIS | align))
-                ++textDraws;
-            SelectObject(dc, previous);
-        }
-        for (auto &entry : fonts)
-            DeleteObject(entry.second);
+        textDraws += render(canvas, *page, app.korean());
         InvalidateRect(dashboard, nullptr, FALSE);
     }
 
-    void showPanel() {
+    void showPanel(bool quick = false) {
         app.overview();
+        if (quick) app.quickMenu();
         hover = pressed = 0;
         placePanel();
         renderPanel();
@@ -452,6 +688,7 @@ struct Desktop {
     }
 
     void dismiss() {
+        app.dismiss();
         if (GetCapture() == dashboard) ReleaseCapture();
         ShowWindow(dashboard, SW_HIDE);
     }
@@ -459,6 +696,7 @@ struct Desktop {
     void choose(int button) {
         if (!button) return;
         app.choose(button);
+        redrawBar = true;
         if (app.hidden()) feedAt = 0;
         fastFrame = true;
         hover = 0;
@@ -508,9 +746,13 @@ struct Desktop {
             UINT event = LOWORD(lp);
             if (event == NIN_SELECT || event == NIN_KEYSELECT || event == WM_CONTEXTMENU ||
                 (!version4 && (event == WM_LBUTTONUP || event == WM_RBUTTONUP)))
-                showPanel();
+                showPanel(event == WM_CONTEXTMENU || event == WM_RBUTTONUP);
             return 0;
         }
+        case WM_WTSSESSION_CHANGE:
+            if (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_UNLOCK) locked = wp == WTS_SESSION_LOCK;
+            fastFrame = true;
+            return 0;
         case showMessage:
             showPanel();
             return 0;
@@ -521,7 +763,8 @@ struct Desktop {
             if (wp) PostQuitMessage(0);
             return 0;
         case WM_ACTIVATE:
-            if (LOWORD(wp) == WA_INACTIVE && IsWindowVisible(dashboard) && !host.smoke) dismiss();
+            if (LOWORD(wp) == WA_INACTIVE && IsWindowVisible(dashboard) && !host.smoke && !host.modal)
+                dismiss();
             return 0;
         case WM_KEYDOWN:
             navigate(wp);
@@ -647,7 +890,24 @@ struct Desktop {
             feedAt = 0;
             app.feed();
         }
+        if (GetCursorPos(&p)) {
+            LASTINPUTINFO last{sizeof(last), 0};
+            double idle = GetLastInputInfo(&last) ? (GetTickCount() - last.dwTime) / 1000. : -1;
+            activity.update(GetTickCount64() / 1000., p.x, p.y,
+                            holding || (GetAsyncKeyState(VK_LBUTTON) & 0x8000),
+                            IsWindowVisible(dashboard), idle);
+        }
+        if (redrawBar) {
+            SYSTEM_POWER_STATUS power{};
+            activity.sample.charging = !GetSystemPowerStatus(&power) || power.ACLineStatus != 0;
+            BOOL animations = TRUE;
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+            activity.sample.reduced = !animations;
+        }
+        activity.sample.suspended = locked || mirrored;
+        app.input(activity.sample);
         app.tick(dt);
+        updateBar();
         overlays();
     }
 
@@ -684,12 +944,13 @@ struct Desktop {
             if (elapsed >= 1) {
                 lastSample = now;
                 app.metrics(counters.sample(elapsed));
+                redrawBar = true;
                 ++samples;
-                updateTray();
                 if (IsWindowVisible(dashboard)) renderPanel();
             }
+            if (app.refreshIcon(Seconds(now - begin).count()) || elapsed >= 1) updateTray();
             double dt = Seconds(now - lastFrame).count();
-            double interval = 1. / (app.hidden() ? 1 : std::max(1, app.fps()));
+            double interval = 1. / std::max(1, app.fps());
             if (dt >= interval || fastFrame) {
                 fastFrame = false;
                 lastFrame = now;
@@ -757,7 +1018,9 @@ int start(HINSTANCE module, const std::vector<std::string> &args, bool smoke) {
         }
         return 1;
     }
-    return Desktop(module, false, folder, specialFolder(CSIDL_PROFILE)).run(show);
+    int status = Desktop(module, false, folder, specialFolder(CSIDL_PROFILE)).run(show);
+    CloseHandle(guard);
+    return status;
 }
 } // namespace
 
@@ -777,7 +1040,7 @@ int WINAPI wWinMain(HINSTANCE module, HINSTANCE, PWSTR, int) {
     }
     const bool smoke = args.size() == 1 && args[0] == "--smoke-test";
     try {
-        return start(module, args, smoke);
+        return drift::finishUpdate(start(module, args, smoke));
     } catch (const std::exception &e) {
         if (args.empty())
             MessageBoxW(nullptr, wide(e.what()).c_str(), L"Drift", MB_ICONERROR);

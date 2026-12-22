@@ -84,7 +84,7 @@ Categories=System;Monitor;
 StartupNotify=false
 EOF
 manifest "$stage" > "$stage/$name/.installed"
-mkdir -p "$app"
+[ -d "$app" ] || mkdir -m 700 "$app"
 for file in $files; do mv -f "$stage/$name/$file" "$app/$file"; done
 mv -f "$stage/applications/$name.desktop" "$launcher"
 mv -f "$stage/$name/.installed" "$app/.installed"

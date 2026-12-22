@@ -27,6 +27,8 @@ struct Stats {
     double cpu = 0, memory = 0; // fractions from 0 to 1
     double down = 0, up = 0;    // bytes per second
     double totalGiB = 0;
+    double cacheGiB = 0, swapGiB = 0;
+    bool networkReset = false;
 };
 struct Text {
     Rect bounds;
@@ -48,12 +50,23 @@ struct Panel {
     int hit(int x, int y) const;
 };
 
+struct Activity {
+    int x = 0, y = 0;
+    bool down = false, idle = true, typing = false, charging = true, reduced = false, suspended = false;
+};
 struct Host {
     // startup and release-page functions are only called on explicit clicks.
     virtual bool testMode() const { return false; }
     virtual bool startsAtLogin() = 0;
     virtual bool setStartsAtLogin(bool on) = 0;
     virtual void openReleases() = 0;
+    virtual std::string promptName(const std::string &, bool) { return {}; }
+    virtual int savePNG(const Panel &, bool) { return 0; } // 1 saved, 0 cancelled, -1 failed
+    // Measure the 13 px bold strip font using the same renderer as the panel.
+    virtual int readingWidth(const std::string &text, bool) { return int(text.size()) * 10; }
+    virtual bool license() { return false; }
+    virtual bool monitor() { return false; }
+    virtual void song() {}
     virtual ~Host() = default;
 };
 class App {
@@ -69,7 +82,15 @@ class App {
     void displays(const std::vector<Rect> &workAreas);
     void metrics(Stats current); // once a second
     void tick(double dt);        // seconds, even while hidden (1 Hz then)
+    void input(Activity activity);
+    void dismiss(); // End temporary previews on focus loss.
     bool hidden() const;
+    bool suspended() const;
+    const Panel &readings(); // Click-through status strip with native text
+    int corner() const;      // 0..3 clockwise from top right, 4 hidden
+    void anchor(int x, int y);
+    bool refreshIcon(double time);
+    void quickMenu();
     bool quitting() const;
     int fps() const;
     const Surface &whale() const;

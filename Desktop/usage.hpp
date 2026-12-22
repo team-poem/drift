@@ -6,8 +6,8 @@
 #include <vector>
 
 namespace drift {
-// Claude Code, Codex, Gemini CLI, Cursor, other bridges.
-using Counts = std::array<std::uint64_t, 5>;
+// Claude Code, Codex, Gemini CLI, Cursor, Other, OpenCode, Copilot. The last three share one source.
+using Counts = std::array<std::uint64_t, 7>;
 struct Tokens {
     Counts fresh{}, cached{};
 };

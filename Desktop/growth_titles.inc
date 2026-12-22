@@ -1,0 +1,13 @@
+case Page::GrowthDetails: title = t("Growth", "성장"); break;
+case Page::XPDetails: title = t("XP details", "경험치 상세"); break;
+case Page::Evolution: title = t("Evolution", "진화"); break;
+case Page::Pod: title = t("Manage pod", "무리 관리"); break;
+case Page::Adopt: title = t("Adopt a calf", "새끼 고래 입양"); break;
+case Page::Achievements: title = t("Achievements", "업적"); break;
+case Page::EditProfile: title = t("Edit profile", "프로필 편집"); break;
+case Page::GrowthMore: title = t("Growth settings", "성장 설정"); break;
+case Page::SpeciesPicker: title = t("Species", "종류"); break;
+case Page::Journey: title = t("Journey", "여정"); break;
+case Page::XPGuide: title = t("How to earn XP", "경험치 얻는 법"); break;
+case Page::ColorPicker: title = t("Color", "색상"); break;
+case Page::GrowthSizes: title = t("Growth size", "성장 크기"); break;

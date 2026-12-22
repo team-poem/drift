@@ -16,7 +16,9 @@
 | **Linux** · `x86_64` | [**Linux · x64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-linux-x64.tar.gz) | Run `./drift --show`. |
 | **Linux** · `aarch64` | [**Linux · ARM64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-linux-arm64.tar.gz) | Run `./drift --show`. |
 
-One Mac download works on both Apple silicon and Intel. **Windows and Linux are previews.** On Linux, run `uname -m` to pick your build. Drift requires GTK 3, libcurl, and X11 or XWayland on a desktop compatible with Debian 12.
+The Mac download works on Apple silicon and Intel. On Linux, run `uname -m` to choose your download. Drift needs GTK 3, libcurl, XRandR, the XScreenSaver library and X11 or XWayland on a desktop compatible with Debian 12.
+
+**Already running 0.3.3 on Windows or Linux?** If you don’t see **Settings → Live readings**, [install the new download manually](#get-started). Both builds have the same version number, so Drift won’t prompt you to update.
 
 [macOS checksum](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip.sha256) · [Windows and Linux checksums](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-SHA256SUMS.txt) · [Windows and Linux source](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-source.zip)
 
@@ -33,17 +35,19 @@ Watch the tail. A build starts, CPU use climbs, and the whale picks up speed. Cl
 </p>
 <p align="center"><sub>The macOS dashboard, token breakdown, and map with sample data</sub></p>
 
-Choose **Hide** to keep the readings without the desktop whale. Clicks on companions, falling food, and the space around your whale go through to the app underneath. To let clicks pass through your whale too, turn off **Settings → Swimming → Pointer gestures** on macOS or **Settings → Click swimmer** on Windows and Linux.
+On Windows and Linux, open **Settings → Live readings** to choose what appears in the corner of your screen. The strip lets clicks through and hides when your pointer gets close.
+
+Choose **Hide** to keep the readings without the desktop whale. Clicks on companions, falling food, and the space around your whale go through to the app underneath. To let clicks pass through your whale too, turn off **Settings → Swimming → Pointer gestures**.
 
 ## Raise your whale
 
-Click **View profile → Start growing** to raise a calf. To earn XP as your AI agents work, connect **Claude Code**, **Codex**, or **Gemini CLI**. On macOS, open [**Settings → AI tools**](Source/AIUsage.md). On Windows and Linux, choose [**Tokens today**](Desktop/README.md#connect-ai-tools).
+Click **View profile → Start growing** to raise a calf. To earn XP as your AI agents work, open **Settings → AI tools** and connect **Claude Code**, **Codex**, or **Gemini CLI**. [Connect tools on macOS](Source/AIUsage.md) · [Connect tools on Windows and Linux](Desktop/README.md#connect-ai-tools)
 
 By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP.
 
 ![A simulated Codex session earns XP and sends a meal down to a humpback, which catches it and reaches level 4](docs/images/Feeding.gif)
 
-Want to see it without connecting a tool? In Shallow Waters, open **Play** and choose **Drop shrimp** on macOS or **Drop food** on Windows and Linux. You can also feed your whale and finish focus timers to help it grow.
+Want to see it without connecting a tool? In Shallow Waters, choose **Play → Drop shrimp**. You can also feed your whale and finish focus timers to help it grow.
 
 ## Swim with friends
 
@@ -62,7 +66,7 @@ To capture the whole group, take a full-screen screenshot or select the area aro
 
 ## Pick your swimmer
 
-The orca swims in bursts. The sperm whale glides between strokes. Watch all six at the same simulated CPU load. To switch, open **View profile**. On macOS, choose **Edit → Species**. On Windows and Linux, pick a swimmer directly. All six are free.
+The orca swims in bursts. The sperm whale glides between strokes. Watch all six at the same simulated CPU load. To switch, open **View profile → Edit → Species**. All six are free.
 
 ![A humpback, orca, sperm whale, beluga, great white, and whale shark swim at 28% CPU use](docs/images/Cruise.gif)
 
@@ -72,7 +76,7 @@ Open **Play** to try your swimmer’s [signature move](docs/images/Signature.gif
 
 ![A whale climbs as it approaches a second display that sits higher than the first](docs/images/climb.gif)
 
-With **Free swim**, your whale follows the display layout on your computer. Open **Settings → Display alignment** to adjust where it crosses from one screen to the next. Each shared edge has its own setting. On macOS, you can also adjust the whale’s size for each crossing and select **Preview both ways**. [See a four-display setup](docs/images/Alignment.png) · [Mac alignment guide](Source/README.md#line-up-your-displays)
+With **Free swim**, your whale follows the display layout on your computer. Open **Settings → Display alignment** to adjust the crossing point and your whale’s size for each shared edge. Select **Preview both ways** to watch it cross and return before you save. [See a four-display setup](docs/images/Alignment.png) · [macOS guide](Source/README.md#line-up-your-displays) · [Windows and Linux guide](Desktop/README.md#line-up-your-displays)
 
 ## Get started
 
@@ -86,15 +90,15 @@ If 0.3.2 can’t find this version, use the ZIP. In 0.3.3, **↑** in the menu b
 
 ### Windows
 
-Extract the ZIP to a folder you want to keep, then double-click **Drift.exe**. The preview is unsigned. It runs without administrator privileges. Look for the whale in the system tray, including the hidden icons menu.
+Extract the ZIP to a folder you want to keep, then double-click **Drift.exe**. The Windows executable is unsigned and runs without administrator privileges. Look for the whale in the system tray, including the hidden icons menu.
 
 ### Linux
 
-Open a terminal in the extracted folder and run `./drift --show`. To add Drift to your applications menu, quit Drift and run `sh install.sh` as your regular user. [Linux requirements and uninstall instructions](Desktop/README.md#linux--x64-and-arm64)
+Open a terminal in the extracted folder and run `./drift --show`. To install or update the copy in your applications menu, quit Drift and run `sh install.sh` from the new folder as your regular user. [Linux requirements and uninstall instructions](Desktop/README.md#linux--x64-and-arm64)
 
-### Using the Windows and Linux previews
+### Updates on Windows and Linux
 
-If you can’t see the tray icon, launch Drift again to reopen the dashboard. Both previews check for updates at launch and every six hours by default. When a new build is available, the dashboard links to GitHub for manual installation.
+Drift checks for new versions at launch and every six hours by default. Choose **Update & Relaunch** to install a signed update or **View on GitHub** to download a newer version manually. If you can’t see the tray icon, launch Drift again to reopen the dashboard.
 
 ## Privacy
 
@@ -106,7 +110,7 @@ On macOS, Drift checks how long it’s been since you typed or moved the pointer
 
 ### Windows and Linux builds
 
-Use the [desktop source ZIP](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-source.zip) or the current main branch and follow the [build instructions](Desktop/README.md#build-from-source). GitHub’s automatic source archives for the v0.3.3 tag predate these ports.
+Download the [Windows and Linux source ZIP](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-source.zip) and follow the [build instructions](Desktop/README.md#build-from-source). GitHub’s automatic source archives for the v0.3.3 tag predate these ports.
 
 ### macOS build
 

@@ -1,8 +1,12 @@
 // Linux desktop integration. Use GTK's X11 backend for global positioning
 // and per-pixel input regions, including under XWayland.
-#include "drift.hpp"
+#include "native.hpp"
+#include "updates.hpp"
 
 #include <gtk/gtk.h>
+#include <gdk/gdkx.h>
+#include <X11/extensions/scrnsaver.h>
+#include <X11/extensions/Xrandr.h>
 #include <glib-unix.h>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -25,6 +29,9 @@ using namespace drift;
 double seconds() {
     return g_get_monotonic_time() / 1000000.0;
 }
+
+void paintText(GtkWidget *widget, cairo_t *cr, const std::vector<Text> &texts);
+cairo_surface_t *bitmap(const Image &image);
 
 class LinuxHost final : public Host {
     fs::path entry;
@@ -55,6 +62,110 @@ class LinuxHost final : public Host {
         : entry(fs::path(g_get_user_config_dir()) / "autostart/team-poem-drift.desktop"),
           testing(smoke) {}
 
+    GtkWidget *parent = nullptr;
+    bool modal = false;
+    std::string promptName(const std::string &current, bool ko) override {
+        if (testing) return {};
+        modal = true;
+        auto *dialog =
+            gtk_dialog_new_with_buttons(ko ? "이름 짓기" : "Name your swimmer", GTK_WINDOW(parent),
+                                        GTK_DIALOG_MODAL, ko ? "취소" : "Cancel", GTK_RESPONSE_CANCEL,
+                                        ko ? "저장" : "Save", GTK_RESPONSE_OK, nullptr);
+        auto *entry = gtk_entry_new();
+        gtk_entry_set_max_length(GTK_ENTRY(entry), 24);
+        gtk_entry_set_text(GTK_ENTRY(entry), current.c_str());
+        gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
+        gtk_widget_set_size_request(entry, 264, 36);
+        auto *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+        gtk_container_set_border_width(GTK_CONTAINER(content), 18);
+        gtk_container_add(GTK_CONTAINER(content), entry);
+        gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
+        gtk_widget_show_all(dialog);
+        std::string value;
+        if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_OK)
+            value = gtk_entry_get_text(GTK_ENTRY(entry));
+        gtk_widget_destroy(dialog);
+        modal = false;
+        return value;
+    }
+    int savePNG(const Panel &card, bool ko) override {
+        if (testing) return 0;
+        modal = true;
+        auto *dialog = gtk_file_chooser_dialog_new(ko ? "프로필 카드 저장" : "Save profile card",
+                                                   GTK_WINDOW(parent), GTK_FILE_CHOOSER_ACTION_SAVE,
+                                                   ko ? "취소" : "Cancel", GTK_RESPONSE_CANCEL,
+                                                   ko ? "저장" : "Save", GTK_RESPONSE_ACCEPT, nullptr);
+        auto *chooser = GTK_FILE_CHOOSER(dialog);
+        gtk_file_chooser_set_current_name(chooser, "Drift.png");
+        gtk_file_chooser_set_do_overwrite_confirmation(chooser, TRUE);
+        gtk_file_chooser_set_local_only(chooser, TRUE);
+        int result = 0;
+        if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+            gchar *path = gtk_file_chooser_get_filename(chooser);
+            Image copy = card.background;
+            auto *surface = bitmap(copy);
+            auto *cr = cairo_create(surface);
+            paintText(parent, cr, card.texts);
+            cairo_destroy(cr);
+            result = path && cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS ? 1 : -1;
+            cairo_surface_destroy(surface);
+            g_free(path);
+        }
+        gtk_widget_destroy(dialog);
+        modal = false;
+        return result;
+    }
+    int readingWidth(const std::string &text, bool) override {
+        auto *layout = gtk_widget_create_pango_layout(parent, text.c_str());
+        auto *font = pango_font_description_from_string("Sans");
+        pango_font_description_set_absolute_size(font, 13 * PANGO_SCALE);
+        pango_font_description_set_weight(font, PANGO_WEIGHT_BOLD);
+        pango_layout_set_font_description(layout, font);
+        int width = 0;
+        pango_layout_get_pixel_size(layout, &width, nullptr);
+        pango_font_description_free(font);
+        g_object_unref(layout);
+        return width;
+    }
+    bool license() override {
+        if (testing) return false;
+        std::error_code ec;
+        auto exe = fs::read_symlink("/proc/self/exe", ec);
+        if (ec) return false;
+        auto file = exe.parent_path() / "LICENSE";
+        if (!fs::is_regular_file(file, ec)) return false;
+        auto *uri = g_filename_to_uri(file.c_str(), nullptr, nullptr);
+        bool ok = uri && gtk_show_uri_on_window(GTK_WINDOW(parent), uri, GDK_CURRENT_TIME, nullptr);
+        g_free(uri);
+        return ok;
+    }
+    bool monitor() override {
+        if (testing) return false;
+        for (const char *name : {"gnome-system-monitor", "plasma-systemmonitor", "xfce4-taskmanager",
+                                 "mate-system-monitor", "lxtask"}) {
+            gchar *path = g_find_program_in_path(name);
+            if (!path) continue;
+            gchar *args[] = {path, nullptr};
+            auto ok = g_spawn_async(nullptr, args, nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr,
+                                    nullptr);
+            g_free(path);
+            if (ok) return true;
+        }
+        return false;
+    }
+    void song() override {
+        if (testing) return;
+        for (const char *program : {"paplay", "aplay"}) {
+            auto *proc = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE, nullptr, program, nullptr);
+            if (!proc) continue;
+            auto &wave = whaleSong();
+            auto *bytes = g_bytes_new_static(wave.data(), wave.size());
+            g_subprocess_communicate_async(proc, bytes, nullptr, nullptr, nullptr);
+            g_bytes_unref(bytes);
+            g_object_unref(proc);
+            break;
+        }
+    }
     bool testMode() const override { return testing; }
 
     bool startsAtLogin() override { return !testing && loginEntry() == Entry::Enabled; }
@@ -152,16 +263,23 @@ class Metrics {
         }
 
         std::ifstream mem("/proc/meminfo");
-        Counter kib = 0, available = 0;
+        Counter kib = 0, available = 0, cache = 0, swap = 0, freeSwap = 0;
         std::string line;
         while (std::getline(mem, line)) {
             std::istringstream fields(line);
             fields >> label;
             if (label == "MemTotal:") fields >> kib;
             if (label == "MemAvailable:") fields >> available;
-            if (kib && available) break;
+            if (label == "Cached:") fields >> cache;
+            if (label == "SwapTotal:") fields >> swap;
+            if (label == "SwapFree:") {
+                fields >> freeSwap;
+                break;
+            }
         }
         if (kib) {
+            stats.cacheGiB = cache / 1048576.;
+            stats.swapGiB = (swap - std::min(swap, freeSwap)) / 1048576.;
             stats.totalGiB = kib / 1048576.0;
             stats.memory = std::clamp(1.0 - double(available) / kib, 0.0, 1.0);
         }
@@ -169,7 +287,7 @@ class Metrics {
         // Match counters by interface so reconnects and newly created
         // interfaces cannot produce a large artificial spike.
         std::ifstream net("/proc/net/dev");
-        std::map<std::string, Traffic> current;
+        std::map<std::string, Traffic> current, fallback;
         while (std::getline(net, line)) {
             auto colon = line.rfind(':');
             if (colon == std::string::npos) continue;
@@ -186,15 +304,29 @@ class Metrics {
             for (int i = 0; i < 7; ++i)
                 fields >> skipped;
             if (!(fields >> traffic.sent)) continue;
-            current[name] = traffic;
+            // Count the adapter once even when a bridge, VPN or container
+            // reports the same packet. Guests may expose only a virtual NIC.
+            std::error_code ec;
+            auto device = fs::path("/sys/class/net") / name;
+            if (fs::exists(device / "device", ec))
+                current[name] = traffic;
+            else if (name.rfind("eth", 0) == 0 || name.rfind("en", 0) == 0 || name.rfind("wl", 0) == 0)
+                fallback[name] = traffic;
+        }
+        if (current.empty()) current.swap(fallback);
+        for (auto &[name, traffic] : current) {
             auto it = previous.find(name);
-            if (it == previous.end() || now <= last) continue;
-            if (traffic.received >= it->second.received)
-                stats.down += (traffic.received - it->second.received) / (now - last);
-            if (traffic.sent >= it->second.sent)
-                stats.up += (traffic.sent - it->second.sent) / (now - last);
+            if (it == previous.end() || now <= last || now - last >= 4 ||
+                traffic.received < it->second.received || traffic.sent < it->second.sent) {
+                stats.networkReset = true;
+                break;
+            }
+            stats.down += (traffic.received - it->second.received) / (now - last);
+            stats.up += (traffic.sent - it->second.sent) / (now - last);
         }
         last = now;
+        stats.networkReset |= current.size() != previous.size();
+        if (stats.networkReset) stats.down = stats.up = 0;
         previous.swap(current);
         return stats;
     }
@@ -412,7 +544,101 @@ G_GNUC_END_IGNORE_DEPRECATIONS
 
 class Desktop {
     App &app;
+    LinuxHost &host;
     Metrics metrics;
+    Overlay bar{"Drift Readings"};
+    ActivityClock clock;
+    XScreenSaverInfo *saver = nullptr;
+    Rect bounds{};
+    Surface strip;
+    bool refreshStrip = true;
+    double sampledInput = -1, idleTime = -1;
+    bool mirrored = false, screenOff = false;
+    bool clonedOutputs() const {
+        auto *xd = gdk_x11_display_get_xdisplay(display);
+        int major = 0, minor = 0;
+        if (!XRRQueryVersion(xd, &major, &minor) || major < 1 || (major == 1 && minor < 3))
+            return false;
+        auto *resources = XRRGetScreenResourcesCurrent(xd, DefaultRootWindow(xd));
+        if (!resources) return false;
+        std::vector<std::pair<int, int>> positions;
+        bool clone = false;
+        for (int i = 0; i < resources->ncrtc && !clone; ++i) {
+            auto *crtc = XRRGetCrtcInfo(xd, resources, resources->crtcs[i]);
+            if (!crtc) continue;
+            if (crtc->mode && crtc->noutput) {
+                auto position = std::make_pair(crtc->x, crtc->y);
+                clone = crtc->noutput > 1 ||
+                        std::find(positions.begin(), positions.end(), position) != positions.end();
+                positions.push_back(position);
+            }
+            XRRFreeCrtcInfo(crtc);
+        }
+        XRRFreeScreenResources(resources);
+        return clone;
+    }
+    void input(double now, bool sample) {
+        auto *seat = gdk_display_get_default_seat(display);
+        auto *mouse = seat ? gdk_seat_get_pointer(seat) : nullptr;
+        int x = 0, y = 0;
+        GdkModifierType flags{};
+        if (mouse) gdk_window_get_device_position(gdk_get_default_root_window(), mouse, &x, &y, &flags);
+        if (saver && now - sampledInput >= .25) {
+            sampledInput = now;
+            auto *xd = gdk_x11_display_get_xdisplay(display);
+            if (XScreenSaverQueryInfo(xd, DefaultRootWindow(xd), saver)) {
+                idleTime = saver->idle / 1000.;
+                screenOff = saver->state == ScreenSaverOn;
+            }
+        }
+        if (sample) {
+            gboolean animations = TRUE;
+            g_object_get(gtk_settings_get_default(), "gtk-enable-animations", &animations, nullptr);
+            clock.sample.reduced = !animations;
+            clock.sample.charging = true;
+            std::error_code ec;
+            for (auto &device : fs::directory_iterator("/sys/class/power_supply", ec)) {
+                std::string status;
+                if (std::ifstream(device.path() / "status") >> status && status == "Discharging")
+                    clock.sample.charging = false;
+            }
+        }
+        clock.sample.suspended = screenOff || mirrored;
+        clock.update(now, x, y, flags & GDK_BUTTON1_MASK, visible(),
+                     idleTime < 0 ? -1 : idleTime + now - sampledInput);
+        app.input(clock.sample);
+    }
+    void updateBar(bool sample, Rect covered) {
+        bool redraw = sample || refreshStrip;
+        if (redraw) {
+            refreshStrip = false;
+            auto &reading = app.readings();
+            strip.image = reading.background;
+            if (strip.image.w) {
+                auto *surface = bitmap(strip.image);
+                auto *cr = cairo_create(surface);
+                paintText(panel, cr, reading.texts);
+                cairo_destroy(cr);
+                cairo_surface_flush(surface);
+                cairo_surface_destroy(surface);
+                auto *m = gdk_display_get_primary_monitor(display);
+                if (!m) m = gdk_display_get_monitor(display, 0);
+                if (!m) return;
+                GdkRectangle r;
+                gdk_monitor_get_workarea(m, &r);
+                bounds = statusRect(app.corner(), {r.x, r.y, r.width, r.height}, strip.image.w,
+                                    strip.image.h);
+                strip.x = bounds.x;
+                strip.y = bounds.y;
+                app.anchor(strip.x + 16, strip.y + 13);
+            }
+        }
+        bool show = strip.image.w && app.corner() != 4 && !obscures(bounds, clock.sample, covered);
+        if (show != strip.visible || redraw) {
+            strip.visible = show;
+            bar.update(strip, covered);
+        }
+    }
     Overlay whale{"Drift Whale"}, food{"Drift Food"};
     GtkWidget *panel = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     const Panel *page = nullptr;
@@ -440,6 +666,7 @@ class Desktop {
     }
 
     void monitors() {
+        mirrored = clonedOutputs();
         std::vector<Rect> areas;
         int count = gdk_display_get_n_monitors(display);
         for (int i = 0; i < count; ++i) {
@@ -503,6 +730,7 @@ class Desktop {
         bool hidden = app.hidden();
         hover = pressedButton = 0;
         app.choose(id);
+        refreshStrip = true;
         if (app.quitting()) {
             gtk_main_quit();
             return;
@@ -634,7 +862,11 @@ class Desktop {
     }
 
     static void activate(GtkStatusIcon *, Desktop *self) { self->showNearPointer(true); }
-    static void popup(GtkStatusIcon *, guint, guint, Desktop *self) { self->showNearPointer(true); }
+    static void popup(GtkStatusIcon *, guint, guint, Desktop *self) {
+        self->showNearPointer(true);
+        self->app.quickMenu();
+        self->refresh();
+    }
 
     static gboolean secondLaunch(gint fd, GIOCondition condition, gpointer data) {
         char buf[4096];
@@ -655,15 +887,20 @@ class Desktop {
             self->lastSample = now;
             ++self->samples;
         }
+        self->input(now, sample);
         self->app.tick(self->lastFrame ? now - self->lastFrame : 1.0 / 60);
+        if (self->app.quitting() && !self->host.modal) {
+            self->frameTimer = 0;
+            gtk_main_quit();
+            return G_SOURCE_REMOVE;
+        }
         self->lastFrame = now;
         Rect covered = self->visible() ? self->panelBounds : Rect{};
+        self->updateBar(sample, covered);
         self->whale.update(self->app.whale(), covered);
         self->food.update(self->app.food(), covered);
-        if (sample) {
-            self->tray.refresh(self->app);
-            if (self->visible()) self->refresh();
-        }
+        if (self->app.refreshIcon(now) || sample) self->tray.refresh(self->app);
+        if (sample && self->visible()) self->refresh();
         int fps = self->app.hidden() ? 1 : std::max(1, self->app.fps());
         auto delay = std::max(1L, std::lround((1.0 / fps - (seconds() - now)) * 1000));
         self->frameTimer = g_timeout_add(guint(delay), frame, self);
@@ -675,9 +912,8 @@ class Desktop {
         self->smokeTimer = 0;
         bool ok = gtk_widget_get_mapped(self->whale.window) && self->whale.draws > 1 &&
                   self->whale.excludes(self->panelBounds) && gtk_widget_get_mapped(self->panel) &&
-                  self->panelDraws &&
-                  self->page && !self->page->buttons.empty() && !self->page->texts.empty() &&
-                  self->samples >= 2;
+                  self->panelDraws && self->page && !self->page->buttons.empty() &&
+                  !self->page->texts.empty() && self->samples >= 2;
         // At high DPI the panel can cover the entire swimmer. Check for a
         // clickable body at the same location once the panel goes away.
         gtk_widget_hide(self->panel);
@@ -692,8 +928,14 @@ class Desktop {
     }
 
   public:
-    Desktop(App &core, bool smoke)
-        : app(core), tray(G_CALLBACK(activate), G_CALLBACK(popup), this), testing(smoke) {
+    Desktop(App &core, LinuxHost &owner, bool smoke)
+        : app(core), host(owner), tray(G_CALLBACK(activate), G_CALLBACK(popup), this), testing(smoke) {
+        host.parent = panel;
+        int eventBase, errorBase;
+        if (XScreenSaverQueryExtension(gdk_x11_display_get_xdisplay(display), &eventBase, &errorBase))
+            saver = XScreenSaverAllocInfo();
+        g_signal_connect(panel, "hide",
+                         G_CALLBACK(+[](GtkWidget *, Desktop *self) { self->app.dismiss(); }), this);
         gdk_window_set_cursor(gtk_widget_get_window(whale.window), pointer);
         g_signal_connect(whale.window, "button-press-event", G_CALLBACK(bodyClick), this);
         g_signal_connect(whale.window, "button-release-event", G_CALLBACK(bodyClick), this);
@@ -726,7 +968,7 @@ class Desktop {
         g_signal_connect(panel, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), nullptr);
         g_signal_connect(panel, "focus-out-event",
                          G_CALLBACK(+[](GtkWidget *widget, GdkEventFocus *, Desktop *self) -> gboolean {
-                             if (!self->testing) gtk_widget_hide(widget);
+                             if (!self->testing && !self->host.modal) gtk_widget_hide(widget);
                              return FALSE;
                          }),
                          this);
@@ -769,6 +1011,7 @@ class Desktop {
         return result;
     }
     ~Desktop() {
+        if (saver) XFree(saver);
         if (reader) g_source_remove(reader);
         if (feedTimer) g_source_remove(feedTimer);
         if (frameTimer) g_source_remove(frameTimer);
@@ -820,14 +1063,14 @@ int start(int argc, char **argv) {
     bool korean = g_str_has_prefix(g_get_language_names()[0], "ko");
     LinuxHost host(smoke);
     App app(folder, home, korean, host);
-    Desktop desktop(app, smoke);
+    Desktop desktop(app, host, smoke);
     return desktop.run(instance.events, show);
 }
 } // namespace
 
 int main(int argc, char **argv) {
     try {
-        return start(argc, argv);
+        return drift::finishUpdate(start(argc, argv));
     } catch (const std::exception &error) {
         std::cerr << "Drift: " << error.what() << '\n';
         return 1;

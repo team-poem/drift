@@ -1,6 +1,9 @@
 #pragma once
 #include "state.hpp"
+#include "updates.hpp"
+#include "readings.hpp"
 #include "pixels.h"
+#include "play.hpp"
 #include <array>
 #include <string>
 #include <deque>
@@ -29,7 +32,6 @@ void notice(Image &im, int xp, double percent, bool extra);
 std::string compact(double value);
 std::string rate(double bytes);
 std::string publishedVersion(const std::string &body, const std::string &platform);
-std::string checkReleases();
 
 enum class Page {
     Home,
@@ -42,7 +44,18 @@ enum class Page {
     System,
     Friends,
     Update,
-    Alignment
+    Alignment,
+    Swimming,
+    Bar,
+    Moves,
+    HowTo,
+    TokenChart,
+    Sources,
+    Breakdown,
+    Bridge,
+    Quick,
+    About,
+#include "growth_pages.inc"
 };
 enum Action {
     Home = 1,
@@ -92,11 +105,52 @@ enum Action {
     AlignReset,
     MemoryPage,
     NetworkPage,
+    Swimming,
+    Bar,
+    Moves,
+    HowTo,
+    TokenChart,
+    Sources,
+    Breakdown,
+    Bridge,
+    Quick,
+    About,
+    Focus50,
+    FishHunt,
+    Hearts,
+    EndGame,
+    Monitor,
+    BarReading,
+    BarCounter,
+    BarLevel,
+    BarCorner,
+    ShowXP,
+    IdleMove,
+    Typing,
+    Interval,
+    Opacity,
+    Nearby,
+    ScaleLess,
+    ScaleMore,
+    Preview,
+    SaveAlign,
+    Install,
+    AnimateIcon,
+    Later,
+    OpenLicense,
+    MapPrevious,
+    MapNext,
     SpeciesID = 100,
     SourceID = 110,
     FriendID = 120,
     RegionID = 130,
-    ShopID = 140
+    ShopID = 140,
+    MoveID = 150,
+    RangeID = 160,
+    DetailID = 170,
+    SampleID = 200,
+#include "growth_ids.inc"
+
 };
 struct Point {
     double x = 0, y = 0;
@@ -123,14 +177,61 @@ struct Swim {
     double showXP = 0;
     Surface body, food;
     Image icon;
+    bool focused = false, charging = true, reduced = false, idle = true, typing = false;
+    bool dirty = false, resultHunt = false, preview = false;
+    int game = 0, score = 0, trick = 0, alignEdge = -1;
+    double remaining = 0, result = 0;
+    std::map<std::string, int> alignShifts, alignScales;
+    void pointer(Point p, bool down = false);
+    void spout();
+    void cancelPlay();
+    bool startGame(State &s, int id);
+    bool perform(State &s, int number);
+    void align(int edge = -1, bool preview = false);
     void setup(std::vector<Rect> work, bool force = false);
     void target(const State &s);
     void dragTo(int x, int y);
     void animate(State &s, Stats stat, double dt);
     void notify(int xp, bool isBonus = false);
     void drop(bool automatic);
-    void leap(bool high);
+    void dropAt(bool automatic, Point origin);
+    bool leap(bool high);
     void makeIcon(const State &s);
+
+    Point cursor, orbit, lastHeart, origin, landing;
+    std::optional<Point> manualAt, automaticAt, activeAt;
+    bool hasCursor = false, pressed = false, nearbyLife = false;
+    double movedAt = -100, look = 0, hover = 0, love = 0, keyTime = 0, fade = 1;
+    double trickTime = 0, spark = 0, breath = -1, nextMove = 120, spin = 1;
+    unsigned queuedSource = 0, activeSource = 0;
+    double autoExpiry = 0, activeExpiry = 0, chaseLimit = 0, preyAge = 0;
+    double previewTime = 0, sleeping = 0, scale = 1;
+    int preyScreen = 0, crossEdge = -1, direction = 1;
+    bool straight = false, exiting = false;
+    int lastLane = -1, lastStage = -1;
+    double lastWidth = 112;
+    touch::Gesture gesture{};
+    struct Follower {
+        Point offset;
+        double yaw = 0, pitch = 0;
+        bool visible = false;
+    };
+    std::array<Follower, 8> followers{};
+    Surface mapped;
+    double gestures(State &s, double dt);
+    void playStep(State &s, double dt);
+    void contact(State &s, Point head);
+    void spawnPrey(Point p);
+    Point steer(const State &s, Point target, int destination);
+    int hop(int destination) const;
+    void approach(int edge, const State &s);
+    void advanceRoute(const State &s);
+    void alignment(const State &s, double dt);
+    Point local(Point p, const State &s) const;
+    void project(const State &s, Point center);
+    void poseMove(Pose &pose, Point &center, double &angle, double dt, int kind);
+    void effects(const State &s, const Pose &pose, double angle, int sign, bool foreground);
+    void shoal(const State &s, double heading, double tilt, double dt);
 };
 struct App::Impl {
     fs::path folder;
@@ -141,13 +242,31 @@ struct App::Impl {
     std::array<Stats, 60> history{};
 
     Swim swim;
-    Panel view;
+    Panel view, strip;
+    Pulse pulse;
+    int range = 0, detail = 0, samples = 0, networkSamples = 0;
+    Page fromSources = Page::Settings, fromTokens = Page::Home, fromHelp = Page::Play;
+    void checkDay();
+    bool suspended = false;
+    double lastIcon = 0;
+    double finished = 0;
+    std::optional<Point> anchor;
+#include "growth_fields.inc"
+    void exportCard();
+    std::string moveName(int number) const;
+    std::string tool(int i) const;
+    std::string metric() const;
+    std::string live() const;
+    std::string dropStatus() const;
     Page page = Page::Home;
     double timer = 0, lastPoll = 0, lastCheck = 0, msgTime = 0;
     bool hide = false, quit = false, close = false, readOnly = false, writeFailed = false;
     std::string message, latest;
     bool checked = false;
-    std::future<std::string> request;
+    UpdateOffer offer;
+    std::future<UpdateOffer> request;
+    std::future<bool> staging;
+    bool installError = false;
     int pending = -1, selected = 0, edge = 0;
     Impl(fs::path path, fs::path home, bool korean, Host &owner);
     void messageFor(std::string msg);
@@ -157,7 +276,9 @@ struct App::Impl {
     void act(int id);
     void show(Page dest);
     void paint(int hover);
-    std::string t(const char *en, const char *ko) const { return s.ko ? ko : en; }
+    std::string t(const char *en, const char *ko) const {
+        return s.ko ? ko : en;
+    }
     std::string species(int i) const;
     std::string region(int i) const;
     std::string buddy(int i) const;

@@ -1,0 +1,424 @@
+#include "internal.hpp"
+
+namespace drift {
+namespace {
+double pulse(double t, double a, double b, double c) {
+    return ease((t - a) / (b - a)) - ease((t - b) / (c - b));
+}
+double trickDuration(int trick, int kind) {
+    constexpr double seconds[] = {0, 2.7, 1.8, 2.4, 4.2, 3, 6, 3, 4.2, 4.2};
+    if (trick == 5 || trick == 8 || trick == 9) {
+        double extra = trick == 8 ? .38 : trick == 9 ? .8 : 0;
+        return std::max(seconds[trick], movement::duration(kind, true) + extra);
+    }
+    return seconds[trick];
+}
+
+struct Ink {
+    Image &image;
+    double scale;
+    int direction;
+    void mark(double x, double y, Color c, double size = 1) const {
+        int n = std::max(1, int(std::round(scale * size)));
+        int px = image.w / 2 + int(std::round(scale * direction * x));
+        int py = image.h / 2 + int(std::round(scale * y));
+        block(image, px - n / 2, py - n / 2, n, n, c);
+    }
+    void sparkle(double x, double y, Color color) const {
+        mark(x, y, 0xffffff);
+        for (int i : {-1, 1}) {
+            mark(x + i, y, color);
+            mark(x, y + i, color);
+            mark(x, y + 2 * i, color);
+        }
+    }
+    void bubble(double x, double y, double r) const {
+        if (r < .3) return;
+        for (int i = 0; i < 8 * r; i++) {
+            double a = pi * i / (4 * r);
+            double dx = std::cos(a), dy = std::sin(a);
+            mark(x + dx * r, y + dy * r, dx + dy < 0 ? 0xf1ffff : 0x60c6e1);
+        }
+        if (r >= 2.7) mark(x - 1, y - 1, 0xf3ffff);
+    }
+    void fish(double x, double y, double t, bool gold) const {
+        double tail = std::sin(t * 16);
+        for (int i = -8; i <= 7; i++) {
+            constexpr int radii[] = {3, 2, 1, 0, 1, 1, 2, 2, 3, 3, 3, 3, 2, 2, 1, 0};
+            for (int row = -radii[i + 8]; row <= radii[i + 8]; row++) {
+                Color c = gold ? (row < 0 ? 0xf78c4e : 0xffdb7e) : (row < 0 ? 0x47aacc : 0x99e5fa);
+                mark(x + i, y + row + std::max(0, -4 - i) * .4 * tail, row ? c : 0xf2ffff);
+            }
+        }
+        mark(x + 4, y - 1, 0x122034, 1.5);
+    }
+};
+
+void heart(Image &im, int x, int y, int n) {
+    constexpr int rows[] = {0x36, 0x7f, 0x7f, 0x3e, 0x1c, 0x08};
+    for (int j = 0; j < 6; j++)
+        for (int i = 0; i < 7; i++)
+            if (rows[j] & (1 << i))
+                block(im, x + (i - 3) * n, y + j * n, n, n,
+                      j == 1 && i == 1 ? 0xffdbe3
+                      : j < 3          ? 0xff799b
+                                       : 0xf55884);
+}
+void scoreboard(Image &im, int score, int seconds, bool hunt) {
+    constexpr int digits[][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7},
+                                 {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 2, 2, 2},
+                                 {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
+    auto number = [&](int x, int value, Color c) {
+        for (char d : std::to_string(value)) {
+            for (int j = 0; j < 5; j++)
+                for (int i = 0; i < 3; i++)
+                    if (digits[d - '0'][j] & (4 >> i)) block(im, x + i * 2, 10 + j * 2, 2, 2, c);
+            x += 8;
+        }
+    };
+    int x = im.w / 2 - (seconds ? 43 : 23);
+    block(im, x, 4, seconds ? 86 : 46, 22, 0x0c2940, 9);
+    if (hunt) {
+        block(im, x + 9, 11, 10, 8, 0xffb467, 4);
+        block(im, x + 6, 12, 4, 6, 0xffda83);
+        block(im, x + 15, 13, 2, 2, 0x142f44);
+    } else
+        heart(im, x + 12, 9, 2);
+    number(x + 24, score, 0xffffff);
+    if (!seconds) return;
+    block(im, x + 46, 9, 12, 12, 0x74ebdc, 6);
+    block(im, x + 51, 11, 2, 5, 0x0c2940);
+    block(im, x + 52, 14, 4, 2, 0x0c2940);
+    number(x + 63, seconds, seconds <= 5 ? 0xffc977 : 0x74ebdc);
+}
+} // namespace
+
+void Swim::poseMove(Pose &pose, Point &p, double &angle, double dt, int kind) {
+    double u = unit(trickTime / trickDuration(trick, kind));
+    double q = std::sin(pi * u);
+    int sign = yaw > .5 ? 1 : -1;
+    Rect r = screens[screen];
+    switch (trick) {
+    case 1:
+    case 7:
+        angle -= sign * q * .34;
+        p.y -= 8 * q;
+        break;
+    case 2: {
+        double slap = pulse(u, .06, .37, .56);
+        pose.flex -= .69 * slap;
+        angle += sign * .44 * slap;
+        pose.kick += pulse(u, .41, .56, .75);
+        break;
+    }
+    case 3: {
+        double turn = 2 * pi * movement::sweep(u);
+        pose.roll = kind < 4 ? turn : std::sin(turn) * .83;
+        pose.sweep = q;
+        angle -= sign * .15 * std::sin(2 * pi * u);
+        break;
+    }
+    case 4: {
+        if (hasCursor && r.contains(int(cursor.x), int(cursor.y))) {
+            double dx = cursor.x - orbit.x, dy = cursor.y - orbit.y;
+            double follow = unit(dt * 720 / std::max(1., std::hypot(dx, dy)));
+            orbit.x += follow * dx;
+            orbit.y += follow * dy;
+        }
+        double a = 2 * pi * ease(u);
+        double mx = std::min(56 * scale, r.w * .4), my = std::min(37 * scale, r.h * .4);
+        double x = std::clamp(orbit.x + 82 * std::cos(a), r.x + mx, r.x + r.w - mx);
+        double y = std::clamp(orbit.y - 63 * std::sin(a), r.y + my, r.y + r.h - my);
+        double f = ease(u / .28) * ease((1 - u) / .28);
+        p = {mix(p.x, x, f), mix(p.y, y, f)};
+        angle -= .4 * sign * std::cos(a) * f;
+        break;
+    }
+    case 5:
+        pose.roll += .32 * q * std::sin(4 * pi * u);
+        break;
+    case 9:
+        p.y += pulse(trickTime, 0, .8, 1.48) * std::clamp(r.y + r.h - p.y - 20 * scale, 0., 40 * scale);
+        break;
+    }
+    if (u >= 1) trick = 0;
+}
+
+void Swim::effects(const State &s, const Pose &pose, double angle, int sign, bool foreground) {
+    auto &im = body.image;
+    Ink art{im, scale, sign};
+    const int k = s.kind;
+    double u = move / movement::duration(k, big);
+    auto splash = [&](double elapsed, double x, double y, double size) {
+        if (elapsed < 0 || elapsed >= .86) return;
+        Color pixels[180 * 92];
+        spray(pixels, elapsed, big);
+        blit(im, pixels, 180, 92, im.w / 2 + int(x * scale * sign),
+             im.h / 2 + int((y - 24 * size) * scale), scale * size);
+    };
+    if (move >= 0 && big && k == 3 && u > .025 && u < .9) {
+        double cx = 72 - 154 * movement::sweep(unit((u - .11) / .73));
+        double cy = -18 + 24 * ease((u - .14) / .26) - 29 * ease((u - .46) / .38);
+        double r = 13 + 24 * ease((u - .03) / .3) + 7 * ease((u - .55) / .29);
+        for (int i = 0; i < 196; i++) {
+            double a = pi * i / 98;
+            if ((std::cos(a) > 0) != foreground) continue;
+            double wave = std::sin(6 * a - 14 * u);
+            art.mark(cx - r * (.47 * std::cos(a) - .17 * std::sin(a)) - wave,
+                     cy + (r + wave) * std::sin(a), std::cos(a * 7 + 11 * u) > 0 ? 0xefffff : 0x83deff);
+            if (i % 13 == 0) art.bubble(cx - 16 * std::cos(a), cy + 33 * std::sin(a) - 9 * u, 2);
+        }
+    }
+    if (!foreground) {
+        if (trick == 6)
+            for (int i = 0; i < 5; i++)
+                art.fish(47 - 21 * i - 9 * std::cos(2 * trickTime), -27 + 5 * std::sin(age * 5 + i),
+                         age + i, i % 2 == 0);
+        if (move < 0 || !big) return;
+        if (k == 0) splash(move - .41, -23, 36 + 24 * std::max(0., pose.lift), .64);
+        if (k == 1) {
+            splash(move - .13, -21, 30 + 30 * std::max(0., pose.lift), .52);
+            splash(move - 1.87, -22, 28 + 52 * pose.lift, 1);
+        }
+        if (k == 2 && u > .17 && u < .77) {
+            double sink = ease((u - .25) / .32),
+                   strength = ease((u - .17) / .18) - ease((u - .51) / .26);
+            for (int arm = 0; arm < 4; arm++) {
+                for (int j = 0; j < 190; j++) {
+                    double q = j / 190., a = q * 4.18 - 19 * u + arm * pi / 2;
+                    double r = (10 + 50 * q) * strength;
+                    double x = -11 - 24 * sink - r * std::cos(a);
+                    double y = 30 - 79 * sink + .235 * r * std::sin(a) + 28 * (1 - q) * (1 - q);
+                    art.mark(x, y, arm % 2 ? 0x4abadd : 0x9deafa);
+                    if (j % 41 == 0) art.bubble(x, y, 2 * strength);
+                }
+            }
+        }
+        double jaw = (k == 4 ? 48 : 50);
+        double px = jaw * std::cos(angle), py = sign * jaw * std::sin(angle) + 4;
+        if (k == 4 && move > .06 && move < 1.5) {
+            double rush = ease((move - .23) / .62), escape = ease((move - .44) / .73);
+            if (move < .88) art.fish(mix(91, px, rush), mix(-41, py, rush), move, true);
+            for (int i : {-1, 1})
+                art.fish(91 - 6 * i - escape * (118 + 36 * i),
+                         -41 + 14 * i + escape * (53 + 31 * i) - 13 * std::sin(pi * escape), move + i,
+                         false);
+        }
+        if (k == 5 && u > .02 && u < .98) {
+            for (int stream = 0; stream < 4; stream++) {
+                for (int i = 0; i < 120; i++) {
+                    double wave = .06 * i - phase + stream;
+                    if (std::sin(wave * 2.3) > .04)
+                        art.mark(34 - i * 1.13,
+                                 (stream % 2 ? 1 : -1) * (20 + stream / 2 * 6) + 6 * std::sin(wave) -
+                                     pose.pitch * 22,
+                                 stream < 2 ? 0x71ebd9 : 0x4abadd);
+                }
+            }
+            for (int i = 0; i < 105; i++) {
+                double t = (u - .05 - i * .00665) / .21;
+                if (t < 0 || t > 1) continue;
+                double q = 1 - t * t;
+                double dx = std::sin(7 * t + i) * 6 * q;
+                double x = mix(px, 104, q) + dx, y = mix(py, (i * 43 % 83) - 41, q) + dx;
+                Color c = i % 3 == 0 ? 0xffcd70 : i % 3 == 1 ? 0x71ebd9 : 0xfda47d;
+                if (i % 5 == 0)
+                    art.sparkle(x, y, c);
+                else
+                    art.mark(x, y, c, 2);
+            }
+        }
+        return;
+    }
+    if (move >= 0) splash(pose.impact, 12, -6, .85);
+    if (trick == 1 || trick == 2 || trick == 7 || trick == 9) {
+        double q = trick == 2 ? (trickTime - .85) * 1.8 : trickTime * .49;
+        for (int i = 0; q > 0 && i < 22; i++) {
+            double a = 2 * pi * i / 22, radius = 4 + 11 * q;
+            double x = (trick == 2 ? -36 : 29) + radius * std::cos(a);
+            double y = -9 - 23 * q + .54 * radius * std::sin(a);
+            if (trick == 7 && k >= 4) {
+                x = 8 - 59 * q + i * 2.4;
+                y += 9 * std::sin(age * 4 + a);
+            }
+            art.bubble(x, y, i % 4 ? 1 : 2.2);
+        }
+    }
+    if (spark > 0 && !focused && !reduced)
+        for (int i = 0; i < 10; i++) {
+            double a = i * 2.4, radius = 26 + 39 * (1 - spark / 3);
+            if (std::sin(age * 8 + a) > -.4)
+                art.sparkle(radius * std::cos(a), .65 * radius * std::sin(a), 0xffefb4);
+        }
+    if (love > 0)
+        for (int i = -1; i <= 1; i++) {
+            double q = 1 - love / (game ? (game == 3 ? .72 : .60) : 1.35);
+            heart(im, im.w / 2 + int(scale * (sign * 18 + 16 * i + 3 * std::sin(age * 5 + i))),
+                  im.h / 2 - int(scale * (24 + 34 * q - 6 * std::abs(i))), i ? 1 : 2);
+        }
+    if (game || result > 0)
+        scoreboard(im, score, game ? int(std::ceil(remaining)) : 0, game ? game == 6 : resultHunt);
+}
+
+namespace {
+struct Response {
+    double arc, spread, tilt;
+};
+Response echo(const Swim &v, int kind, double delay) {
+    if (v.reduced || (v.move < 0 && !v.trick)) return {};
+    double progress = v.move >= 0 ? v.move / movement::duration(kind, v.big)
+                                  : v.trickTime / trickDuration(v.trick, kind);
+    double u = unit((progress - delay) / (1 - delay));
+    double crest = pulse(u, 0, .46, 1), wave = std::sin(2 * pi * u) * std::sin(pi * u);
+    if ((v.move >= 0 && v.big && kind == 1) || v.trick == 2) {
+        double kick = pulse(u, .38, .58, .85);
+        return {.27 * crest - .53 * kick, .32 * kick - .07 * crest, kick * .6 - .32 * crest};
+    }
+    if ((v.move >= 0 && v.big && kind == 3) || v.trick == 3)
+        return {v.spin * .84 * crest, .12 * wave, v.spin * .48 * wave};
+    if ((v.move >= 0 && kind == 5) || v.trick == 4) {
+        double sway = std::sin(3 * pi * u) * crest;
+        return {v.spin * .4 * sway, .13 * wave, .35 * sway};
+    }
+    if (v.move >= 0) {
+        if (v.big && kind == 2) return {.55 * wave, .26 * crest, -.62 * wave};
+        if (kind == 4) {
+            double burst = pulse(u, .19, .4, .7);
+            return {.45 * burst - .18 * crest, .29 * burst, .59 * wave};
+        }
+        return {-.38 * wave, .11 * crest + .22 * pulse(u, .5, .69, .91), .78 * wave};
+    }
+    double bounce = std::sin((v.trick == 6 ? 6 : 3) * pi * u) * crest;
+    return {.16 * bounce, .15 * bounce, .24 * bounce};
+}
+} // namespace
+
+void Swim::shoal(const State &s, double heading, double tilt, double dt) {
+    Image &im = body.image;
+    int cx = im.w / 2, cy = im.h / 2;
+    if (nearbyLife) {
+        double a = age * .49 + s.region;
+        Color raw[40 * 28];
+        companion(raw, companionID[s.region], age * 3, std::cos(a));
+        blit(im, raw, 40, 28, cx + int(84 * scale * std::sin(a)),
+             cy + int(scale * (-44 + 7 * std::sin(3 * a))), std::clamp(.74 * scale, .6, 1.1));
+    }
+    int invited = s.grow ? s.friends() & ~s.dismissed : 0;
+    bool partner = s.grow && s.partner >= 0 && s.partner < int(s.pod.size()) && s.partner != s.index;
+    bool family = partner || (s.grow && trick == 8);
+    // Animate offsets relative to the leader. An abrupt turn or a new route
+    // must never leave a companion on another monitor.
+    auto follow = [&](int id, Point aim, double lag, double angle) -> Follower & {
+        auto &f = followers[id];
+        double dx = aim.x - f.offset.x, dy = aim.y - f.offset.y;
+        double fraction = std::min(1 - std::exp(-dt * 10), dt * std::max(74., 121 * scale) /
+                                                               std::max(.001, std::hypot(dx, dy)));
+        if (!f.visible) fraction = 1;
+        f.offset.x += dx * fraction;
+        f.offset.y += dy * fraction;
+        f.yaw += (yaw - f.yaw) * (f.visible ? 1 - std::exp(-dt / lag) : 1);
+        f.pitch += (angle - f.pitch) * (f.visible ? 1 - std::exp(-dt * 12) : 1);
+        f.visible = true;
+        return f;
+    };
+    double widths[8]{};
+    if (family) {
+        const auto &p = partner ? s.pod[s.partner] : s.active();
+        int species = partner ? p.species : s.kind;
+        double width = widths[7] = std::clamp(60.48 * scale, 42., 82.);
+        auto response = echo(*this, s.kind, .09);
+        double arc = reduced ? 0 : .16 * std::sin(age * .83) + .30 * response.arc;
+        double trail = -(.32 + arc) * 112 * scale * heading;
+        double gap = .38 * (60 * scale + width * 60 / 112) + 5;
+        double lean = reduced ? 0 : std::clamp(tilt, -1.4, 1.4);
+        Pose pose{};
+        pose.power = 1;
+        pose.impact = -1;
+        if (!reduced && move >= 0) {
+            double u = unit((move / movement::duration(s.kind, big) - .065) / .935);
+            movement::action(pose, u * movement::duration(species, big), species, big, int(spin));
+        } else if (!reduced && trick == 3) {
+            double u = unit((trickTime / 2.4 - .08) / .92);
+            double turn = 2 * pi * movement::sweep(u);
+            pose.roll = species < 4 ? turn : std::sin(turn) * .83;
+            pose.sweep = std::sin(pi * u);
+        }
+        double pitch = .72 * std::clamp(tilt, -.6, .6) * (1 - pose.weight) -
+                       heading * (pose.pitch + .4 * response.tilt);
+        auto &f = follow(7,
+                         {trail * std::cos(lean) - gap * std::sin(lean),
+                          trail * std::sin(lean) + gap * std::cos(lean)},
+                         .14, pitch);
+        pose.front = std::sin(pi * movement::sweep(f.yaw));
+        Color raw[112 * 60];
+        uint8_t mask[112 * 60];
+        swimmer(raw, mask, &pose, phase * (partner ? 1.06 : 1.36) - 1.3, species, load,
+                partner ? p.stage() : 0, p.route, partner ? p.dye : 0, partner ? p.hat : 0, -1, p.seed,
+                0, s.skin);
+        blit(im, raw, 112, 60, cx + int(f.offset.x), cy + int(f.offset.y), width / 112, f.pitch,
+             f.yaw > .5);
+    } else
+        followers[7].visible = false;
+
+    struct Gait {
+        double bearing, radius, size, beat, lag, opening;
+    };
+    constexpr Gait gaits[] = {{3.08, 1.03, .95, 2.18, .24, 0},  {-2.39, .98, 1.06, 3.14, .17, -.36},
+                              {1.4, 1.08, 1.17, 2.6, .13, 0},   {2.22, .90, .88, 6.14, .06, 0},
+                              {-.58, 1.1, 1.12, 3.73, .1, .36}, {-1.5, 1., .94, 3.39, .2, .65},
+                              {.39, .96, .92, 2.46, .27, .45}};
+    double unit = std::clamp(28 * scale, 19., 32.);
+    for (int i = 0; i < 7; i++) {
+        int id = companionID[i];
+        if (!(invited & (1 << i))) {
+            followers[id].visible = false;
+            continue;
+        }
+        auto g = gaits[id];
+        double t = age + id * 2.3;
+        double size = widths[id] = unit * g.size;
+        auto action = echo(*this, s.kind, g.lag * .48);
+        double bearing = g.bearing + .44 * heading + (family ? g.opening : 0);
+        double reach = g.radius, lean = std::clamp(-tilt, -.4, .4);
+        double nod = 0;
+        if (!reduced) {
+            double wave = std::sin(t * (.74 + id * .07));
+            bearing += .18 * wave + action.arc * heading + .44 * lean;
+            reach += .12 * std::cos(1.17 * t) + action.spread;
+            nod = -(action.tilt + .16 * std::cos(1.17 * t)) * heading - .56 * lean;
+            if (id == 2 || id == 3) {
+                double pass = .5 + .5 * std::cos(age * .58);
+                bearing += (id == 3 ? -1.04 : .51) * pass;
+                reach += (id == 3 ? -.14 : .38) * std::sin(pi * pass);
+            }
+        }
+        double rx = 48 * scale + .78 * unit, ry = 20 * scale + .82 * unit;
+        Point p{rx * std::cos(bearing) * reach - 4 * scale * heading, -ry * std::sin(bearing) * reach};
+        auto separate = [&](int other) {
+            auto q = followers[other].offset;
+            double dx = p.x - q.x, dy = p.y - q.y;
+            double gap = std::hypot(dx, 1.5 * dy) / ((widths[other] + size) * .5 + 1);
+            if (gap > .001 && gap < 1) {
+                p.x += dx * (1 / gap - 1);
+                p.y += dy * (1 / gap - 1);
+            }
+        };
+        if (family) separate(7);
+        for (int j = 0; j < i; j++)
+            if (invited & (1 << j)) separate(companionID[j]);
+        double c = std::cos(tilt), sn = std::sin(tilt);
+        double gap = std::hypot((p.x * c + p.y * sn) / (50 * scale + .5 * size),
+                                (p.y * c - p.x * sn) / (21 * scale + .4 * size));
+        if (gap > .001 && gap < 1) {
+            p.x /= gap;
+            p.y /= gap;
+        }
+        p.x = std::clamp(p.x, -cx + .6 * size, cx - .6 * size);
+        p.y = std::clamp(p.y, -cy + .55 * size, cy - .55 * size);
+        auto &f = follow(id, p, g.lag, id == 0 ? .36 * nod : nod);
+        Color raw[40 * 28];
+        companion(raw, id, age * g.beat + id + action.tilt, -std::cos(pi * movement::sweep(f.yaw)));
+        blit(im, raw, 40, 28, cx + int(f.offset.x), cy + int(f.offset.y), size / 40, f.pitch);
+    }
+}
+} // namespace drift

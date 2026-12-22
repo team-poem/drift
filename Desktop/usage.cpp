@@ -422,7 +422,12 @@ class Reader {
             (source >= Cursor && !row.contains("timestamp")) || recent(text(row, "timestamp"), start);
         // Old messages in a rewritten snapshot must not evict recent IDs.
         if (source == Gemini && !include) return {};
-        return update(std::hash<View>{}(id) ^ tag, value, include, value);
+        auto delta = update(std::hash<View>{}(id) ^ tag, value, include, value);
+        if (tag) {
+            bridges[tag - 1].add(delta);
+            return {};
+        }
+        return delta;
     }
 
     Count decode(View line, Position &position) {
@@ -526,6 +531,7 @@ class Reader {
     }
 
   public:
+    Count bridges[2]{}; // OpenCode and Copilot share the usage.jsonl reader.
     std::atomic_bool active{true};
     Reader(Source kind, fs::path path) : source(kind), root(std::move(path)) {
         // Bridges have no mandatory timestamps. Capture EOF before enable() returns.
@@ -615,6 +621,14 @@ struct Usage::Impl {
                 if (current[i] == readers[i]) {
                     pending.fresh[i] += delta.fresh;
                     pending.cached[i] += delta.cached;
+                    if (i == Other) {
+                        for (int n = 0; n < 2; ++n) {
+                            auto &bridge = current[i]->bridges[n];
+                            pending.fresh[SourceCount + n] += bridge.fresh;
+                            pending.cached[SourceCount + n] += bridge.cached;
+                            bridge = {};
+                        }
+                    }
                 }
             }
             wake.wait_for(lock, seconds(1), [&] { return stopping || current != readers; });
@@ -640,6 +654,9 @@ void Usage::enable(unsigned mask) {
             reader->active = false;
             reader.reset();
             p->pending.fresh[i] = p->pending.cached[i] = 0;
+            if (i == Other)
+                for (auto j = unsigned(SourceCount); j < p->pending.fresh.size(); ++j)
+                    p->pending.fresh[j] = p->pending.cached[j] = 0;
         }
     }
     p->mask = mask;

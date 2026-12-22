@@ -1,0 +1,157 @@
+case Page::Sources: {
+    c.foot(t("Only new local activity counts. No login needed.",
+             "새로 발생한 로컬 사용량만 읽어요. 로그인은 필요 없어요."),
+           56);
+    for (int i = 0; i < 5; ++i) {
+        bool active = s.sources & (1 << i);
+        c.row(SourceID + i, i == 4 ? t("Other tools", "기타 도구") : tool(i), on(active), 96 + 46 * i,
+              41, active);
+    }
+    c.row(Bridge, t("Local bridge", "로컬 연동"), "Cursor, OpenCode…   ›", 337, 42);
+    c.button(TokensPage, t("See token usage   ›", "토큰 사용량 보기   ›"), 14, 406, 340, 44, true);
+    break;
+}
+case Page::Bridge: {
+    sub(t("Cursor, OpenCode, Copilot and other tools", "Cursor, OpenCode, Copilot 및 기타 도구"), 56);
+    c.foot(t("Enable Cursor or Other tools in AI tools.", "AI 도구에서 Cursor나 기타 도구를 켜세요."),
+           88);
+    c.foot(t("Report each request once with a unique ID.",
+             "각 요청마다 고유한 ID를 붙여 한 번만 보내세요."),
+           114);
+    block(im, 14, 163, 340, 110, c.cell, 9);
+    c.text(t("Example command", "명령 예시"), 26, 170, 300, 26, 13, c.accent, true);
+#ifdef _WIN32
+    c.text("Drift.exe --record-usage opencode", 26, 201, 318, 26, 14, c.ink, true);
+#else
+    c.text("./drift --record-usage opencode", 26, 201, 318, 26, 14, c.ink, true);
+#endif
+    c.text("request-42 1200 200 300", 26, 229, 318, 26, 14, c.ink, true);
+    c.foot(t("Enter both lines as one command.", "두 줄을 공백으로 이어 한 줄로 실행하세요."), 282);
+    c.foot(t("The numbers are input, output and cached reads.",
+             "숫자는 입력, 출력, 캐시에서 읽은 토큰 수예요."),
+           310);
+    c.foot(t("This adds 1,100 new tokens and 300 cached.", "새 토큰 1,100개와 캐시 300개가 추가돼요."),
+           338);
+    c.button(Sources, t("Choose tools   ›", "도구 선택   ›"), 14, 405, 340, 45, true);
+    break;
+}
+case Page::Tokens: {
+    string periods[] = {t("Today", "오늘"), t("Last 60s", "최근 60초"), t("Since launch", "실행 후")};
+    for (int i = 0; i < 3; ++i)
+        c.button(RangeID + i, periods[i], 14 + 116 * i, 56, 108, 35, i == range, 13);
+    auto &counts = range == 0 ? s.today.counts : range == 1 ? pulse.minute : pulse.session;
+    auto sum = total(counts.fresh);
+    c.text(t("New tokens", "새 토큰"), 18, 98, 130, 38, 15, c.ink, true);
+    c.text(compact(sum), 151, 98, 196, 38, 23, c.accent, true, 2);
+    c.text(t("New", "신규"), 174, 132, 89, 24, 12, c.hint, true, 2);
+    c.text(t("Cached", "캐시"), 264, 132, 84, 24, 12, c.hint, true, 2);
+    for (int i = 0; i < 7; ++i) {
+        int k = i < 4 ? i : i < 6 ? i + 1 : 4;
+        int y = 156 + i * 34;
+        block(im, 17, y + 12, 7, 7, mixColors[k], 3);
+        c.text(tool(k), 30, y, 112, 31, 13, c.ink, true);
+        c.meter(143, y + 13, 52, sum ? double(counts.fresh[k]) / sum : 0, mixColors[k]);
+        c.text(compact(counts.fresh[k]), 196, y, 67, 31, 13, c.ink, true, 2);
+        c.text(compact(counts.cached[k]), 264, y, 84, 31, 13, c.hint, false, 2);
+    }
+    c.button(Sources, t("AI tools   ›", "도구 연결   ›"), 14, 406, 166, 46, !s.sources);
+    c.button(TokenChart, t("Details   ›", "상세 보기   ›"), 188, 406, 166, 46, s.sources);
+    break;
+}
+case Page::TokenChart: {
+    auto bins = pulse.chart();
+    double peak = std::max<std::uint64_t>(1, *std::max_element(bins.begin(), bins.end()));
+    int inspect = hover - SampleID;
+    bool tracking = inspect >= 0 && inspect < 60;
+    c.text(tracking ? to_string(59 - inspect) + t(" seconds ago", "초 전")
+                    : t("Last 60 seconds", "최근 60초"),
+           18, 57, 166, 38, 15, c.ink, true);
+    c.text(to_string(tracking ? bins[inspect] : total(pulse.minute.fresh)), 180, 57, 166, 38, 17,
+           c.accent, true, 2);
+    block(im, 14, 101, 340, 92, c.cell, 10);
+    for (int i = 0; i < 60; ++i) {
+        int x = 19 + i * 11 / 2, w = 19 + (i + 1) * 11 / 2 - x;
+        view.buttons.push_back({{x, 101, w, 92}, SampleID + i});
+        int height = bins[i] ? std::max(2, int(72 * bins[i] / peak)) : 1;
+        if (i == inspect) block(im, x, 106, w - 1, 78, c.line);
+        block(im, x, 183 - height, w - 1, height, i == inspect ? 0xe9a63e : c.accent);
+    }
+    c.row(0, t("Last hour", "최근 1시간"), compact(pulse.hour), 204, 32);
+    c.row(0, t("Next token XP", "다음 경험치까지"),
+          s.today.untilXP() ? to_string(s.today.untilXP()) + t(" tokens", " 토큰")
+                            : t("Daily cap", "오늘 한도 도달"),
+          241, 32);
+    c.row(0, t("Next catch", "먹이 보너스"), "+" + to_string(s.today.nextCatchXP()) + " XP", 278, 32);
+    c.row(0, t("Next drop", "다음 먹이"), dropStatus(), 315, 32);
+    c.row(Drop, t("Auto feed", "자동 먹이"),
+          s.drop ? compact(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 352, 36, true);
+    c.button(Feed, t("Drop food", "먹이 주기"), 14, 402, 166, 44, true);
+    c.button(XPDetails, t("XP details   ›", "경험치 상세   ›"), 188, 402, 166, 44);
+    break;
+}
+case Page::Breakdown: {
+    string names[] = {"CPU", t("Memory", "메모리"), t("Network", "네트워크")};
+    for (int i = 0; i < 3; ++i)
+        c.button(DetailID + i, names[i], 14 + 116 * i, 56, 108, 36, i == detail, 13);
+    auto val = [&](Stats sample, bool up = false) {
+        return detail == 0 ? sample.cpu : detail == 1 ? sample.memory : up ? sample.up : sample.down;
+    };
+    bool network = detail == 2;
+    auto render = [&](double n) { return network ? rate(n) : percent(n); };
+    double maxReading = 0, maxUp = 0, sum = 0, sumUp = 0;
+    for (auto sample : history) {
+        sum += val(sample);
+        sumUp += sample.up;
+        maxReading = std::max(maxReading, val(sample));
+        maxUp = std::max(maxUp, sample.up);
+    }
+    double top = network ? std::max({1., maxUp, maxReading}) : 1;
+    int inspect = hover - SampleID;
+    bool tracking = inspect >= 0 && inspect < 60;
+    auto value = tracking ? history[inspect] : stats;
+    auto pair = [&](double n, double up) {
+        return network ? "↓ " + rate(n) + "   ↑ " + rate(up) : render(n);
+    };
+    c.text(tracking ? to_string(59 - inspect) + t(" s ago", "초 전") : t("Now", "현재"), 18, 102, 84,
+           38, 14, c.hint, true);
+    c.text(pair(val(value), value.up), 103, 102, 244, 38, 16, c.ink, true, 2);
+    block(im, 14, 145, 340, 100, c.cell, 10);
+    for (int i = 0; i < 60; ++i) {
+        int x = 19 + i * 11 / 2, w = 19 + (i + 1) * 11 / 2 - x;
+        view.buttons.push_back({{x, 145, w, 100}, SampleID + i});
+        auto sample = history[i];
+        int height = int(82 * unit(val(sample) / top));
+        if (inspect == i) block(im, x, 150, w - 1, 88, c.line);
+        block(im, x, 236 - height, w - 1, height, c.accent);
+        if (network) {
+            int up = int(82 * unit(sample.up / top));
+            block(im, x, 236 - up, 2, up, 0xe09b38);
+        }
+    }
+    int n = std::max(1, network ? networkSamples : samples);
+    c.row(0, t("Average", "평균"), pair(sum / n, sumUp / n), 255, 35, false, 26, 116);
+    c.row(0, t("Peak", "최댓값"), pair(maxReading, maxUp), 296, 35, false, 26, 116);
+    if (detail == 1) {
+        auto gib = [](double amount) {
+            char b[48];
+            std::snprintf(b, sizeof(b), "%.2f GiB", amount);
+            return string(b);
+        };
+        c.foot(t("In use   ", "사용 중   ") + gib(stats.totalGiB * stats.memory) + " / " +
+                   gib(stats.totalGiB),
+               338);
+#ifdef _WIN32
+        c.foot(t("System cache  ", "시스템 캐시  ") + gib(stats.cacheGiB), 365);
+#else
+        c.foot(t("Cache  ", "캐시  ") + gib(stats.cacheGiB) + t("     Swap  ", "     스왑  ") +
+                   gib(stats.swapGiB),
+               365);
+#endif
+    } else
+        c.foot(network
+                   ? t("Teal ↓ download   ·   Gold ↑ upload", "청록색 ↓ 다운로드   ·   금색 ↑ 업로드")
+                   : t("All cores combined   ·   Last minute", "전체 코어 기준   ·   최근 1분"),
+               352);
+    c.button(Monitor, t("Open system monitor", "시스템 모니터 열기"), 14, 408, 340, 43);
+    break;
+}

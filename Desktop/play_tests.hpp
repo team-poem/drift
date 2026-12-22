@@ -1,0 +1,280 @@
+#pragma once
+#include "internal.hpp"
+#include <cassert>
+#include <set>
+
+namespace drift {
+inline void playTests() {
+    auto frame = [](Swim &v, State &s, int n) {
+        for (int i = 0; i < n; i++)
+            v.animate(s, {}, .05);
+    };
+    {
+        State s;
+        s.grow = true;
+        s.today.plays = 3; // isolate the daily hunt bonus
+        Swim v;
+        v.random.seed(123);
+        v.setup({{0, 0, 1200, 780}});
+        for (int round = 0; round < 2; round++) {
+            assert(v.startGame(s, 6));
+            for (int i = 0; i < 400; i++) {
+                assert(v.game == 6 && v.remaining > 0);
+                v.pointer({v.foodX, v.foodY});
+                frame(v, s, 1);
+                if (i < 399) assert(v.food.visible && v.body.hits.empty());
+            }
+            assert(!v.game && v.resultHunt && !v.food.visible && v.dirty);
+            assert(s.lastHunt == v.score && s.lastHunt >= 5 && s.bestHunt >= v.score);
+            assert(s.today.huntWon && s.active().xp == 15 && s.active().bond == 2);
+        }
+        assert(v.startGame(s, 3));
+        v.pointer({620, 400});
+        frame(v, s, 60);
+        assert(v.score == 1);
+        v.pointer({699, 400});
+        frame(v, s, 40);
+        assert(v.score == 1);
+        v.pointer({700, 400});
+        frame(v, s, 40);
+        assert(v.score == 2);
+        v.animate(s, {}, 13);
+        assert(!v.game && !v.resultHunt && s.lastHearts == 2 && s.bestHearts == 2);
+        assert(v.startGame(s, 3));
+        assert(!v.startGame(s, 3) && !v.game && s.lastHearts == 2);
+    }
+    {
+        State s;
+        s.grow = true;
+        Swim v;
+        v.setup({{0, 0, 1200, 780}});
+        v.pointer(v.pos);
+        frame(v, s, 23);
+        assert(v.hover > 0 && v.look > 0);
+        for (int dx : {-28, 28, -28}) {
+            v.pointer({v.pos.x + dx * v.scale, v.pos.y});
+            frame(v, s, 1);
+        }
+        assert(v.love > 0 && s.today.plays == 1 && s.active().bond == 1);
+        for (bool enabled : {false, true}) {
+            s.click = enabled;
+            for (int i = 0; i <= 32; i++) {
+                double a = i * pi / 16;
+                v.pointer({v.pos.x + 80 * v.scale * std::cos(a), v.pos.y + 80 * v.scale * std::sin(a)});
+                frame(v, s, 1);
+            }
+            assert((v.move >= 0) == enabled && v.body.hits.empty());
+        }
+        assert(v.big && s.today.plays == 2);
+    }
+    {
+        State s;
+        s.grow = true;
+        Swim v;
+        v.setup({{0, 0, 1280, 800}});
+        s.quietEvolution = true;
+        for (int n = 1; n <= 8; n++) {
+            s.active().xp = threshold(moveLevels[n - 1]) - 1;
+            assert(!v.perform(s, n));
+            s.active().xp++;
+            v.pointer(v.pos);
+            assert(v.perform(s, n));
+            assert(!v.perform(s, n));
+            bool orbited = false;
+            for (int f = 0; f < 130 && v.trick; f++) {
+                frame(v, s, 1);
+                if (v.trick) assert(v.body.visible && v.body.hits.empty());
+                if (n == 4 && std::abs(v.body.y + v.body.image.h / 2 - v.pos.y) > 35) orbited = true;
+                if (n == 8 && v.trick) assert(v.followers[7].visible);
+            }
+            assert(!v.trick && v.move < 0 && (n != 4 || orbited));
+        }
+        s.pod.push_back(Profile{});
+        s.pod.back().species = 4;
+        s.partner = 1;
+        s.distance = 2500000;
+        v.pointer({0, 0});
+        frame(v, s, 45);
+        assert(!v.nearbyLife && !v.body.hits.empty());
+        for (const auto &f : v.followers)
+            assert(f.visible);
+        s.partner = -1;
+        s.dismissed = s.friends();
+        frame(v, s, 1);
+        assert(v.nearbyLife);
+        v.charging = false;
+        frame(v, s, 1);
+        assert(!v.nearbyLife);
+        s.nearby = 1;
+        frame(v, s, 1);
+        assert(v.nearbyLife);
+        v.pointer(v.pos);
+        frame(v, s, 1);
+        assert(!v.nearbyLife);
+        v.pointer({0, 0});
+        v.typing = true;
+        s.typing = 2;
+        v.animate(s, {}, 14);
+        assert(!v.body.visible && !v.nearbyLife);
+        v.setup(v.screens, true);
+        frame(v, s, 1);
+        assert(v.body.visible);
+    }
+    for (bool vertical : {false, true}) {
+        State s;
+        Swim v;
+        v.setup({vertical ? Rect{0, 600, 800, 600} : Rect{800, 0, 800, 600}, {0, 0, 800, 600}});
+        assert(v.links.size() == 1);
+        auto edge = v.links.front();
+        assert(edge.from == 1 && edge.to == 0 && edge.vertical == vertical);
+        v.alignShifts[edge.key] = 70;
+        v.alignScales[edge.key] = 150;
+        v.align(0);
+        frame(v, s, 1);
+        assert(v.body.hits.empty() && v.food.hits.empty() && v.food.visible);
+        assert((vertical ? v.food.x - v.body.x : v.food.y - v.body.y) == 70);
+        auto &line = v.food.image;
+        assert(line.pixels[vertical ? 59 + 48 : (59 + 48) * line.w] == 0xff34ccff);
+        v.align(0, true);
+        for (int pass = 0; pass < 2; pass++) {
+            v.animate(s, {}, pass ? 4 : 2);
+            assert(v.preview && !v.food.visible && v.body.visible && v.body.hits.empty());
+            auto middle = edge.middle;
+            int left = 0, right = 0;
+            for (int y = 0; y < v.body.image.h; y++)
+                for (int x = 0; x < v.body.image.w; x++) {
+                    if (!v.body.image.pixels[y * v.body.image.w + x]) continue;
+                    int px = v.body.x + x, py = v.body.y + y;
+                    if (vertical ? py < middle.y : px < middle.x)
+                        left++;
+                    else
+                        right++;
+                }
+            assert(left > 0 && right > 0);
+        }
+        v.animate(s, {}, 2);
+        assert(!v.preview && v.food.visible && s.shifts.empty() && s.scales.empty());
+        v.align();
+        assert(!v.body.visible && !v.food.visible);
+        s.shifts = v.alignShifts;
+        s.scales = v.alignScales;
+        v.pos = edge.middle;
+        v.straight = v.crossing = true;
+        v.crossEdge = 0;
+        Point p =
+            v.local({edge.middle.x + (vertical ? 85 : 15), edge.middle.y + (vertical ? 15 : 85)}, s);
+        assert(std::hypot(p.x - edge.middle.x - 10, p.y - edge.middle.y - 10) < .001);
+        v.body.image.clear(40, 40);
+        v.body.visible = true;
+        v.body.x = int(edge.middle.x) - 20;
+        v.body.y = int(edge.middle.y) - 20;
+        v.body.hits.assign(40 * 40, 1);
+        v.project(s, v.pos);
+        int cx = int(edge.middle.x) - v.body.x, cy = int(edge.middle.y) - v.body.y;
+        assert(v.body.hit(cx - 10, cy - 10));
+        assert(!v.body.hit(cx + 10, cy + 10));
+        assert(v.body.hit(cx + (vertical ? 85 : 15), cy + (vertical ? 15 : 85)));
+    }
+    {
+        State s;
+        s.grow = true;
+        Swim v;
+        v.setup({{0, 0, 1280, 800}});
+        frame(v, s, 1);
+        double before = v.scale;
+        s.earn(threshold(5));
+        frame(v, s, 8);
+        assert(!s.evolved && !s.levelUp && v.spark > 0 && v.trick && v.scale == before);
+        frame(v, s, 10);
+        assert(v.scale > before && v.move >= 0);
+        frame(v, s, 100);
+        assert(!v.trick && v.move < 0 && !v.body.hits.empty());
+        v.spout();
+        frame(v, s, 1);
+        assert(v.breath > 0);
+        frame(v, s, 35);
+        assert(v.breath < 0);
+        s.ambientPlay = true;
+        v.nextMove = v.age;
+        frame(v, s, 1);
+        assert(v.move >= 0 && !s.today.plays);
+    }
+    for (bool reverse : {false, true}) {
+        State s;
+        s.grow = true;
+        s.today.counts.fresh[0] = 5000;
+        Swim v;
+        v.random.seed(11);
+        v.setup({{-800, 0, 800, 600},
+                 {0, 0, 800, 600},
+                 {800, 0, 800, 600},
+                 {800, 600, 800, 600},
+                 {800, 1200, 800, 600}});
+        for (auto &link : v.links) {
+            s.shifts[link.key] = 45;
+            s.scales[link.key] = reverse ? 140 : 70;
+        }
+        v.screen = reverse ? 4 : 0;
+        v.pos = {v.screens[v.screen].x + 400., v.screens[v.screen].y + 300.};
+        v.dropAt(true, reverse ? Point{-500, 0} : Point{1300, 1200});
+        std::set<int> visited;
+        for (int i = 0; i < 500; i++) {
+            frame(v, s, 1);
+            visited.insert(v.screen);
+            if (!v.food.visible) break;
+            assert(v.food.hits.empty());
+            v.pointer({double(i), 15});
+            v.typing = true;
+        }
+        assert(visited.size() == 5 && s.today.catches == 1 && !v.food.visible);
+        frame(v, s, 4);
+        assert(s.today.catches == 1 && v.rest > 0);
+    }
+    {
+        State s;
+        s.grow = true;
+        Swim v;
+        v.setup({{0, 0, 1280, 800}});
+        v.drop(true);
+        frame(v, s, 5);
+        assert(v.food.visible);
+        v.focused = true;
+        frame(v, s, 1);
+        assert(v.autoQueued && !v.food.visible);
+        v.animate(s, {}, 150);
+        assert(!v.autoQueued);
+        v.focused = false;
+        v.reduced = true;
+        v.drop(true);
+        frame(v, s, 1);
+        assert(!v.autoQueued && !v.food.visible);
+    }
+    {
+        State s;
+        s.grow = true;
+        s.today.counts.fresh[0] = 5000;
+        Swim v;
+        v.setup({{0, 0, 1280, 800}});
+        v.dropAt(true, {250, 770});
+        frame(v, s, 2);
+        assert(v.food.visible && v.origin.y == 770);
+        v.focused = true;
+        v.animate(s, {}, 45);
+        assert(v.autoQueued && !v.food.visible);
+        v.focused = false;
+        frame(v, s, 160);
+        assert(!v.autoQueued && !v.food.visible && s.today.catches == 1);
+        s.freeSwim = false;
+        s.afterCross = 1;
+        s.lane = 2;
+        frame(v, s, 1);
+        assert(v.goal.y < 100 && v.exiting);
+        v.pos = v.goal;
+        frame(v, s, 2);
+        assert(!v.body.visible && v.sleeping > 9);
+        s.freeSwim = true;
+        frame(v, s, 1);
+        assert(v.body.visible && v.sleeping == 0);
+    }
+}
+} // namespace drift

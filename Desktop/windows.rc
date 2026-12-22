@@ -1,2 +1,13 @@
 1 ICON "Drift.ico"
 1 24 "windows.manifest"
+
+#include <windows.h>
+20 DIALOGEX 0, 0, 216, 69
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Name your swimmer"
+FONT 9, "Segoe UI"
+BEGIN
+    EDITTEXT 21, 10, 11, 196, 16, ES_AUTOHSCROLL
+    PUSHBUTTON "Cancel", IDCANCEL, 81, 39, 59, 18
+    DEFPUSHBUTTON "Save", IDOK, 147, 39, 59, 18
+END

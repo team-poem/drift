@@ -5,22 +5,26 @@ INCLUDE ?= ../build/include
 CPPFLAGS = -I$(INCLUDE) -MMD -MP
 CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread
 CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
-COMMON = app state motion draw ui usage updates pixels
+VERIFY = monocypher monocypher-ed25519
+UPDATE = updates update_install $(VERIFY)
+COMMON = app state motion play play_art draw ui readings usage $(UPDATE) pixels
 ifeq ($(PLATFORM),windows)
+CPPFLAGS += -D_USE_MATH_DEFINES
 PREFIX ?= x86_64-w64-mingw32-
 CXX = $(PREFIX)g++
 CC = $(PREFIX)gcc
 APP = $(OUT)/Drift.exe
 TEST_SUFFIX = .exe
-TEST_LINK = -static -lwinhttp
+TEST_LINK = -static -lwinhttp -lbcrypt -ladvapi32
 HOST = windows resource
-LINK = -mwindows -municode -static -lgdi32 -luser32 -lshell32 -ladvapi32 -liphlpapi -lshcore -lwinhttp -lole32 -luuid
+LINK = -mwindows -municode -static -lgdi32 -luser32 -lshell32 -ladvapi32 -liphlpapi -lshcore -lwinhttp -lole32 -luuid -lcomdlg32 -lwindowscodecs -lbcrypt -lwinmm -lpsapi -lwtsapi32
 else
 APP = $(OUT)/drift
 HOST = linux
 TEST_LINK = $(LINK)
-LINK = $(shell pkg-config --libs gtk+-3.0 libcurl)
+LINK = $(shell pkg-config --libs gtk+-3.0 libcurl x11 xscrnsaver xrandr)
 $(OUT)/linux.o: CPPFLAGS += $(shell pkg-config --cflags gtk+-3.0) -Wno-deprecated-declarations
+$(OUT)/update_install.o: CPPFLAGS += $(shell pkg-config --cflags glib-2.0)
 $(OUT)/updates.o: CPPFLAGS += $(shell pkg-config --cflags libcurl)
 endif
 OBJ = $(addprefix $(OUT)/,$(addsuffix .o,$(COMMON) $(HOST)))
@@ -34,15 +38,20 @@ $(OUT)/resource.o: windows.rc windows.manifest Drift.ico | $(OUT)
 	$(PREFIX)windres windows.rc -O coff -o $@
 $(OUT)/%.o: %.cpp | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+$(addprefix $(OUT)/,$(addsuffix .o,$(VERIFY))): $(OUT)/%.o: $(INCLUDE)/%.c | $(OUT)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(OUT)/pixels.o: pixels.c | $(OUT)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(OUT)/test$(TEST_SUFFIX): $(OUT)/tests.o $(addprefix $(OUT)/,$(addsuffix .o,$(COMMON)))
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
 $(OUT)/usage-test$(TEST_SUFFIX): $(OUT)/usage.o $(OUT)/usage_test.o
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
-build-tests: $(OUT)/test$(TEST_SUFFIX) $(OUT)/usage-test$(TEST_SUFFIX)
+$(OUT)/update-test$(TEST_SUFFIX): $(OUT)/update_test.o $(addprefix $(OUT)/,$(addsuffix .o,$(UPDATE)))
+	$(CXX) -pthread $^ $(TEST_LINK) -o $@
+build-tests: $(OUT)/update-test$(TEST_SUFFIX) $(OUT)/test$(TEST_SUFFIX) $(OUT)/usage-test$(TEST_SUFFIX)
 test: $(APP) build-tests
 	$(APP) --self-test
 	$(OUT)/test$(TEST_SUFFIX)
 	$(OUT)/usage-test$(TEST_SUFFIX)
+	$(OUT)/update-test$(TEST_SUFFIX)
 -include $(wildcard $(OUT)/*.d)

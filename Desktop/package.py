@@ -1,4 +1,4 @@
-"""Package the local previews. This script never uploads or installs anything."""
+"""Package Windows and Linux builds or their source files for release."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -31,10 +31,11 @@ def package(platform, out, binary):
     if platform == "desktop-source":
         for file in desktop.iterdir():
             if file.is_file() and (file.name in {".clang-format", "Makefile"}
-                    or file.suffix in {".hpp", ".h", ".c", ".cpp", ".txt", ".rc", ".manifest",
+                    or file.suffix in {".inc", ".hpp", ".h", ".c", ".cpp", ".txt", ".rc", ".manifest",
                                        ".ico", ".png", ".sh", ".md", ".py"}):
                 files["Desktop/" + file.name] = file
-        for header in ("Whale", "Breach", "LifeArt", "Shark", "Cetacean", "Companion"):
+        files["Source/Info.plist"] = root / "Source/Info.plist"
+        for header in ("Whale", "Breach", "LifeArt", "Shark", "Cetacean", "Companion", "Gesture"):
             key = f"Source/{header}.h"
             files[key] = root / key
     else:

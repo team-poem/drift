@@ -2,18 +2,80 @@
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <ctime>
+#include <limits>
+#include <random>
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #else
-#include <sys/stat.h>
+#include <cerrno>
+#include <unistd.h>
 #endif
 
 namespace drift {
 using json = nlohmann::json;
+namespace {
+// Counting local dates avoids treating a 23- or 25-hour day as two days or none.
+int ordinal(int year, int dayOfYear) {
+    int y = year - 1;
+    return 365 * y + y / 4 - y / 100 + y / 400 + dayOfYear + 1;
+}
+std::uint32_t newSeed(const std::vector<Profile> &pod) {
+    std::random_device random;
+    std::uint32_t seed = random();
+    while (!seed ||
+           std::any_of(pod.begin(), pod.end(), [seed](const Profile &p) { return p.seed == seed; }))
+        ++seed;
+    return seed;
+}
+
+// The native inputs return UTF-8. Truncate only between characters and collapse whitespace.
+std::string profileName(const std::string &str) {
+    std::string result;
+    int count = 0;
+    bool space = false;
+    for (size_t i = 0; i < str.size() && count < 24;) {
+        size_t start = i;
+        unsigned ch = static_cast<unsigned char>(str[i++]);
+        if (ch >= 128) {
+            if (ch < 194 || ch > 244) return {};
+            int extra = ch < 224 ? 1 : ch < 240 ? 2 : 3;
+            ch &= 0x7f >> (extra + 1);
+            for (int n = 0; n < extra; ++n) {
+                if (i == str.size() || (str[i] & 0xc0) != 0x80) return {};
+                ch = (ch << 6) | (str[i++] & 0x3f);
+            }
+            if ((extra == 2 && ch < 2048) || (extra == 3 && ch < 65536) ||
+                (ch >= 0xd800 && ch <= 0xdfff) || ch > 0x10ffff)
+                return {};
+        }
+        if (ch <= ' ' || (ch >= 0x7f && ch <= 0xa0) || ch == 0x1680 || (ch >= 0x2000 && ch <= 0x200a) ||
+            ch == 0x2028 || ch == 0x2029 || ch == 0x202f || ch == 0x205f || ch == 0x3000) {
+            space = count > 0;
+            continue;
+        }
+        if (space) {
+            if (++count == 24) break;
+            result += ' ';
+            space = false;
+        }
+        result.append(str, start, i - start);
+        ++count;
+    }
+    return result;
+}
+} // namespace
+
+int State::bestLevel() const {
+    int best = 1;
+    for (const auto &p : pod)
+        best = std::max(best, p.level());
+    return best;
+}
 int State::unlocked() const {
-    int best = 1, n = 0;
-    for (auto &profile : pod)
-        best = std::max(best, profile.level());
+    int best = bestLevel(), n = 0;
     while (n < 6 && distance / 1000 >= std::uint64_t(km[n + 1]) && best >= required[n + 1])
         ++n;
     return n;
@@ -25,44 +87,193 @@ void State::midnight() {
     auto now = std::time(nullptr);
     std::tm tm{};
 #ifdef _WIN32
-    localtime_s(&tm, &now);
+    if (localtime_s(&tm, &now)) return;
 #else
-    localtime_r(&now, &tm);
+    if (!localtime_r(&now, &tm)) return;
 #endif
-    int day = (1900 + tm.tm_year) * 1000 + tm.tm_yday;
-    if (day != today.date) {
-        today = {};
-        today.date = day;
+    rollDay(ordinal(1900 + tm.tm_year, tm.tm_yday));
+}
+void State::rollDay(int date) {
+    if (date == today.date) return;
+    if (today.date && (today.xp || today.fresh() || today.counts.cached != Counts{}))
+        recent[today.date] = today;
+    // Retain a previously visited date across timezone changes, but don't include future days in mix.
+    auto i = recent.find(date);
+    today = i == recent.end() ? Day{} : i->second;
+    today.date = date;
+    recent.erase(date);
+    recent.erase(recent.begin(), recent.lower_bound(date - 29));
+    recent.erase(recent.upper_bound(date + 29), recent.end());
+}
+Counts State::mix() const {
+    auto totals = today.counts.fresh;
+    for (const auto &[date, day] : recent) {
+        if (date < today.date - 29 || date >= today.date) continue;
+        for (size_t i = 0; i < totals.size(); ++i)
+            totals[i] += day.counts.fresh[i];
+    }
+    return totals;
+}
+Color State::accent() const {
+    if (!grow || !tint) return 0;
+    auto shares = mix();
+    auto total = std::accumulate(shares.begin(), shares.end(), std::uint64_t(0));
+    if (!total) return 0;
+    Color result = 0;
+    for (int shift : {0, 8, 16}) {
+        double sum = 0;
+        for (size_t i = 0; i < shares.size(); ++i)
+            sum += double(shares[i]) * ((mixColors[i] >> shift) & 255);
+        result |= Color(std::round(sum / total)) << shift;
+    }
+    return result;
+}
+void State::begin() {
+    grow = true;
+    if (!active().born) {
+        active().born = today.date;
+        active().species = kind;
+    }
+    if (!active().seed) active().seed = newSeed(pod);
+    kind = active().species;
+}
+double State::widthForMode(int mode) const {
+    if (!grow || mode == 2) return 112;
+    if (mode == 3) return 68;
+    int from = active().stage(), to = active().nextStage();
+    double amount = std::clamp(double(active().level() - milestones[from]) /
+                                   std::max(1, milestones[to] - milestones[from]),
+                               0., 1.);
+    double natural = growthWidths[from] + .65 * (growthWidths[to] - growthWidths[from]) * amount;
+    return mode == 1 ? std::min(100., natural * .82) : natural;
+}
+void State::setSpecies(int species) {
+    if (species < 0 || species > 5) return;
+    kind = species;
+    if (grow || !active().born) active().species = kind;
+}
+bool State::select(int i) {
+    if (!grow || i < 0 || i >= int(pod.size())) return false;
+    index = i;
+    kind = active().species;
+    partner = -1;
+    levelUp = evolved = false;
+    advance();
+    return true;
+}
+bool State::adopt(const std::string &name, int species) {
+    if (!canAdopt() || species < 0 || species > 5) return false;
+    Profile calf;
+    calf.name = profileName(name);
+    if (calf.name.empty()) calf.name = (ko ? "새끼 " : "Calf ") + std::to_string(pod.size());
+    calf.born = today.date;
+    calf.seed = newSeed(pod);
+    calf.species = species;
+    pod.push_back(calf);
+    return select(int(pod.size() - 1));
+}
+bool State::rename(const std::string &name) {
+    auto clean = profileName(name);
+    if (!grow || clean.empty() || clean == active().name) return false;
+    active().name = clean;
+    return true;
+}
+void State::advance() {
+    if (!grow || !autoEvolve) return;
+    // Entering adulthood requires an explicit theme choice, even in automatic mode.
+    while (active().pending() && active().nextStage() != 2) {
+        ++active().form;
+        if (!quietEvolution) evolved = true;
     }
 }
+bool State::evolve(int stage, int route) {
+    if (!grow || route < 0 || route > 5) return false;
+    auto &p = active();
+    if (p.pending() && stage == p.nextStage()) {
+        ++p.form;
+        if (stage >= 2) p.route = route;
+        if (!quietEvolution) evolved = true;
+        advance();
+        return true;
+    }
+    if (stage != p.stage() || stage < 2 || route == p.route) return false;
+    p.route = route;
+    return true;
+}
+
 int State::earn(int amount) {
-    if (!grow) return 0;
-    int before = unlocked(), n = std::clamp(amount, 0, threshold(100) - active().xp);
-    active().xp += n;
-    if (unlocked() > before) region = unlocked();
-    return n;
+    if (!grow || amount < 0) return 0;
+    auto &p = active();
+    int before = unlocked(), level = p.level();
+    auto award = [&](int id, bool done) {
+        if (done && !(achievements & (1 << id))) {
+            achievements |= 1 << id;
+            ++today.badges;
+            return 30;
+        }
+        return 0;
+    };
+    auto add = [](int &value, int delta) {
+        value += std::min(delta, std::numeric_limits<int>::max() - value);
+    };
+    add(amount, award(0, distance >= 100000));
+    add(amount, award(1, workDays >= 7));
+    add(amount, award(2, focusCount >= 10));
+    add(amount, award(3, p.bond == 100));
+    add(amount, award(4, workDays >= 100));
+    add(p.xp, amount);
+    // XP from this activity may itself qualify the pod for the final region.
+    int frontier = unlocked();
+    if (frontier > before) region = frontier;
+    int bonus = award(5, frontier == 6);
+    add(p.xp, bonus);
+    add(amount, bonus);
+    add(today.xp, amount);
+    if (p.level() > level && !quietEvolution) levelUp = true;
+    advance();
+    return amount;
 }
 int State::play() {
     if (!grow || today.plays >= 3) return 0;
     ++today.plays;
+    active().bond = std::min(100, active().bond + 1);
     return earn(5);
 }
+int State::focus() {
+    if (!grow || today.sessions >= 3) return 0;
+    ++today.sessions;
+    if (focusCount < std::numeric_limits<int>::max()) ++focusCount;
+    return earn(20);
+}
+int State::completeHunt(int score) {
+    if (!grow || today.huntWon || score < 5) return 0;
+    today.huntWon = true;
+    active().bond = std::min(100, active().bond + 2);
+    return earn(15);
+}
 int State::catchFood() {
-    if (!grow) return 0;
-    if (today.catches >= 5) return earn(1);
+    if (!grow || !today.fresh() || today.catches >= 1000000000) return 0;
+    int amount = today.nextCatchXP();
     ++today.catches;
-    return earn(12);
+    return earn(amount);
 }
 int State::consume(Tokens t) {
     if (!grow) return 0;
     int before = unlocked(), xp = today.tokenXP();
-    for (unsigned i = 0; i < 5; i++) {
-        if (!(sources & (1u << i))) continue;
+    auto old = distance;
+    bool seen = false;
+    for (size_t i = 0; i < t.fresh.size(); ++i) {
+        if (!(sources & (1u << std::min<size_t>(i, 4)))) continue;
         auto n = std::min(t.fresh[i], maxCount - distance);
+        auto cached = std::min(t.cached[i], maxCount - today.counts.cached[i]);
+        if (n || cached) seen = true;
         distance += n;
         today.counts.fresh[i] += n;
-        today.counts.cached[i] += std::min(t.cached[i], maxCount - today.counts.cached[i]);
+        today.counts.cached[i] += cached;
     }
+    if (!seen) return 0;
+    if (!xp && distance > old && workDays < std::numeric_limits<int>::max()) ++workDays;
+    active().totalTokens += distance - old;
     int delta = earn(today.tokenXP() - xp);
     if (unlocked() > before) region = unlocked();
     return delta;
@@ -78,26 +289,162 @@ bool State::equip(int item) {
     slot = slot == item % 5 + 1 ? 0 : item % 5 + 1;
     return true;
 }
+
+namespace {
+std::uint64_t integer(const json &v, std::uint64_t high) {
+    if (!v.is_number_unsigned() || v.get<std::uint64_t>() > high)
+        throw std::runtime_error("Invalid counter");
+    return v.get<std::uint64_t>();
+}
+constexpr int maxInt = std::numeric_limits<int>::max();
+constexpr size_t stateLimit = 4 * 1024 * 1024;
+std::string readState(const fs::path &path) {
+    auto bytes = fs::file_size(path);
+    if (bytes > stateLimit) throw std::runtime_error("State file too large");
+    std::ifstream in(path, std::ios::binary);
+    std::string data(bytes, '\0');
+    if (!in.read(data.data(), data.size()) || in.peek() != std::char_traits<char>::eof())
+        throw std::runtime_error("Cannot read state file");
+    return data;
+}
+
+#ifdef _WIN32
+HANDLE privateFile(const fs::path &path) {
+    // Grant access to the running user explicitly. An elevated process can
+    // otherwise create files owned by the local Administrators group.
+    HANDLE token;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return INVALID_HANDLE_VALUE;
+    alignas(TOKEN_USER) BYTE identity[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD size = 0;
+    BOOL read = GetTokenInformation(token, TokenUser, identity, sizeof(identity), &size);
+    CloseHandle(token);
+    if (!read) return INVALID_HANDLE_VALUE;
+    auto sid = reinterpret_cast<TOKEN_USER *>(identity)->User.Sid;
+    alignas(ACL) BYTE entries[sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE];
+    auto acl = reinterpret_cast<ACL *>(entries);
+    SECURITY_DESCRIPTOR descriptor;
+    if (!InitializeAcl(acl, sizeof(entries), ACL_REVISION) ||
+        !AddAccessAllowedAce(acl, ACL_REVISION, FILE_ALL_ACCESS, sid) ||
+        !InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) ||
+        !SetSecurityDescriptorDacl(&descriptor, TRUE, acl, FALSE) ||
+        !SetSecurityDescriptorControl(&descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
+        return INVALID_HANDLE_VALUE;
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), &descriptor, FALSE};
+    return CreateFileW(path.c_str(), GENERIC_WRITE, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+                       nullptr);
+}
+#endif
+
+// Write privately before publishing either file. A backup must never replace
+// an existing file, even if another writer claimed the name during the copy.
+bool writeState(const fs::path &dest, const std::string &data, bool replace) {
+#ifdef _WIN32
+    auto tmp = dest.parent_path() / ("state-" + std::to_string(std::random_device{}()) + ".tmp");
+    HANDLE file = privateFile(tmp);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    bool ok = WriteFile(file, data.data(), DWORD(data.size()), &written, nullptr) &&
+              written == data.size() && FlushFileBuffers(file);
+    if (!CloseHandle(file)) ok = false;
+    DWORD options = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
+    if (ok && MoveFileExW(tmp.c_str(), dest.c_str(), options)) return true;
+    DeleteFileW(tmp.c_str());
+    return false;
+#else
+    auto tmp = (dest.parent_path() / "state-XXXXXX").string();
+    int file = mkstemp(tmp.data()); // Exclusive creation with owner read/write permissions.
+    if (file < 0) return false;
+    size_t offset = 0;
+    while (offset < data.size()) {
+        ssize_t n = write(file, data.data() + offset, data.size() - offset);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        offset += size_t(n);
+    }
+    bool ok = offset == data.size() && fsync(file) == 0;
+    if (close(file)) ok = false;
+    if (ok && replace && rename(tmp.c_str(), dest.c_str()) == 0) return true;
+    bool backedUp = ok && !replace && link(tmp.c_str(), dest.c_str()) == 0;
+    unlink(tmp.c_str());
+    return backedUp;
+#endif
+}
+bool preserveV1(const fs::path &folder, const std::string &data) {
+    for (unsigned n = 1;; ++n) {
+        auto name = n == 1 ? "state-v1.json" : "state-v1-" + std::to_string(n) + ".json";
+        auto path = folder / name;
+        auto status = fs::symlink_status(path);
+        if (!fs::exists(status)) return writeState(path, data, false);
+        if (fs::is_regular_file(status) && fs::file_size(path) == data.size() &&
+            readState(path) == data)
+            return true;
+    }
+}
+Day readDay(const json &d, std::uint64_t distance, bool legacy) {
+    Day day;
+    day.date = integer(d.at("date"), 9999999);
+    day.plays = integer(d.at("plays"), 3);
+    day.catches = integer(d.at("catches"), legacy ? 5 : 1000000000);
+    day.sessions = integer(d.at("sessions"), 3);
+    day.snacks = integer(d.at("snacks"), 3);
+    for (size_t i = 0; i < (legacy ? 5 : day.counts.fresh.size()); ++i) {
+        day.counts.fresh[i] = integer(d.at("new").at(i), distance);
+        day.counts.cached[i] = integer(d.at("cached").at(i), maxCount);
+    }
+    if (day.fresh() > distance) throw std::runtime_error("Invalid daily total");
+    if (legacy) {
+        if (day.date) day.date = ordinal(day.date / 1000, day.date % 1000);
+        day.xp = day.activityXP();
+    } else {
+        day.xp = integer(d.at("xp"), maxInt);
+        day.huntWon = d.at("hunt").get<bool>();
+        if (d.contains("badges")) day.badges = integer(d.at("badges"), 6);
+    }
+    return day;
+}
+json writeDay(const Day &day) {
+    return {{"date", day.date},
+            {"plays", day.plays},
+            {"catches", day.catches},
+            {"sessions", day.sessions},
+            {"snacks", day.snacks},
+            {"new", day.counts.fresh},
+            {"cached", day.counts.cached},
+            {"xp", day.xp},
+            {"badges", day.badges},
+            {"hunt", day.huntWon}};
+}
+void readOffsets(std::map<std::string, int> &out, const json &entries, int low, int high) {
+    if (entries.is_null()) return;
+    if (!entries.is_object()) throw std::runtime_error("Invalid alignment");
+    for (const auto &pair : entries.items()) {
+        auto &value = pair.value();
+        if (pair.key().size() > 128 || !value.is_number_integer() ||
+            (value.is_number_unsigned() && value.get<std::uint64_t>() > unsigned(high)))
+            throw std::runtime_error("Invalid display");
+        auto offset = value.get<long long>();
+        if (offset < low || offset > high) throw std::runtime_error("Invalid offset");
+        out.emplace(pair.key(), int(offset));
+    }
+}
+} // namespace
+
 bool State::load(const fs::path &folder) {
     try {
         auto path = folder / "state.json";
         if (!fs::exists(path)) return true;
-        if (fs::file_size(path) > 65536) return false;
-        std::ifstream file(path);
-        auto j = json::parse(file);
-        auto integer = [](const json &v, std::uint64_t high) {
-            if (!v.is_number_unsigned() || v.get<std::uint64_t>() > high)
-                throw std::runtime_error("Invalid counter");
-            return v.get<std::uint64_t>();
-        };
-        if (integer(j.at("version"), 1) != 1) return false;
+        auto data = readState(path);
+        auto j = json::parse(data);
+        int version = integer(j.at("version"), 2);
+        if (!version) return false;
+        bool legacy = version == 1;
         State s;
         s.kind = integer(j.at("species"), 5);
         s.owned = integer(j.at("owned"), 1023);
         s.dismissed = integer(j.at("dismissed"), 127);
         s.sources = integer(j.at("sources"), 31);
         s.pace = integer(j.at("speed"), 2);
-        s.size = integer(j.at("size"), 2);
+        s.size = integer(j.at("size"), legacy ? 2 : 3);
         s.drop = integer(j.at("food"), 3);
         s.ko = j.at("korean").get<bool>();
         s.grow = j.at("growth").get<bool>();
@@ -109,44 +456,113 @@ bool State::load(const fs::path &folder) {
         s.eco = j.at("eco").get<bool>();
         s.distance = integer(j.at("tokens"), maxCount);
         s.spent = integer(j.at("spent"), s.distance / 1000);
-        for (int i = 0; i < 6; i++) {
-            auto &a = j.at("pod").at(i);
-            auto &p = s.pod[i];
-            p.xp = integer(a.at("xp"), threshold(100));
+        readOffsets(s.shifts, j.at("alignment"), -10000, 10000);
+        s.today = readDay(j.at("day"), s.distance, legacy);
+        if (!legacy) {
+            s.growthMode = integer(j.at("growthMode"), 3);
+            s.skin = integer(j.at("skin"), 4);
+            s.opacity = integer(j.at("opacity"), 3);
+            s.lane = integer(j.at("lane"), 2);
+            s.nearby = integer(j.at("nearby"), 2);
+            s.typing = integer(j.at("typing"), 2);
+            s.afterCross = integer(j.at("afterCross"), 4);
+            s.reading = integer(j.at("reading"), 5);
+            s.counter = integer(j.at("counter"), 4);
+            s.corner = integer(j.at("corner"), 4);
+            s.lastHunt = integer(j.at("lastHunt"), maxInt);
+            s.bestHunt = integer(j.at("bestHunt"), maxInt);
+            s.lastHearts = integer(j.at("lastHearts"), maxInt);
+            s.bestHearts = integer(j.at("bestHearts"), maxInt);
+            s.focusCount = integer(j.at("focusCount"), maxInt);
+            s.workDays = integer(j.at("workDays"), maxInt);
+            s.achievements = integer(j.at("achievements"), 63);
+            s.ambientPlay = j.at("ambientPlay").get<bool>();
+            s.barLevel = j.at("barLevel").get<bool>();
+            s.showXP = j.at("showXP").get<bool>();
+            s.animateIcon = j.at("animateIcon").get<bool>();
+            s.autoEvolve = j.at("autoEvolve").get<bool>();
+            s.tint = j.at("tint").get<bool>();
+            s.quietEvolution = j.at("quietEvolution").get<bool>();
+            s.showTotals = j.at("showTotals").get<bool>();
+            s.showMix = j.at("showMix").get<bool>();
+            readOffsets(s.scales, j.at("scales"), 50, 170);
+            const auto &days = j.at("recent");
+            if (!days.is_array() || days.size() > 58) return false;
+            auto total = s.today.fresh();
+            for (const auto &day : days) {
+                auto d = readDay(day, s.distance, false);
+                if (std::abs(d.date - s.today.date) > 29 || d.date == s.today.date ||
+                    !s.recent.emplace(d.date, d).second)
+                    return false;
+                total += d.fresh();
+            }
+            if (total > s.distance) return false;
+        }
+        auto &members = j.at("pod");
+        if (!members.is_array() || members.empty() || (legacy && members.size() != 6)) return false;
+        s.pod.clear();
+        std::uint64_t attributed = 0;
+        for (size_t i = 0; i < members.size(); ++i) {
+            const auto &a = members.at(i);
+            Profile p;
+            p.xp = integer(a.at("xp"), legacy ? threshold(100) : maxInt);
             p.hat = integer(a.at("hat"), 5);
             p.dye = integer(a.at("dye"), 5);
             if (p.hat && !(s.owned & (1 << (p.hat - 1)))) return false;
             if (p.dye && !(s.owned & (1 << (p.dye + 4)))) return false;
-        }
-        for (const auto &pair : j.at("alignment").items()) {
-            if (pair.key().size() > 128 || !pair.value().is_number_integer()) return false;
-            auto offset = pair.value().get<long long>();
-            if (offset < -10000 || offset > 10000) return false;
-            s.shifts.emplace(pair.key(), int(offset));
+            if (legacy) {
+                // v1 had six species slots. Preserve every used slot and the active one.
+                if (int(i) != s.kind && !p.xp && !p.hat && !p.dye) continue;
+                p.species = int(i);
+                if (int(i) == s.kind)
+                    s.index = int(s.pod.size());
+                else
+                    p.name += " " + std::to_string(i + 1);
+                p.seed = newSeed(s.pod);
+                while (p.pending())
+                    ++p.form;
+            } else {
+                p.name = a.at("name").get<std::string>();
+                if (p.name.empty() || profileName(p.name) != p.name) return false;
+                p.species = integer(a.at("species"), 5);
+                p.born = integer(a.at("born"), 9999999);
+                p.seed = integer(a.at("seed"), 0xffffffff);
+                p.form = integer(a.at("stage"), 5);
+                p.route = integer(a.at("route"), 5);
+                p.bond = integer(a.at("bond"), 100);
+                p.totalTokens = integer(a.at("tokens"), s.distance - attributed);
+                attributed += p.totalTokens;
+                if (p.level() < milestones[p.form]) return false;
+            }
+            s.pod.push_back(p);
         }
         s.region = integer(j.at("region"), s.unlocked());
-        const auto &d = j.at("day");
-        s.today.date = integer(d.at("date"), 9999999);
-        s.today.plays = integer(d.at("plays"), 3);
-        s.today.catches = integer(d.at("catches"), 5);
-        s.today.sessions = integer(d.at("sessions"), 3);
-        s.today.snacks = integer(d.at("snacks"), 3);
-        for (int i = 0; i < 5; i++) {
-            s.today.counts.fresh[i] = integer(d.at("new").at(i), s.distance);
-            s.today.counts.cached[i] = integer(d.at("cached").at(i), maxCount);
+        if (legacy) {
+            s.originalV1 = std::move(data);
+            s.workDays = s.today.fresh() > 0;
+            s.focusCount = s.today.sessions;
+            // v1 did not distinguish token totals by species. Only the pod total is known.
+            bool started = s.grow || s.distance || s.pod.size() > 1 || s.active().xp || s.owned;
+            for (auto &p : s.pod) {
+                if (started) p.born = s.today.date;
+                if (p.form >= 2) p.route = s.region % 6;
+            }
+        } else {
+            s.index = integer(j.at("active"), s.pod.size() - 1);
+            s.partner = int(integer(j.at("partner"), s.pod.size())) - 1;
+            if (s.partner == s.index || (s.grow && s.kind != s.active().species)) return false;
         }
-        if (s.today.fresh() > s.distance) return false;
-        *this = s;
+        *this = std::move(s);
         return true;
     } catch (const std::exception &) {
         return false;
     }
 }
-bool State::save(const fs::path &folder) const {
+bool State::save(const fs::path &folder) {
     try {
         fs::create_directories(folder);
-        auto dest = folder / "state.json", tmp = folder / "state.json.tmp";
-        json j = {{"version", 1},
+        auto dest = folder / "state.json";
+        json j = {{"version", 2},
                   {"species", kind},
                   {"owned", owned},
                   {"dismissed", dismissed},
@@ -166,33 +582,61 @@ bool State::save(const fs::path &folder) const {
                   {"spent", spent},
                   {"region", region},
                   {"alignment", shifts},
-                  {"day",
-                   {{"date", today.date},
-                    {"plays", today.plays},
-                    {"catches", today.catches},
-                    {"sessions", today.sessions},
-                    {"snacks", today.snacks},
-                    {"new", today.counts.fresh},
-                    {"cached", today.counts.cached}}}};
-        for (auto &a : pod)
-            j["pod"].push_back({{"xp", a.xp}, {"hat", a.hat}, {"dye", a.dye}});
-        std::error_code ec;
-        fs::remove(tmp, ec);
-        if (ec) return false;
-        std::ofstream out(tmp, std::ios::binary);
-        out.exceptions(std::ios::badbit | std::ios::failbit);
-#ifndef _WIN32
-        if (chmod(tmp.c_str(), 0600)) return false;
-#endif
-        out << j.dump(2) << '\n';
-        out.close();
-#ifdef _WIN32
-        return MoveFileExW(tmp.c_str(), dest.c_str(),
-                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-#else
-        fs::rename(tmp, dest);
+                  {"scales", scales},
+                  {"growthMode", growthMode},
+                  {"skin", skin},
+                  {"opacity", opacity},
+                  {"lane", lane},
+                  {"nearby", nearby},
+                  {"typing", typing},
+                  {"afterCross", afterCross},
+                  {"reading", reading},
+                  {"counter", counter},
+                  {"corner", corner},
+                  {"lastHunt", lastHunt},
+                  {"bestHunt", bestHunt},
+                  {"lastHearts", lastHearts},
+                  {"bestHearts", bestHearts},
+                  {"ambientPlay", ambientPlay},
+                  {"barLevel", barLevel},
+                  {"showXP", showXP},
+                  {"animateIcon", animateIcon},
+                  {"autoEvolve", autoEvolve},
+                  {"tint", tint},
+                  {"quietEvolution", quietEvolution},
+                  {"showTotals", showTotals},
+                  {"showMix", showMix},
+                  {"active", index},
+                  {"partner", partner + 1},
+                  {"focusCount", focusCount},
+                  {"workDays", workDays},
+                  {"achievements", achievements},
+                  {"day", writeDay(today)},
+                  {"recent", json::array()}};
+        for (const auto &entry : recent)
+            j["recent"].push_back(writeDay(entry.second));
+        for (const auto &a : pod)
+            j["pod"].push_back({{"xp", a.xp},
+                                {"hat", a.hat},
+                                {"dye", a.dye},
+                                {"name", a.name},
+                                {"species", a.species},
+                                {"born", a.born},
+                                {"seed", a.seed},
+                                {"stage", a.form},
+                                {"route", a.route},
+                                {"bond", a.bond},
+                                {"tokens", a.totalTokens}});
+        auto data = j.dump(2);
+        if (data.size() >= stateLimit) return false;
+        data += '\n';
+        if (!originalV1.empty()) {
+            if (fs::exists(dest) && readState(dest) != originalV1) return false;
+            if (!preserveV1(folder, originalV1)) return false;
+        }
+        if (!writeState(dest, data, true)) return false;
+        originalV1.clear();
         return true;
-#endif
     } catch (const std::exception &) {
         return false;
     }

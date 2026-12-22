@@ -2,6 +2,7 @@
 # The JSON parser is header-only. Keep the checked copy outside the source tree.
 set -eu
 cd "$(dirname "$0")"
+sh update_prepare.sh "${INCLUDE:-../build/include}"
 dest=${INCLUDE:-../build/include}/nlohmann
 mkdir -p "$dest"
 digest=9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6

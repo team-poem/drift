@@ -6,10 +6,18 @@ App::Impl::Impl(fs::path path, fs::path home, bool korean, Host &owner)
     : folder(std::move(path)), host(owner), usage(folder, std::move(home)) {
     s.ko = korean;
     readOnly = !s.load(folder);
-    s.midnight();
+    checkDay();
     usage.enable(s.grow ? s.sources : 0);
     swim.makeIcon(s);
     lastCheck = 21600;
+}
+void App::Impl::checkDay() {
+    int previous = s.today.date;
+    s.midnight();
+    if (s.today.date != previous) {
+        swim.autoQueued = false;
+        swim.showXP = 0;
+    }
 }
 void App::Impl::save() {
     if (!readOnly) writeFailed = !s.save(folder);
@@ -19,7 +27,7 @@ void App::Impl::messageFor(std::string msg) {
     msgTime = 3;
 }
 void App::Impl::check() {
-    if (host.testMode() || request.valid()) return;
+    if (host.testMode() || request.valid() || staging.valid()) return;
     lastCheck = 0;
     try {
         request = std::async(std::launch::async, checkReleases);
@@ -30,65 +38,139 @@ void App::Impl::check() {
 }
 void App::Impl::step(double dt) {
     if (!std::isfinite(dt) || dt < 0) return;
+    if (staging.valid() && staging.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        try {
+            quit = staging.get();
+        } catch (...) {
+            quit = false;
+        }
+        installError = !quit;
+        if (quit) {
+            save();
+            return;
+        }
+        messageFor(
+            t("Install failed. Your current copy is intact.", "설치하지 못해 기존 버전을 유지합니다."));
+    }
     lastPoll += dt;
+    finished = std::max(0., finished - dt);
     lastCheck += dt;
     msgTime -= dt;
     if (lastPoll >= 1) {
-        lastPoll = std::fmod(lastPoll, 1.);
-        s.midnight();
+        auto remainder = std::fmod(lastPoll, 1.);
+        pulse.advance(lastPoll - remainder);
+        lastPoll = remainder;
+        checkDay();
         if (s.grow && s.sources) {
             Tokens batch = usage.poll();
             if (batch.fresh != Counts{} || batch.cached != Counts{}) {
-                auto start = s.distance;
-                swim.notify(s.consume(batch));
-                int every = dropInterval[s.drop];
-                if (!hide && every && start / every != s.distance / every) swim.drop(true);
+                auto start = s.today.fresh();
+                auto gained = s.consume(batch);
+                pulse.push(batch, gained);
+                swim.notify(gained);
+                unsigned source = mealSource(start, batch.fresh, dropInterval[s.drop]);
+                if (source && !hide && !suspended && !swim.reduced && swim.alignEdge < 0) {
+                    if (anchor)
+                        swim.dropAt(true, *anchor);
+                    else
+                        swim.drop(true);
+                    swim.queuedSource = source;
+                }
                 save();
             }
         }
         if (request.valid() && request.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            latest = request.get();
+            try {
+                offer = request.get();
+            } catch (...) {
+                offer = {"error", {}};
+            }
+            latest = offer.version;
+            installError = false;
             checked = true;
         }
         if (s.automatic && lastCheck >= 21600) check();
     }
     if (timer > 0) {
         timer -= dt;
-        if (timer <= 0 && s.grow && s.today.sessions < 3) {
-            ++s.today.sessions;
-            swim.notify(s.earn(20));
+        if (timer <= 0) {
+            finished = 12;
+            swim.notify(s.focus());
+            if (!hide && !swim.reduced && s.kind < 4) swim.spout();
             save();
         }
     }
-    if (!hide) {
+    swim.focused = timer > 0;
+    if (!suspended && (!hide || swim.alignEdge >= 0)) {
         auto before = s.today.catches + s.today.plays;
         int xp = s.active().xp;
         swim.animate(s, stats, dt);
-        if (xp != s.active().xp || before != s.today.catches + s.today.plays) save();
+        if (swim.dirty || xp != s.active().xp || before != s.today.catches + s.today.plays) {
+            swim.dirty = false;
+            save();
+        }
     }
 }
 void App::Impl::show(Page dest) {
     pending = -1;
     msgTime = 0;
     if (dest == Page::Map) selected = s.region;
-    if (dest == Page::Alignment) edge = 0;
+    if (dest == Page::Sources && page != Page::Bridge && page != Page::Sources) fromSources = page;
+    if (dest == Page::HowTo && page != Page::HowTo) fromHelp = page;
+    if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources) fromTokens = page;
+    if (page == Page::Alignment) swim.align();
+
+    if (dest == Page::Alignment) {
+        swim.autoQueued = false;
+        edge = 0;
+        swim.alignShifts = s.shifts;
+        swim.alignScales = s.scales;
+        if (!swim.links.empty()) swim.align(edge);
+    }
     page = dest;
 }
 void App::Impl::act(int id) {
-    s.midnight();
+    checkDay();
     msgTime = 0;
+#include "growth_actions.inc"
+    if (id >= Swimming && id <= About) {
+        show(Page(int(Page::Swimming) + id - Swimming));
+        return;
+    }
+    if (id >= MoveID && id < MoveID + 8) {
+        int n = id - MoveID + 1;
+        if (s.grow && s.active().level() >= moveLevels[n - 1] && swim.perform(s, n)) {
+            hide = false;
+            close = true;
+            save();
+            if (n == 7 && s.kind < 4) host.song();
+        }
+        return;
+    }
+    if (id >= RangeID && id < RangeID + 3) {
+        range = id - RangeID;
+        return;
+    }
+    if (id >= DetailID && id < DetailID + 3) {
+        detail = id - DetailID;
+        show(Page::Breakdown);
+        return;
+    }
     if (id >= Home && id <= Alignment) {
+        if (id == Update && page == Page::Quick) check();
+        if (id == System) detail = 0;
         show(Page(id - Home));
         return;
     }
     if (id >= SpeciesID && id < SpeciesID + 6) {
-        s.kind = id - SpeciesID;
+        swim.cancelPlay();
+        s.setSpecies(id - SpeciesID);
         swim.move = -1;
         swim.makeIcon(s);
     } else if (id >= SourceID && id < SourceID + 5 && s.grow) {
         s.sources ^= 1u << (id - SourceID);
         usage.enable(s.sources);
-        if (!s.sources) swim.autoQueued = false;
+        if (!(s.sources & swim.queuedSource)) swim.autoQueued = false;
     } else if (id >= FriendID && id < FriendID + 7 && s.grow) {
         s.dismissed ^= s.friends() & (1 << (id - FriendID));
     } else if (id >= RegionID && id < RegionID + 7 && s.grow) {
@@ -104,12 +186,84 @@ void App::Impl::act(int id) {
         swim.makeIcon(s);
     } else
         switch (id) {
+        case Install:
+            if (offer.digest.empty() || request.valid() || staging.valid() || host.testMode()) return;
+            installError = false;
+            show(Page::Update);
+            try {
+                staging = std::async(std::launch::async, stageUpdate, offer);
+            } catch (...) {
+                installError = true;
+            }
+            return;
+        case Later:
+            close = true;
+            return;
+        case OpenLicense:
+            if (!host.license()) messageFor(t("License unavailable", "라이선스를 열 수 없습니다."));
+            return;
+        case MapPrevious:
+        case MapNext:
+            selected = (selected + (id == MapNext ? 1 : 6)) % 7;
+            return;
+        case Monitor:
+            if (host.monitor())
+                close = true;
+            else
+                messageFor(t("No system monitor found.", "시스템 모니터를 찾지 못했습니다."));
+            return;
+        case BarReading:
+            s.reading = (s.reading + 1) % 6;
+            break;
+        case BarCounter:
+            s.counter = (s.counter + 1) % 5;
+            break;
+        case BarLevel:
+            s.barLevel = !s.barLevel;
+            break;
+        case BarCorner:
+            s.corner = (s.corner + 1) % 5;
+            break;
+        case ShowXP:
+            s.showXP = !s.showXP;
+            break;
+        case AnimateIcon:
+            s.animateIcon = !s.animateIcon;
+            swim.makeIcon(s);
+            break;
+        case IdleMove:
+            s.ambientPlay = !s.ambientPlay;
+            break;
+        case Typing:
+            s.typing = (s.typing + 1) % 3;
+            break;
+        case Interval:
+            if (!s.freeSwim) s.afterCross = (s.afterCross + 1) % 5;
+            break;
+        case Opacity:
+            s.opacity = (s.opacity + 1) % 4;
+            break;
+        case Nearby:
+            s.nearby = (s.nearby + 1) % 3;
+            break;
+        case FishHunt:
+        case Hearts:
+            if (swim.startGame(s, id == FishHunt ? 6 : 3)) {
+                hide = false;
+                close = true;
+            }
+            return;
+        case EndGame:
+            swim.cancelPlay();
+            return;
         case MemoryPage:
         case NetworkPage:
-            show(Page::System);
+            detail = id == NetworkPage ? 2 : 1;
+            show(Page::Breakdown);
             return;
         case Toggle:
             hide = !hide;
+            if (hide) swim.cancelPlay();
             close = true;
             swim.body.visible = !hide;
             swim.food.visible = false;
@@ -126,12 +280,9 @@ void App::Impl::act(int id) {
             close = true;
             if (id == Feed)
                 swim.drop(false);
-            else {
-                swim.leap(id == Signature);
-                if (swim.move == 0) {
-                    swim.notify(s.play());
-                    save();
-                }
+            else if (swim.leap(id == Signature)) {
+                swim.notify(s.play());
+                save();
             }
             return;
         case Recall:
@@ -142,18 +293,24 @@ void App::Impl::act(int id) {
         case Focus5:
         case Focus15:
         case Focus25:
-            timer = id == Focus5 ? 300 : id == Focus15 ? 900 : 1500;
+        case Focus50:
+            timer = id == Focus5 ? 300 : id == Focus15 ? 900 : id == Focus25 ? 1500 : 3000;
+            finished = 0;
             show(Page::Home);
             return;
         case Stop:
             timer = 0;
             return;
         case Growth:
+            swim.cancelPlay();
             s.grow = !s.grow;
+            if (s.grow) s.begin();
+            if (!s.grow || page == Page::Evolution || page == Page::Home) show(Page::Profile);
             usage.enable(s.grow ? s.sources : 0);
             if (!s.grow) {
                 swim.autoQueued = false;
-                swim.showXP = 0;
+                swim.showXP = swim.spark = 0;
+                s.levelUp = s.evolved = false;
             }
             swim.makeIcon(s);
             break;
@@ -171,13 +328,19 @@ void App::Impl::act(int id) {
             s.pace = (s.pace + 1) % 3;
             break;
         case Size:
-            s.size = (s.size + 1) % 3;
+            s.size = (s.size + 1) % 4;
             break;
         case React:
             s.react = !s.react;
             break;
         case Free:
-            s.freeSwim = !s.freeSwim;
+            if (s.freeSwim) {
+                s.lane = 0;
+                s.freeSwim = false;
+            } else if (s.lane < 2)
+                ++s.lane;
+            else
+                s.freeSwim = true;
             break;
         case Drop:
             s.drop = (s.drop + 1) % 4;
@@ -226,32 +389,75 @@ void App::Impl::act(int id) {
                 pending = -1;
             }
             break;
+        case SaveAlign:
+            if (page != Page::Alignment || swim.links.empty()) return;
+            s.shifts = swim.alignShifts;
+            s.scales = swim.alignScales;
+            show(Page::Settings);
+            break;
         case NextEdge:
         case PreviousEdge:
         case AlignMore:
         case AlignLess:
+        case ScaleLess:
+        case ScaleMore:
+        case Preview:
         case AlignReset: {
             int n = int(swim.links.size());
-            if (n == 0 || edge >= n) return;
+            if (page != Page::Alignment || n == 0 || edge >= n) return;
             if (id == PreviousEdge || id == NextEdge) {
                 edge = (edge + (id == NextEdge ? 1 : n - 1)) % n;
+                swim.align(edge);
+                return;
+            }
+            if (id == Preview) {
+                swim.align(edge, !swim.preview);
                 return;
             }
             const auto &link = swim.links[edge];
-            auto &shift = s.shifts[link.key];
-            int extent = std::min(10000, int((link.high - link.low) / 2));
-            shift = id == AlignReset
-                        ? 0
-                        : std::clamp(shift + (id == AlignMore ? 10 : -10), -extent, extent);
-            if (!shift) s.shifts.erase(link.key);
-            break;
+            auto &offsets = swim.alignShifts;
+            auto &scales = swim.alignScales;
+            if (id == AlignReset) {
+                offsets.erase(link.key);
+                scales.erase(link.key);
+            } else if (id == ScaleLess || id == ScaleMore) {
+                int scale = scales.count(link.key) ? scales.at(link.key) : 100;
+                scale = std::clamp(scale + (id == ScaleMore ? 5 : -5), 50, 170);
+                if (scale == 100)
+                    scales.erase(link.key);
+                else
+                    scales[link.key] = scale;
+            } else {
+                auto &shift = offsets[link.key];
+                int extent = std::min(300, int((link.high - link.low) / 2));
+                shift = std::clamp(shift + (id == AlignMore ? 10 : -10), -extent, extent);
+                if (!shift) offsets.erase(link.key);
+            }
+            swim.align(edge);
+            return;
         }
         case Back:
             if (pending != -1) {
                 pending = -1;
                 return;
             }
-            if (page == Page::Friends)
+            if (page == Page::Swimming || page == Page::Bar || page == Page::About)
+                show(Page::Settings);
+            else if (page == Page::Moves)
+                show(Page::Play);
+            else if (page == Page::HowTo)
+                show(fromHelp);
+            else if (page == Page::Tokens)
+                show(fromTokens);
+            else if (page == Page::Sources)
+                show(fromSources);
+            else if (page == Page::TokenChart)
+                show(Page::Tokens);
+            else if (page == Page::Bridge)
+                show(Page::Sources);
+            else if (page == Page::Breakdown)
+                show(Page::System);
+            else if (page == Page::Friends)
                 show(Page::Map);
             else if (page == Page::Shop)
                 show(Page::Profile);
@@ -271,26 +477,60 @@ App::~App() {
 }
 void App::displays(const std::vector<Rect> &areas) {
     p->swim.setup(areas);
-    p->edge = 0;
+    if (p->page == Page::Alignment) p->show(Page::Alignment);
 }
 void App::metrics(Stats samples) {
     p->stats = samples;
+    if (samples.networkReset) {
+        p->networkSamples = 0;
+        for (auto &item : p->history)
+            item.up = item.down = 0;
+    } else
+        p->networkSamples = std::min(60, p->networkSamples + 1);
+    p->samples = std::min(60, p->samples + 1);
     std::rotate(p->history.begin(), p->history.begin() + 1, p->history.end());
     p->history.back() = samples;
-
-    p->swim.makeIcon(p->s);
 }
 void App::tick(double dt) {
     p->step(dt);
 }
+void App::input(Activity activity) {
+    auto &swim = p->swim;
+    swim.idle = activity.idle;
+    swim.charging = activity.charging;
+    swim.reduced = activity.reduced;
+    swim.typing = activity.typing;
+    p->suspended = activity.suspended;
+    if (activity.suspended || activity.reduced) swim.autoQueued = false;
+    if (!hidden() && !suspended())
+        swim.pointer({double(activity.x), double(activity.y)}, activity.down);
+    if (suspended()) swim.body.visible = swim.food.visible = false;
+}
+bool App::suspended() const {
+    return p->suspended;
+}
+bool App::refreshIcon(double time) {
+    if (!p->s.animateIcon || p->swim.reduced || hidden() || suspended() ||
+        time - p->lastIcon < (p->s.eco ? .45 : .20))
+        return false;
+    p->lastIcon = time;
+    p->swim.makeIcon(p->s);
+    return true;
+}
+void App::quickMenu() {
+    p->show(Page::Quick);
+}
+void App::dismiss() {
+    if (p->page == Page::Alignment) p->show(Page::Home);
+}
 bool App::hidden() const {
-    return p->hide;
+    return p->hide && p->swim.alignEdge < 0;
 }
 bool App::quitting() const {
     return p->quit;
 }
 int App::fps() const {
-    return p->hide ? 1 : p->s.eco ? 24 : 48;
+    return hidden() || suspended() ? 1 : p->s.eco ? 24 : 48;
 }
 const Surface &App::whale() const {
     return p->swim.body;

@@ -141,7 +141,7 @@ void run() {
           "{\"messages\":[" + gemini("a", 12) + "," + gemini("b", 8) + "," + gemini("c", 5) + "]}");
     write(openai, codex(240, 90, 60), true);
     write(anthropic, claude(9), true);
-    expect(watcher, {{2, 30, 32, 0, 2390}, {0, 0, 50, 0, 630}}, "partial line and cached increments");
+    expect(watcher, {{2, 30, 32, 0, 190, 1100, 1100}, {0, 0, 50, 0, 30, 300, 300}}, "partial line and cached increments");
 
     // Replacing and then moving the same logical session must not replay its history.
     const auto saved = openai.parent_path() / "saved.tmp";

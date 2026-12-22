@@ -12,26 +12,34 @@ inline constexpr int required[] = {1, 4, 8, 14, 21, 30, 40};
 inline constexpr int companionID[] = {3, 1, 2, 0, 5, 4, 6};
 inline constexpr int price[] = {3, 5, 8, 12, 7, 6, 10, 12, 7, 9};
 inline constexpr int milestones[] = {1, 5, 20, 50, 75, 100};
+inline constexpr int growthWidths[] = {68, 88, 112, 140, 150, 168};
 inline constexpr int dropInterval[] = {0, 1000, 5000, 20000};
+inline constexpr Color mixColors[] = {0xef956d, 0x67c8ff, 0xbb98ff, 0xbac9d9,
+                                      0xffe5ac, 0x69ddac, 0xff93b6};
 constexpr int threshold(int lv) {
-    int n = lv - 1;
+    int n = std::clamp(lv, 1, 100) - 1;
     return 24 * n + 12 * n * n / 5;
 }
 constexpr std::uint64_t maxCount = 1000000000000000ULL;
 struct Profile {
     int xp = 0, hat = 0, dye = 0;
+    std::string name = "Mochi";
+    int species = 0, born = 0, form = 0, route = 0, bond = 0;
+    std::uint32_t seed = 0;
+    std::uint64_t totalTokens = 0;
     int level() const {
         int l = 1;
         while (l < 100 && xp >= threshold(l + 1))
             ++l;
         return l;
     }
-    int stage() const {
-        return int(std::upper_bound(milestones, milestones + 6, level()) - milestones) - 1;
-    }
+    int stage() const { return form; }
+    int nextStage() const { return std::min(form + 1, 5); }
+    bool pending() const { return form < 5 && xp >= threshold(milestones[form + 1]); }
 };
 struct Day {
-    int date = 0, plays = 0, sessions = 0, catches = 0, snacks = 0;
+    int date = 0, plays = 0, sessions = 0, catches = 0, snacks = 0, badges = 0, xp = 0;
+    bool huntWon = false;
     Tokens counts;
     std::uint64_t fresh() const {
         return std::accumulate(counts.fresh.begin(), counts.fresh.end(), std::uint64_t(0));
@@ -39,28 +47,67 @@ struct Day {
     int tokenXP() const {
         return fresh() ? 50 + std::min(320, int(std::round(std::sqrt(fresh() / 10.0)))) : 0;
     }
+    int untilXP() const {
+        if (!fresh()) return 1;
+        int bonus = tokenXP() - 50;
+        return bonus == 320 ? 0 : 10 * bonus * (bonus + 1) + 3 - int(fresh());
+    }
+    int catchXP() const { return 11 * std::min(catches, 5) + catches; }
+    int nextCatchXP() const { return catches < 5 ? 12 : 1; }
+    int activityXP() const {
+        return tokenXP() + catchXP() + plays * 5 + sessions * 20 + snacks * 15 + (huntWon ? 15 : 0);
+    }
 };
 struct State {
-    std::array<Profile, 6> pod{};
+    std::vector<Profile> pod{Profile{}};
+    int index = 0, partner = -1, workDays = 0, focusCount = 0, achievements = 0;
     int kind = 0, region = 0, owned = 0, dismissed = 0, pace = 1, size = 1, drop = 2;
+    int growthMode = 0, skin = 0, opacity = 3, lane = 0, nearby = 0, typing = 1, afterCross = 0;
+    int reading = 1, counter = 1, corner = 0;
+    int lastHunt = 0, bestHunt = 0, lastHearts = 0, bestHearts = 0;
     bool ko = false, grow = false, click = true, automatic = true, react = true, light = false,
-         freeSwim = true, eco = false;
+         freeSwim = true, eco = false, ambientPlay = false, barLevel = true, showXP = true,
+         animateIcon = true;
+    bool autoEvolve = true, tint = true, quietEvolution = false, showTotals = false, showMix = false;
+    bool levelUp = false, evolved = false; // Consumed by the animation loop, never persisted.
     unsigned sources = 0;
     std::uint64_t distance = 0, spent = 0;
     Day today;
-    std::map<std::string, int> shifts;
-    Profile &active() { return pod[kind]; }
-    const Profile &active() const { return pod[kind]; }
+    std::map<int, Day> recent; // Other local calendar days, keyed by ordinal.
+    std::map<std::string, int> shifts, scales;
+    Profile &active() { return pod[index]; }
+    const Profile &active() const { return pod[index]; }
     std::uint64_t pearls() const { return distance / 1000 - spent; }
+    int bestLevel() const;
     int unlocked() const;
     int friends() const;
     void midnight();
+    void rollDay(int ordinal);
+    Counts mix() const;
+    Color accent() const;
+    void begin();
+    int displayStage() const { return !grow ? 2 : growthMode == 3 ? 0 : active().stage(); }
+    double widthForMode(int mode) const;
+    double width() const { return widthForMode(growthMode); }
+    bool canAdopt() const { return grow && bestLevel() >= 50; }
+    void setSpecies(int species);
+    bool select(int i);
+    bool adopt(const std::string &name, int species);
+    bool rename(const std::string &name);
+    void advance();
+    bool evolve(int stage, int route);
     int earn(int xp);
     int play();
+    int focus();
+    int completeHunt(int score);
     int catchFood();
     int consume(Tokens t);
     bool equip(int item);
     bool load(const fs::path &folder); // false preserves invalid or newer state
-    bool save(const fs::path &folder) const;
+    bool save(const fs::path &folder);
+
+  private:
+    // Only populated between a successful v1 load and the first successful v2 save.
+    std::string originalV1;
 };
 } // namespace drift

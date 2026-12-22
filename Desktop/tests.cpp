@@ -1,4 +1,6 @@
 #include "internal.hpp"
+#include "play_tests.hpp"
+#include "native.hpp"
 #include <fstream>
 #include <iostream>
 #include <set>
@@ -44,6 +46,7 @@ void checkPanel(const Panel &panel) {
         assert(b.x >= 0 && b.y >= 0 && b.x + b.w <= panelW && b.y + b.h <= panelH);
     }
 }
+#include "growth_tests.hpp"
 void dashboard() {
     Sandbox h;
     assert(commandLine({"--smoke-test", "ignored"}, h.dir) == 64);
@@ -76,6 +79,13 @@ void dashboard() {
     app.choose(AlignMore);
     app.choose(NextEdge);
     app.choose(AlignLess);
+    app.choose(ScaleMore);
+    app.choose(Preview);
+    app.tick(.02);
+    app.choose(SaveAlign);
+    app.choose(Alignment);
+    app.choose(AlignReset);
+    app.dismiss();
     app.choose(Click);
     app.tick(.05);
     assert(app.whale().hits.empty());
@@ -92,7 +102,7 @@ void dashboard() {
     State saved;
     assert(saved.load(h.dir));
     assert(saved.kind == 4 && saved.grow && saved.active().xp == 20);
-    assert(saved.shifts.size() == 2 && !saved.click);
+    assert(saved.shifts.size() == 2 && saved.scales.size() == 1 && !saved.click);
     std::ofstream(h.dir / "state.json") << "{\"version\":77}";
     {
         App protectedData(h.dir, h.dir, false, h);
@@ -103,6 +113,158 @@ void dashboard() {
     std::getline(in, line);
     assert(line == "{\"version\":77}");
 }
+bool hasLabel(const Panel &panel, const std::string &needle) {
+    return std::any_of(panel.texts.begin(), panel.texts.end(),
+                       [&](const Text &t) { return t.value.find(needle) != std::string::npos; });
+}
+void readingTests() {
+    Pulse pulse;
+    Tokens first, second;
+    first.fresh[0] = 3;
+    first.cached[1] = 10;
+    second.fresh[5] = 14;
+    assert(!mealSource(0, first.fresh, 5000));
+    assert(mealSource(4997, first.fresh, 5000) == 1);
+    assert(mealSource(4999, second.fresh, 5000) == 16);
+    assert(!mealSource(4999, second.fresh, 0));
+    pulse.push(first, 5);
+    pulse.advance(59);
+    pulse.push(second, 0);
+    assert(pulse.chart().front() == 3 && pulse.chart().back() == 14 &&
+           total(pulse.minute.cached) == 10);
+    pulse.advance(1);
+    assert(total(pulse.minute.fresh) == 14 && !total(pulse.minute.cached) && pulse.hour == 17);
+    pulse.advance(3540);
+    assert(pulse.hour == 14 && total(pulse.session.fresh) == 17 && !total(pulse.minute.fresh));
+    pulse.advance(60);
+    assert(!pulse.hour && pulse.history.empty() && total(pulse.session.cached) == 10);
+
+    ActivityClock input;
+    input.update(10, 420, 410, false, false, 0);
+    assert(!input.sample.idle && !input.sample.typing);
+    input.update(11, 420, 410, false, false, 0);
+    assert(input.sample.typing);
+    input.update(14, 420, 410, false, false, 3);
+    assert(input.sample.idle && !input.sample.typing);
+    auto box = statusRect(2, {-200, 0, 600, 500}, 140, 26);
+    assert(box.x == -192 && box.y == 466 && !obscures(box, input.sample, {}));
+    assert(obscures(box, {-185, 470}, {}));
+    assert(obscures(box, input.sample, {-120, 100, 368, 476}));
+    assert(whaleSong().size() == 88244);
+}
+void desktopRoutes() {
+    struct MockHost : Sandbox {
+        int sounds = 0;
+        void song() override { ++sounds; }
+    } h;
+    State initial;
+    initial.midnight();
+    initial.begin();
+    initial.earn(threshold(50));
+    initial.quietEvolution = true;
+    initial.sources = 16;
+    initial.distance = 4999;
+    assert(initial.save(h.dir));
+    App app(h.dir, h.dir, false, h);
+    app.displays({{0, 0, 1280, 800}, {1280, 120, 1440, 900}});
+    app.input({350, 300});
+    app.metrics({.42, .63, 1000, 9000, 16});
+    app.tick(.02);
+    assert(hasLabel(app.readings(), "CPU 42%") && hasLabel(app.readings(), "Lv.50"));
+    assert(app.panel().hit(260, 56) == ProfilePage);
+    auto press = [&](int id) {
+        auto &panel = app.panel();
+        checkPanel(panel);
+        assert(std::any_of(panel.buttons.begin(), panel.buttons.end(),
+                           [=](auto &b) { return b.id == id; }));
+        app.choose(id);
+        checkPanel(app.panel());
+    };
+    press(Settings);
+    press(Bar);
+    press(BarReading);
+    assert(hasLabel(app.readings(), "RAM 63%"));
+    press(BarCounter);
+    assert(hasLabel(app.readings(), "/min"));
+    for (int i = 0; i < 4; ++i)
+        press(BarCorner);
+    assert(!app.readings().background.w);
+    press(BarCorner);
+    press(Back);
+    press(Swimming);
+    press(Free);
+    press(Interval);
+    press(Nearby);
+    press(IdleMove);
+    press(Typing);
+    press(Back);
+    press(Sources);
+    press(Bridge);
+    press(Back);
+    press(Back);
+    press(Home);
+    press(TokensPage);
+    press(RangeID + 2);
+    press(TokenChart);
+    assert(hasLabel(app.panel(), "5000 tokens"));
+    press(Back);
+    press(Home);
+    press(NetworkPage);
+    app.metrics({.1, .2, 0, 0, 16, 0, 0, true});
+    app.metrics({.3, .4, 800, 700, 16});
+    assert(hasLabel(app.panel(), "800B/s"));
+    press(DetailID);
+    press(DetailID + 1);
+    press(Home);
+    press(Play);
+    press(HowTo);
+    press(Back);
+    press(Focus50);
+    assert(hasLabel(app.readings(), "50:00"));
+    press(Stop);
+    press(Play);
+    press(Moves);
+    press(MoveID + 6);
+    assert(h.sounds == 1 && app.closeRequested());
+    app.overview();
+    press(Play);
+    press(FishHunt);
+    assert(app.closeRequested());
+    app.tick(.1);
+    assert(app.food().visible && hasLabel(app.readings(), "Catch"));
+    app.overview();
+    press(Play);
+    press(EndGame);
+    press(Hearts);
+    app.tick(.2);
+    assert(hasLabel(app.readings(), "♥"));
+    app.overview();
+    press(Toggle);
+    app.overview();
+    press(Settings);
+    press(Alignment);
+    app.tick(.1);
+    assert(app.whale().visible);
+    app.dismiss();
+    app.tick(.1);
+    assert(!app.food().visible && !app.whale().visible && app.hidden());
+    app.overview();
+    press(Toggle);
+    Activity suspended;
+    suspended.suspended = true;
+    app.input(suspended);
+    app.tick(.1);
+    assert(!app.whale().visible && app.corner() == 4);
+    app.input({350, 300});
+    app.tick(.1);
+    assert(app.whale().visible && app.corner() == 0);
+    app.quickMenu();
+    press(Settings);
+    press(About);
+    press(Back);
+    press(Update);
+}
+
 void rewards() {
     State s;
     Tokens t;
@@ -129,7 +291,7 @@ void rewards() {
     assert(s.today.tokenXP() == 370);
     s.earn(30000);
     assert(s.unlocked() == 6 && s.friends() == 127 && s.region == 6 && s.active().level() == 100);
-    s.kind = 3;
+    assert(s.adopt("Mori", 3));
     assert(s.unlocked() == 6 && s.active().level() == 1);
     for (int i = 0; i < 5; i++)
         assert(s.catchFood() == 12);
@@ -200,8 +362,12 @@ void updates() {
 }
 } // namespace
 int main() {
+    readingTests();
+    desktopRoutes();
     rewards();
     updates();
+    growthTests();
+    drift::playTests();
     dashboard();
     swim();
     std::cout << "State, menus, routes, catches and update detection passed.\n";
