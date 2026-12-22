@@ -22,8 +22,7 @@
       journey = Journey(prefs: prefs, clock: { date })
       let tabs = DriftTabs(self)
       func viewTab(_ i: Int, _ name: String) {
-        tabs.tabs.selectedSegment = i
-        tabs.switchPage()
+        tabs.select(i)
         capture(tabs, name)
       }
       viewTab(1, "welcome")

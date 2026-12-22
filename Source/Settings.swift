@@ -10,6 +10,23 @@ extension SwiftWhale {
 }
 final class Settings: NSObject, NSWindowDelegate {
   unowned let app: SwiftWhale
+  static let choices: [(title: String, key: String, values: [String], tags: [Int])] = [
+    ("Species", "species", species, Array(species.indices)),
+    ("Color", "skin", ["Natural", "Jade", "Lilac", "Coral", "Glacier"], [0, 1, 2, 3, 4]),
+    ("Size", "size", ["75%", "100%", "135%", "160%"], [75, 100, 135, 160]),
+    ("Opacity", "alpha", ["55%", "72%", "88%", "100%"], [55, 72, 88, 100]),
+    ("Nearby life", "fish", ["While charging", "Always", "Never"], [0, 1, 2]),
+    ("Swim path", "lane", ["Bottom", "Near the bottom", "Top", "Free swim"], [0, 1, 2, 3]),
+    ("Base speed", "pace", ["Slow  ×0.65", "Normal  ×1", "Fast  ×1.4"], [65, 100, 140]),
+    (
+      "After crossing", "interval",
+      [
+        "Turn back", "Rest for 10 seconds", "Rest for a minute", "Rest for 3 minutes",
+        "Rest for 10 minutes",
+      ], [0, 10, 65, 180, 600]
+    ),
+    ("While typing", "mode", ["Keep swimming", "Fade", "Dive"], [0, 1, 2]),
+  ]
   let window = dialog(tr("Drift  ·  Settings", "Drift  ·  설정"), 488, 662)
   let check = NSButton(title: "", target: nil, action: nil)
   let automatic = NSButton(
@@ -48,23 +65,7 @@ final class Settings: NSObject, NSWindowDelegate {
     sky.addSubview(languagePicker)
     preview.imageScaling = .scaleProportionallyUpOrDown
     root.addSubview(preview)
-    let rows: [(String, String, [String], [Int])] = [
-      ("Species", "species", species, Array(species.indices)),
-      ("Color", "skin", ["Natural", "Jade", "Lilac", "Coral", "Glacier"], [0, 1, 2, 3, 4]),
-      ("Size", "size", ["75%", "100%", "135%", "160%"], [75, 100, 135, 160]),
-      ("Opacity", "alpha", ["55%", "72%", "88%", "100%"], [55, 72, 88, 100]),
-      ("Nearby life", "fish", ["While charging", "Always", "Never"], [0, 1, 2]),
-      ("Swim path", "lane", ["Bottom", "Near the bottom", "Top", "Free swim"], [0, 1, 2, 3]),
-      ("Base speed", "pace", ["Slow  ×0.65", "Normal  ×1", "Fast  ×1.4"], [65, 100, 140]),
-      (
-        "After crossing", "interval",
-        [
-          "Turn back", "Rest for 10 seconds", "Rest for a minute", "Rest for 3 minutes",
-          "Rest for 10 minutes",
-        ], [0, 10, 65, 180, 600]
-      ),
-      ("While typing", "mode", ["Keep swimming", "Fade", "Dive"], [0, 1, 2]),
-    ]
+    let rows = Self.choices
     var y = 465.0
     for (title, key, values, tags) in rows {
       label(root, local(title), 29, y + 2, 160)
@@ -133,57 +134,28 @@ final class Settings: NSObject, NSWindowDelegate {
     updateNote.font = .systemFont(ofSize: 11)
     refreshUpdates()
     let growth = NSButton(
-      title: tr("Whale Journey…", "고래의 여정…"), target: app, action: #selector(SwiftWhale.openJourney)
+      title: tr("Journey…", "여정…"), target: app, action: #selector(SwiftWhale.openJourney)
     )
-    growth.frame = CGRect(x: 22, y: 13, width: 160, height: 32)
+    growth.frame = CGRect(x: 15, y: 13, width: 96, height: 32)
     root.addSubview(growth)
     let bar = NSButton(
-      title: tr("Menu bar & food…", "메뉴 막대 및 먹이…"), target: app,
+      title: tr("Menu bar…", "메뉴 막대…"), target: app,
       action: #selector(SwiftWhale.barOptions))
-    bar.frame = CGRect(x: 184, y: 13, width: 168, height: 32)
+    bar.frame = CGRect(x: 111, y: 13, width: 109, height: 32)
+    let align = NSButton(
+      title: tr("Display alignment…", "모니터 연결 높이…"), target: app,
+      action: #selector(SwiftWhale.alignDisplays))
+    align.frame = CGRect(x: 220, y: 13, width: 158, height: 32)
+    root.addSubview(align)
     root.addSubview(bar)
     let done = NSButton(
       title: tr("Done", "완료"), target: window, action: #selector(NSWindow.performClose(_:)))
     done.keyEquivalent = "\r"
-    done.frame = CGRect(x: 369, y: 13, width: 94, height: 32)
+    done.frame = CGRect(x: 378, y: 13, width: 91, height: 32)
     root.addSubview(done)
   }
   @objc func changeLanguage() {
-    let korean = languagePicker.indexOfSelectedItem == 1
-    guard korean != DriftLanguage.korean else { return }
-    DriftLanguage.setKorean(korean, prefs: app.prefs)
-    // Rebuild open controls without restarting the simulation or dropping an unfinished name.
-    if let book = app.logbook {
-      let new = Logbook(app)
-      new.tabs.selectedSegment = book.page
-      new.previewRoute = book.previewRoute
-      new.previewStage = book.previewStage
-      new.build()
-      if let name = book.name { new.name?.stringValue = name.stringValue }
-      if let adoption = book.adoption { new.adoption?.stringValue = adoption.stringValue }
-      if let index = book.speciesList?.indexOfSelectedItem, index >= 0 {
-        new.speciesList?.selectItem(at: index)
-      }
-      new.window.setFrameOrigin(book.window.frame.origin)
-      if book.window.isVisible { new.window.orderFront(nil) }
-      book.window.delegate = nil
-      book.window.close()
-      app.logbook = new
-    }
-    if let vc = app.popover?.contentViewController, let old = vc.view as? DriftTabs {
-      let tabs = DriftTabs(app)
-      tabs.select(old.tabs.selectedSegment)
-      vc.view = tabs
-    }
-    let fresh = Settings(app)
-    fresh.window.setFrameOrigin(window.frame.origin)
-    app.settings = fresh
-    fresh.updatePreview()
-    fresh.refreshLogin()
-    if window.isVisible { fresh.window.makeKeyAndOrderFront(nil) }
-    window.delegate = nil
-    window.close()
-    app.updateBar()
+    app.changeLanguage(korean: languagePicker.indexOfSelectedItem == 1)
   }
   @objc private func changeAutomatic() {
     app.updates.setAutomatic(automatic.state == .on)
@@ -242,48 +214,18 @@ final class Settings: NSObject, NSWindowDelegate {
   @objc func change(_ c: NSButton) {
     guard let key = c.identifier?.rawValue else { return }
     let value = (c as? NSPopUpButton)?.selectedItem?.tag ?? c.state.rawValue
-    if key == "skin" && app.growing {
-      if value >= 5 {
-        guard ShopItem.colors.indices.contains(value - 5) else { return }
-        let dye = ShopItem.colors[value - 5]
-        if app.journey.owns(dye) && !app.journey.equipped(dye) { app.shopUse(dye) }
-        return
+    app.changeSetting(key, value)
+  }
+  func syncChoices() {
+    for case let b as NSButton in window.contentView!.subviews {
+      guard let key = b.identifier?.rawValue else { continue }
+      if let popup = b as? NSPopUpButton {
+        popup.selectItem(withTag: app.prefs.integer(forKey: key))
+      } else if ["animate", "react", "number"].contains(key) {
+        b.state = app.prefs.bool(forKey: key) ? .on : .off
       }
-      if let dye = app.journey.dye { app.shopUse(dye) }
-    }
-    if key == "species" && app.growing {
-      app.journey.setSpecies(value)
-      app.applyProfile()
-    } else {
-      app.prefs.set(value, forKey: key)
-    }
-    if key == "mode" { app.prefs.set(value != 0, forKey: "focus") }
-    if key == "species" && !app.growing { app.cancelPlay() }
-    let lane = app.lane
-    app.configure()
-    app.depth = 47 * app.base + app.rest * 34
-    if app.swimming && lane != app.lane && !app.chasing {
-      app.game = 0
-      app.queued = 0
-      app.sprayImage = nil
-      app.resume(at: app.positionNow, time: now())
     }
     updatePreview()
-    if key == "skin" { app.refreshJourney() }
-    if key == "animate" || key == "number" {
-      app.monitor()
-      return
-    }
-    app.focus = 0
-    app.keyAt = now()
-    app.diving = 0
-    if app.swimming {
-      app.sample()
-      if key == "size" { app.scale = app.target }
-    } else if !app.paused {
-      app.first = true
-      app.restart(0.1)
-    }
   }
   func refreshLogin() {
     let s = SMAppService.mainApp.status
@@ -321,6 +263,92 @@ final class Settings: NSObject, NSWindowDelegate {
       alert.addButton(withTitle: tr("OK", "확인"))
       alert.addButton(withTitle: tr("Open Login Items", "로그인 항목 열기"))
       if alert.runModal() == .alertSecondButtonReturn { openLogin() }
+    }
+  }
+}
+
+extension SwiftWhale {
+  func changeLanguage(korean: Bool) {
+    guard korean != DriftLanguage.korean else { return }
+    DriftLanguage.setKorean(korean, prefs: prefs)
+    // Rebuild open controls without restarting the simulation or dropping an unfinished name.
+    if let book = logbook {
+      let new = Logbook(self)
+      new.tabs.selectedSegment = book.page
+      new.previewRoute = book.previewRoute
+      new.previewStage = book.previewStage
+      new.build()
+      if let name = book.name { new.name?.stringValue = name.stringValue }
+      if let adoption = book.adoption { new.adoption?.stringValue = adoption.stringValue }
+      if let index = book.speciesList?.indexOfSelectedItem, index >= 0 {
+        new.speciesList?.selectItem(at: index)
+      }
+      new.window.setFrameOrigin(book.window.frame.origin)
+      if book.window.isVisible { new.window.orderFront(nil) }
+      book.window.delegate = nil
+      book.window.close()
+      logbook = new
+    }
+    if let vc = popover?.contentViewController, let old = vc.view as? DriftTabs {
+      old.reload()
+    }
+    if let window = settings?.window {
+      let fresh = Settings(self)
+      fresh.window.setFrameOrigin(window.frame.origin)
+      settings = fresh
+      fresh.updatePreview()
+      fresh.refreshLogin()
+      if window.isVisible { fresh.window.makeKeyAndOrderFront(nil) }
+      window.delegate = nil
+      window.close()
+    }
+    updateBar()
+  }
+  func changeSetting(_ key: String, _ value: Int) {
+    if key == "skin" && growing {
+      if value >= 5 {
+        guard ShopItem.colors.indices.contains(value - 5) else { return }
+        let dye = ShopItem.colors[value - 5]
+        if journey.owns(dye) && !journey.equipped(dye) { shopUse(dye) }
+        return
+      }
+      if let dye = journey.dye { shopUse(dye) }
+    }
+    if key == "species" && growing {
+      journey.setSpecies(value)
+      applyProfile()
+    } else {
+      prefs.set(value, forKey: key)
+    }
+    if key == "mode" { prefs.set(value != 0, forKey: "focus") }
+    if key == "species" && !growing { cancelPlay() }
+    let oldLane = lane
+    configure()
+    depth = 47 * base + rest * 34
+    if swimming && oldLane != lane && !chasing && !aligning {
+      game = 0
+      queued = 0
+      sprayImage = nil
+      resume(at: positionNow, time: now())
+    }
+    settings?.syncChoices()
+    if key == "skin" { refreshJourney() }
+    if key == "animate" || key == "number" {
+      monitor()
+      return
+    }
+    focus = 0
+    keyAt = now()
+    diving = 0
+    if swimming {
+      if key == "size" && game == 0 && !holding && !aligning {
+        resume(at: positionNow, time: now())
+      }
+      sample()
+      if key == "size" { scale = target }
+    } else if !paused {
+      first = true
+      restart(0.1)
     }
   }
 }

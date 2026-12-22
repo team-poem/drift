@@ -72,7 +72,22 @@ final class Surface: NSView {
   override func mouseUp(with e: NSEvent) { app?.handle(e) }
   override func mouseDragged(with e: NSEvent) { app?.handle(e) }
 }
-func floatingPanel() -> NSPanel {
+enum OverlayRole {
+  case swimmer, food, guide
+
+  // Keep the cursor unobstructed. Reserve the two levels directly below it
+  // so a new swimmer panel on a second display cannot cover a falling meal.
+  var level: NSWindow.Level {
+    let cursor = Int(CGWindowLevelForKey(.cursorWindow))
+    switch self {
+    case .swimmer: return NSWindow.Level(rawValue: cursor - 2)
+    case .food: return NSWindow.Level(rawValue: cursor - 1)
+    case .guide: return .floating
+    }
+  }
+}
+
+func floatingPanel(_ role: OverlayRole) -> NSPanel {
   let w = NSPanel(
     contentRect: CGRect(x: 0, y: 0, width: 112, height: 60),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -81,17 +96,22 @@ func floatingPanel() -> NSPanel {
   w.hasShadow = false
   w.ignoresMouseEvents = true
   w.hidesOnDeactivate = false
-  w.level = .floating
+  w.level = role.level
   w.animationBehavior = .none
   w.sharingType = .none
-  w.collectionBehavior = [.moveToActiveSpace, .fullScreenNone, .ignoresCycle, .transient]
+  w.collectionBehavior =
+    role == .guide
+    ? [.moveToActiveSpace, .fullScreenNone, .ignoresCycle, .transient]
+    : [
+      .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle, .stationary,
+    ]
   w.becomesKeyOnlyIfNeeded = true
   return w
 }
 extension SwiftWhale {
   func panel(at i: Int, create: Bool) -> NSPanel? {
     if windows[i] == nil && create {
-      let w = floatingPanel()
+      let w = floatingPanel(.swimmer)
       let v = Surface(frame: w.contentView!.bounds)
       v.app = self
       v.layer = CALayer()
@@ -120,7 +140,9 @@ extension SwiftWhale {
       let old = prefs.persistentDomain(forName: "local.drift.pixelwhale") ?? [:]
       let existing = prefs.persistentDomain(forName: id) ?? [:]
       for (key, value) in old
-      where existing[key] == nil && (keys.contains(key) || key.hasPrefix("alignment-v1-")) {
+      where existing[key] == nil
+        && (keys.contains(key) || key.hasPrefix("alignment-v1-") || key.hasPrefix("alignment-v2-"))
+      {
         prefs.set(value, forKey: key)
       }
       prefs.set(true, forKey: "importedLocalPreferences")
@@ -178,6 +200,23 @@ extension SwiftWhale {
     return false
   }
   @objc func change(_ n: Notification) {
+    if n.name == NSWorkspace.activeSpaceDidChangeNotification {
+      // Switching desktops is not a new swim. Never reset an in-flight meal,
+      // the pending queue, or the sampling history just because focus moved.
+      if aligning {
+        calibration?.window.close()
+        return
+      }
+      let wasDragging = dragging
+      releasePointer()
+      if wasDragging && swimming && !displays.isEmpty { resume(at: positionNow, time: now()) }
+      return
+    }
+    if n.name == NSApplication.didChangeScreenParametersNotification,
+      swimming, !aligning, !blocked(), refreshVisibleFrames(NSScreen.screens)
+    {
+      return
+    }
     calibration?.window.close()
     switch n.name {
     case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification: sleeping = true
@@ -198,8 +237,10 @@ extension SwiftWhale {
     restart(1.3)
   }
   func blocked() -> Bool {
-    NSApp.currentSystemPresentationOptions.contains(.fullScreen)
-      || CGDisplayIsInMirrorSet(CGMainDisplayID()) != 0
+    return NSScreen.screens.contains { screen in
+      let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32
+      return CGDisplayIsInMirrorSet(id ?? CGMainDisplayID()) != 0
+    }
   }
   func restart(_ delay: Double) {
     // A hidden whale can have a new request queued. Never replay an interrupted game for XP.
@@ -225,7 +266,16 @@ extension SwiftWhale {
     }
     timer?.tolerance = min(delay * 0.1, 4)
   }
+  // Lane and size affect the crossing anchor, even when no screen changed.
+  // Never reload over edits being previewed in the calibration window.
+  func refreshDisplayGuides() {
+    guard !aligning, !displayLinks.isEmpty else { return }
+    loadAlignment()
+    if !chasing, let link = connection(screenIndex, next) { pass = link.passage(from: screenIndex) }
+  }
   func configure() {
+    let oldLane = lane
+    let oldBase = base
     func int(_ key: String, _ allowed: ClosedRange<Int>) -> Int {
       min(allowed.upperBound, max(allowed.lowerBound, prefs.integer(forKey: key)))
     }
@@ -253,6 +303,7 @@ extension SwiftWhale {
     dim = prefs.integer(forKey: "mode") == 1
     base = Double(int("size", 75...160)) / 100 * lookState.width / 112
     opacity = Double(int("alpha", 1...100)) / 100
+    if oldLane != lane || oldBase != base { refreshDisplayGuides() }
   }
   func desired() -> Double {
     let pace = react ? 12 + 92 * load : 23

@@ -1,0 +1,218 @@
+import AppKit
+
+extension MenuSheet {
+  private var focusLengths: [Int] { [5, 15, 25, 50] }
+  func lifeControls() {
+    switch route {
+    case .whale:
+      link(tr("Edit", "편집")) { $0.open(.edit) }
+      control("feed", tr("Feed", "먹이 주기"), 17, 161, 150, 35, .accent, symbol: "fish") { $0.play(1) }
+      control("jump", tr("Jump", "점프"), 177, 161, 150, 35, .button, symbol: "water.waves") {
+        $0.play(2)
+      }
+      if app.growing {
+        let xp =
+          w.pending
+          ? tr("Evolve now", "진화 가능")
+          : tr("+\(number(j.dailyXP)) XP today", "오늘 +\(number(j.dailyXP)) XP")
+        row("growth", MenuPage.growth.title, xp, 222) { $0.open(.growth) }
+        row(
+          "shop", MenuPage.shop.title, tr("\(number(j.pearls)) pearls", "진주 \(number(j.pearls))개"),
+          263
+        ) { $0.open(.shop) }
+        row("pod", MenuPage.pod.title, "", 304) { $0.open(.pod) }
+      } else {
+        control("startGrowth", startTitle, 17, 213, 310, 37, .primary) { $0.startGrowth() }
+        row("preview", tr("Preview growth stages", "성장 미리보기"), "", 278) { $0.app.showLog(1) }
+      }
+    case .growth:
+      link(tr("XP details", "XP 상세")) { $0.open(.milestones) }
+      control("journal", tr("Journey", "여정"), 14, 54, 316, 100, .hit, detail: app.levelSummary) {
+        $0.open(.journal)
+      }
+      if let m = app.moveList.first(where: { $0.level > w.level }) {
+        row("nextMove", local(m.name), "Lv. \(m.level)", 204, 35, icon: "sparkles") {
+          $0.open(.play)
+        }
+      } else {
+        row("moves", tr("All moves learned", "모든 동작을 배웠어요"), "", 204, 35, icon: "sparkles") {
+          $0.open(.play)
+        }
+      }
+      let level = Journey.milestones[w.nextStage]
+      row(
+        "evolution", w.pending ? tr("Evolve", "진화하기") : tr("Evolution", "진화"),
+        stageName(w.nextStage) + "  ·  Lv. \(level)", 244, 36, icon: "water.waves",
+        highlight: w.pending
+      ) { $0.app.showLog(1) }
+      control("journalButton", MenuPage.journal.title, 17, 279, 149, 37, .button, symbol: "book") {
+        $0.open(.journal)
+      }
+      control("play", MenuPage.play.title, 177, 279, 150, 37, .button, symbol: "gamecontroller") {
+        $0.open(.play)
+      }
+    case .pod:
+      link(tr("Manage", "관리")) { $0.app.showLog(3) }
+      control("current", w.name, 14, 82, 316, 64, .hit, detail: app.levelSummary) {
+        $0.app.showLog(3)
+      }
+      row(
+        "adopt", tr("Adopt a calf", "새끼 고래 입양"), j.canAdopt ? tr("Adopt", "입양하기") : "Lv. 50", 190,
+        42, arrow: j.canAdopt ? "chevron.right" : "lock.fill"
+      ) { $0.app.showLog(3) }
+      control(
+        "friends", tr("Find friends on the map", "지도에서 친구 찾기"), 17, 279, 310, 37, .button,
+        symbol: "map"
+      ) { $0.open(.map) }
+    case .play:
+      link(tr("How to play", "놀이 방법")) { $0.open(.techniques) }
+      control(
+        "hunt", app.game == 6 ? tr("Stop", "종료") : tr("Start", "시작"), 21, 113, 87, 30, .primary
+      ) { $0.play(6) }
+      row(
+        "signature", local(signatureName(app.kind)), speciesName(app.kind), 184, 38,
+        icon: "water.waves", arrow: "play.fill"
+      ) { $0.play(4) }
+      let food = habitatFoodName(app.habitat)
+      row(
+        "drop", tr("Drop " + food.lowercased(), food + " 떨어뜨리기"), regionName(app.habitat), 223, 38,
+        icon: "food", arrow: "play.fill"
+      ) { $0.play(5) }
+      row(
+        "hearts", app.game == 3 ? tr("Stop Hearts", "하트 놀이 종료") : tr("Hearts", "하트 놀이"),
+        tr("20s", "20초"), 262, 38, icon: "heart.fill",
+        arrow: app.game == 3 ? "stop.fill" : "play.fill"
+      ) { $0.play(3) }
+      let moves = app.moveList
+      let unlocked = app.growing ? moves.filter { $0.level <= w.level }.count : 0
+      row(
+        "moves", tr("Moves", "배운 동작"), app.growing ? "\(unlocked) / \(moves.count)" : startTitle,
+        301, 38, icon: "sparkles", arrow: "chevron.down"
+      ) { sheet in
+        guard sheet.app.growing else {
+          sheet.open(.whale)
+          return
+        }
+        sheet.pick(
+          "moves", moves.map { "Lv. \($0.level)    " + local($0.name) }, -1, available: unlocked
+        ) { menu, index in
+          menu.app.popover?.close()
+          menu.app.performMove(index + 1)
+        }
+      }
+    case .focus:
+      for (i, m) in focusLengths.enumerated() {
+        control(
+          "minutes\(m)", tr("\(m) min", "\(m)분"), 21 + 75.5 * Double(i), 176, 75, 34, .segment,
+          highlight: nav.minutes == m, enabled: app.deadline == 0
+        ) { $0.nav.minutes = m }
+      }
+      control(
+        "startTimer", app.deadline > 0 ? tr("Cancel timer", "타이머 취소") : tr("Start focus", "집중 시작"),
+        20, 270, 304, 42, .primary
+      ) { sheet in
+        sheet.app.setTimer(minutes: sheet.app.deadline > 0 ? 0 : sheet.nav.minutes)
+      }
+    case .guide:
+      link(tr("Companions", "친구 관리")) { $0.app.showLog(2) }
+      for (i, k) in Journey.discoveryOrder.enumerated() {
+        let found = j.discoveries.contains(k)
+        let whereFound = found ? regionName(i) : discoveryRequirement(i)
+        row(
+          "friend\(i)", creatureName(k), whereFound, 110 + Double(i) * 32, 32,
+          icon: found ? "checkmark.circle.fill" : "lock.fill", arrow: "",
+          highlight: found && w.companion == k && app.partner < 0
+        ) { $0.app.showLog(2) }
+      }
+    default: break
+    }
+  }
+  func drawLife() {
+    switch route {
+    case .whale:
+      line(app.growing ? w.name : speciesName(app.kind), 20, 62, 21, .bold, .white, 0, 155)
+      line(
+        app.growing
+          ? stageName(w.stage) + "  ·  " + regionName(app.habitat) : tr("Growth off", "성장 꺼짐"), 21,
+        85, 12, .medium, rgb(0xcbe7f7), 0, 155)
+      drawIcon(whale, .init(x: 251, y: 72), 138)
+      if app.growing {
+        line("Lv. \(w.level)", 21, 110, 12, .bold, mint)
+        line(xp, 323, 110, 12, .medium, .white, 1)
+        levelMeter(.init(x: 21, y: 124, width: 302, height: 5), w, app.rewards.visible(at: now()))
+        divider(242)
+        divider(283)
+      } else {
+        hint(tr("Growth unlocks the shop, moves and maps.", "키우기를 시작하면 상점과 동작, 지도가 열려요."), 310)
+      }
+    case .growth:
+      line("Lv. \(w.level)", 21, 78, 23, .bold, ink)
+      line(xp + "    ›", 323, 79, 14, .semibold, teal, 1)
+      meterBar(
+        .init(x: 21, y: 101, width: 302, height: 7), Double(w.levelXP) / Double(max(w.nextXP, 1)),
+        teal)
+      let rest = number(w.nextXP - w.levelXP)
+      line(
+        w.level == 100
+          ? tr("Max level", "최고 레벨")
+          : tr("\(rest) XP to level \(w.level+1)", "레벨 \(w.level+1)까지 \(rest) XP"), 21, 130, 12,
+        .medium, sub)
+      line(
+        tr("+\(number(j.dailyXP)) XP today", "오늘 +\(number(j.dailyXP)) XP"), 323, 130, 12,
+        .semibold, teal, 1)
+      divider(154)
+      line(tr("Next goals", "다음 목표"), 21, 175, 12, .semibold, sub)
+      divider(223)
+    case .pod:
+      line(tr("Active whale", "키우는 고래"), 21, 72, 12, .medium, sub)
+      drawIcon(whale, .init(x: 68, y: 113), 98)
+      line(w.name, 135, 102, 16, .bold, ink, 0, 158)
+      line("Lv. \(w.level)  ·  " + speciesName(app.kind), 135, 127, 12, .medium, sub, 0, 182)
+      glyph("chevron.right", 319, 111, 11, sub)
+      divider(157)
+      hint(
+        j.canAdopt
+          ? tr("Choose your next calf in Manage.", "관리에서 새끼 고래의 이름과 종류를 골라 보세요.")
+          : tr("Reach level 50 with any whale to adopt a calf.", "한 마리라도 레벨 50에 도달하면 입양할 수 있어요."),
+        225)
+      hint(tr("Choose a swimming companion in the field guide.", "도감에서 함께 헤엄칠 친구를 고를 수 있어요."), 252)
+    case .play:
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 48)
+      reef(119)
+      line(tr("Fish Hunt", "먹이 사냥"), 21, 23, 17, .bold, .white)
+      let goal =
+        app.growing && !j.huntWon
+        ? tr("5 catches in 20s · +15 XP", "20초 안에 5개 잡으면 +15 XP")
+        : tr("Catch as many as you can in 20s", "20초 동안 먹이를 잡아 보세요")
+      line(goal, 21, 47, 12, .medium, .white, 0, 194)
+      drawIcon(food, .init(x: 190, y: 71), 32)
+      drawIcon(whale, .init(x: 267, y: 57), 116)
+      NSGraphicsContext.restoreGraphicsState()
+      for y in [203.0, 242, 281] { divider(y) }
+    case .focus:
+      let time = app.deadline > 0 ? app.clockText : String(format: "%02d:00", nav.minutes)
+      line(time, 172, 100, 41, .bold, ink, 0.5)
+      hint(
+        tr(
+          "Automatic food drops and nearby life pause during focus.",
+          "집중하는 동안 자동 먹이와 주변 생물이 잠시 쉬어요."), 144)
+      tile(.init(x: 19, y: 174, width: 306, height: 38), 10, rule)
+      if app.growing {
+        line(
+          j.focusToday < 3
+            ? tr("Finish for +20 XP", "완료하면 +20 XP") : tr("Daily XP goal reached", "오늘의 집중 보상 완료"),
+          21, 247, 12, .medium, sub)
+        line(
+          tr("Today  \(j.focusToday) / 3", "오늘 \(j.focusToday) / 3회"), 323, 247, 12, .medium, sub, 1
+        )
+      }
+    case .guide:
+      line(tr("Best level \(j.bestLevel)", "최고 레벨 \(j.bestLevel)"), 21, 73, 13, .semibold, teal)
+      let km = j.distanceKM.formatted(.number.precision(.fractionLength(0...2)))
+      line(tr("\(km) km traveled", "누적 거리 \(km) km"), 323, 73, 13, .semibold, ink, 1)
+      divider(91)
+    default: break
+    }
+  }
+}

@@ -2,19 +2,23 @@ import AppKit
 
 extension SwiftWhale {
   func clearTouch() {
+    releasePointer()
+    returnStart = 0
+    queued = 0
+  }
+  func releasePointer() {
     touch = Gesture()
     holding = false
     dragging = false
     clickDue = 0
     hoverUntil = 0
     loveUntil = 0
-    returnStart = 0
     look = 0
-    queued = 0
     for w in windows { w?.ignoresMouseEvents = true }
   }
   func resume(at point: CGPoint, time t: Double) {
     swimmingPose.edgeDuration = 0
+    chaseLink = nil
     screenIndex = screen(at: point)
     sea = displays[screenIndex].safe
     priorScreen = -1
@@ -95,7 +99,14 @@ extension SwiftWhale {
       doubleTap = clickDue > t
       clickDue = 0
     } else if holding {
-      if hypot(m.x - pressed.x, m.y - pressed.y) > 4 { dragging = true }
+      if !dragging && hypot(m.x - pressed.x, m.y - pressed.y) > 4 {
+        if let transform = projection(at: grabbed),
+          physical[Int(transform.side)].frame.contains(pressed)
+        {
+          grabbed = mapPoint(transform, grabbed, true)
+        }
+        dragging = true
+      }
       if type == .leftMouseUp {
         holding = false
         if dragging {
@@ -123,8 +134,9 @@ extension SwiftWhale {
       clickDue = 0
       trigger(1)
     }
-    let dx = (m.x - positionNow.x) / scale
-    let dy = (m.y - positionNow.y) / scale
+    let local = hitPoint(m, at: positionNow)
+    let dx = (local.x - positionNow.x) / scale
+    let dy = (local.y - positionNow.y) / scale
     let armed = trick == 0 && direct && option && abs(dx) < 52 && abs(dy) < 22 && game == 0
     let ignore = !(armed || holding)
     for case let w? in windows where w.ignoresMouseEvents != ignore {
@@ -169,16 +181,14 @@ extension SwiftWhale {
     while i < queue.count {
       let a = queue[i]
       i += 1
-      for b in displays.indices where parents[b] == nil {
-        var link = Passage()
-        if linkScreens(displays[a], displays[b], &link) {
-          parents[b] = a
-          queue.append(b)
-          if b == goal {
-            var node = b
-            while let parent = parents[node], parent != screenIndex { node = parent }
-            return node
-          }
+      for link in displayLinks {
+        guard let b = link.other(a), parents[b] == nil else { continue }
+        parents[b] = a
+        queue.append(b)
+        if b == goal {
+          var node = b
+          while let parent = parents[node], parent != screenIndex { node = parent }
+          return node
         }
       }
     }
@@ -187,18 +197,39 @@ extension SwiftWhale {
   func follow(_ m: CGPoint, age: Double, dt: Double) {
     var p = CGPoint(x: sea.minX + chaseX, y: sea.minY + chaseY)
     var target = m
-    var edge = Passage()
     let goal = screen(at: m)
-    let dest = hop(to: goal)
     let mx = 56 * scale
     let my = 30 * scale
-    if dest != screenIndex && linkScreens(displays[screenIndex], displays[dest], &edge) {
+    // Finish crossing the active pair before turning toward a new goal.
+    // This keeps a fast-moving cursor from selecting a different edge while
+    // the whale still spans two screens.
+    if let chase = chaseLink {
+      let edge = chase.link.passage(from: chase.from)
+      let progress = ((edge.vertical ? p.y : p.x) - edge.edge) * edge.dir
+      if progress >= chase.reach { chaseLink = nil }
+    }
+    let dest = chaseLink.flatMap { $0.link.other($0.from) } ?? hop(to: goal)
+    let route = chaseLink?.link ?? (dest == screenIndex ? nil : connection(screenIndex, dest))
+    if let link = route {
+      let edge = link.passage(from: chaseLink?.from ?? screenIndex)
       let distance = abs((edge.vertical ? p.y : p.x) - edge.edge)
       let across = edge.vertical ? p.x : p.y
       let margin = edge.vertical ? mx : my
-      let through = limit(across, edge.lo + margin, edge.hi - margin)
+      let through =
+        edge.calibrated
+        ? edge.crossingY : limit(across, edge.lo + margin, edge.hi - margin)
       var toward = edge.edge + edge.dir * 28
-      if abs(across - through) > 1 && distance > 1 {
+      if edge.calibrated {
+        let run = chaseLink?.reach ?? approachLength(link)
+        if chaseLink == nil && abs(across - through) < 2 && distance >= run - 1 {
+          chaseLink = DisplayTransfer(from: screenIndex, link: link, reach: run)
+        }
+        if chaseLink != nil {
+          toward += edge.dir * run
+        } else {
+          toward = edge.edge - edge.dir * run
+        }
+      } else if abs(across - through) > 1 && distance > 1 {
         toward = edge.edge - edge.dir * (edge.vertical ? my : mx)
       }
       target = edge.vertical ? CGPoint(x: through, y: toward) : CGPoint(x: toward, y: through)
@@ -208,7 +239,7 @@ extension SwiftWhale {
     }
     if abs(target.x - p.x) > mx { right = target.x > p.x }
     let nose = swimmingPose.heading * (game == 3 ? 36 : kind >= 4 ? 46 : 43) * scale
-    if goal == screenIndex { target.x = limit(target.x - nose, sea.minX + mx, sea.maxX - mx) }
+    if route == nil { target.x = limit(target.x - nose, sea.minX + mx, sea.maxX - mx) }
     let dx = target.x - p.x
     let dy = target.y - p.y
     let approach = game == 5 ? smooth(age / 0.52) : 1
@@ -223,7 +254,8 @@ extension SwiftWhale {
     }
     chaseX = p.x - sea.minX
     chaseY = p.y - sea.minY
-    if game == 3 && hypot(m.x - p.x - nose, m.y - p.y) < 32 * scale && age > heartUntil
+    if game == 3 && route == nil && hypot(m.x - p.x - nose, m.y - p.y) < 32 * scale
+      && age > heartUntil
       && (score == 0 || hypot(m.x - lastCatch.x, m.y - lastCatch.y) >= 80)
     {
       lastCatch = m

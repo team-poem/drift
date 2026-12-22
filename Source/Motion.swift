@@ -18,13 +18,21 @@ extension SwiftWhale {
       && !locked && !sleeping && diving == 0 && journey.whale.companion < 0 && partner < 0
   }
 
+  func updateActivity(at t: Double, keyIdle: Double, quiet: Bool) {
+    inputIdle = growing && quiet
+    // Input gates new drops in idleForPlay. A click or scroll during the fall
+    // must not cancel a chase already in progress.
+    if deadline > 0 { deferAutomaticDrop(at: t) }
+    focus = watchKeys ? min(15, max(0, focus + (t - keyAt) * (keyIdle < 2 ? 1 : -4))) : 0
+    keyAt = t
+  }
+
   func advance() {
     let t = CACurrentMediaTime()
-    let age = t - start
     let dt = min(0.15, t - last)
     last = t
     if t >= readAt {
-      if blocked() || (panel?.isVisible == true && panel?.isOnActiveSpace == false) {
+      if blocked() {
         restart(10)
         return
       }
@@ -33,12 +41,14 @@ extension SwiftWhale {
     }
     if (watchKeys || growing) && t - keyAt >= 0.25 {
       let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-      inputIdle = growing && inputIsQuiet(keyIdle: idle)
-      if !inputIdle || deadline > 0 { deferAutomaticDrop(at: t) }
-      focus = watchKeys ? min(15, max(0, focus + (t - keyAt) * (idle < 2 ? 1 : -4))) : 0
-      keyAt = t
+      updateActivity(at: t, keyIdle: idle, quiet: growing && inputIsQuiet(keyIdle: idle))
     }
-    var mouse = pointer()
+    advance(at: t, dt: dt, pointer: pointer())
+  }
+
+  func advance(at t: Double, dt: Double, pointer: CGPoint) {
+    let age = t - start
+    var mouse = pointer
     var step = dt * gestures(mouse, time: t, delta: dt)
     var elapsed = max(0, t - playStart)
     if game == 0 && trick == 0 && queued != 0 {
@@ -180,7 +190,9 @@ extension SwiftWhale {
     var reveal = 1.0
     if trick != 0 { moveStep(t, &p, &pose, mouse, &reveal) }
     positionNow = p
-    let near = abs(mouse.x - p.x) < 56 * scale + 44 && abs(mouse.y - p.y) < 30 * scale + 26
+    let localMouse = hitPoint(mouse, at: p)
+    let near =
+      abs(localMouse.x - p.x) < 56 * scale + 44 && abs(localMouse.y - p.y) < 30 * scale + 26
     let active =
       trick != 0 || game != 0 || look > 0.05 || holding || touch.hover > 0
       || abs(touch.angleSum) > 0.5
@@ -195,6 +207,9 @@ extension SwiftWhale {
       restart(0.15 + max(diving == 0 ? 0 : 12, prefs.double(forKey: "interval")))
       return
     }
+    #if DRIFT_TEST
+      if bait.offscreen { return }
+    #endif
     let k = round(scale * 112) / 112
     let box = CGRect(
       x: p.x - 56 * k, y: p.y - 30 * k - dive * 42, width: 112 * k,

@@ -41,6 +41,8 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var layout = [NSScreen](), physical = [Display](), displays = [Display]()
   var countScreens: Int { displays.count }
   var visits = [Int](), serial = 0, screenIndex = 0, priorScreen = -1, next = -1
+  var chaseLink: DisplayTransfer?
+  var displayLinks = [DisplayLink](), selectedLink = 0
   var sea = CGRect.zero, pass = Passage(), alignment = Alignment()
   var path = Array(repeating: CGPoint.zero, count: 4), gateDelta = CGPoint.zero
   var pathU = 1.0, roamAngle = 0.0, gateStage = 0, localLegs = 0, destination = -1
@@ -67,7 +69,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     returnDuration = 1.0
   var look = 0.0, turnSign = 1.0, jumpHeight = 0.0, impactPoint = CGPoint.zero, impactSet = false
   var lastCatch = CGPoint.zero, resultUntil = 0.0, chaseX = 0.0, chaseY = 0.0, heartUntil = 0.0
-  var deadline = 0.0, finished = 0.0
+  var deadline = 0.0, finished = 0.0, focusMinutes = 25
   var sprayImage: CGImage?, sprayRect = CGRect.zero, spriteImage: CGImage?
   let pixels = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
   deinit { pixels.deallocate() }
@@ -165,6 +167,13 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   @objc func present(_ box: NSRect, alpha: Double) { render(box, alpha: alpha) }
 }
 #if DRIFT_TEST
+  if CommandLine.arguments.contains("--verify-overlays") {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    NSApp.finishLaunching()
+    SwiftWhale().verifyOverlays(orderWindows: true)
+    exit(0)
+  }
   if CommandLine.arguments.contains("--verify-map") {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.prohibited)

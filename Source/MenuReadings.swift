@@ -1,0 +1,244 @@
+import AppKit
+
+extension MenuSheet {
+  var xp: String {
+    w.level == 100 ? tr("Max level", "최고 레벨") : "\(number(w.levelXP)) / \(number(w.nextXP)) XP"
+  }
+  var cpuText: String { app.lastCPUValid ? app.percent : "–" }
+  var ramText: String { memory.map { String(format: "%.0f%%", min(100, $0 * 100)) } ?? "–" }
+  var memFraction: Double? {
+    memoryUsed().map { $0 / Double(ProcessInfo.processInfo.physicalMemory) }
+  }
+  func homeControls() {
+    memory = memFraction
+    control("whale", MenuPage.whale.title, 0, 0, width, 102, .hit, detail: app.levelSummary) {
+      $0.open(.whale)
+    }
+    let readings = ["CPU  " + cpuText, tr("Memory", "메모리") + "  " + ramText, app.networkText]
+    for (i, value) in readings.enumerated() {
+      control("metric\(i)", value, 10, 106.5 + 37 * Double(i), 324, 37, .hit) { $0.open(.system) }
+    }
+    control("tokens", MenuPage.tokens.title, 10, 224, 324, 50, .hit, detail: app.tokenSummary) {
+      $0.open(.tokens)
+    }
+    let show = app.paused ? tr("Show", "보이기") : tr("Hide", "숨기기")
+    let items: [(String, String, MenuPage?)] = [
+      ("gamecontroller", MenuPage.play.title, .play), ("map", MenuPage.map.title, .map),
+      ("timer", app.deadline > 0 ? app.clockText : MenuPage.focus.title, .focus),
+      (app.paused ? "eye" : "eye.slash", show, nil),
+      ("gearshape", MenuPage.settings.title, .settings),
+    ]
+    for (i, item) in items.enumerated() {
+      let target = item.2
+      control(
+        target.map { String(describing: $0) } ?? "visibility", item.1, 11 + 64.5 * Double(i), 276,
+        64, 54, .footer, symbol: item.0, highlight: i == 2 && app.deadline > 0
+      ) { sheet in
+        if let target {
+          sheet.open(target)
+        } else {
+          sheet.app.popover?.close()
+          sheet.app.toggle()
+        }
+      }
+    }
+    let updates = app.updates
+    setFrameSize(.init(width: 344, height: updates.showInOverview ? 383 : 332))
+    if updates.showInOverview {
+      let enabled = updates.available != nil || updates.failedInstall
+      let action = updates.available.map { "\($0) · " + updates.buttonTitle } ?? updates.buttonTitle
+      control("install", action, 14, 335, enabled ? 209 : 316, 35, .accent, enabled: enabled) {
+        $0.app.installUpdate()
+      }
+      if enabled {
+        control("later", tr("Later", "나중에"), 229, 335, 101, 35) { $0.app.postponeUpdate() }
+      }
+    }
+  }
+  func drawHome() {
+    reef(102)
+    let name = app.growing ? w.name : speciesName(app.kind)
+    let lead = 21.0
+    let labelWidth = min(100, measure(name, 21))
+    line(name, 20, 30, 20, .bold, .white, 0, app.growing ? 100 : 155)
+    if app.growing {
+      tile(
+        .init(x: 30 + labelWidth, y: 20, width: 55, height: 20), 10, mint.withAlphaComponent(0.13))
+      line("Lv. \(w.level)", 57 + labelWidth, 30, 11, .bold, mint, 0.5, 53)
+      let reward = app.rewards.visible(at: now())
+      line(xp, lead, 54, 12, .medium, .white, 0, 138)
+      levelMeter(.init(x: lead, y: 69, width: 126, height: 5), w, reward)
+      if let reward {
+        line("+\(reward.amount) XP", lead, 85, 11, .bold, mint, 0, 140)
+      } else if w.pending {
+        line(tr("Ready to evolve", "진화 가능"), lead, 85, 11, .semibold, mint)
+      }
+    } else {
+      line(startTitle + "  ›", lead, 60, 13, .semibold, mint)
+    }
+    drawIcon(whale, CGPoint(x: 243, y: 50), 134)
+    glyph("chevron.right", 320, 50, 12, .white, .bold)
+    for (i, name) in [
+      "CPU", tr("Memory", "메모리"), tr("Network", "네트워크"), tr("Tokens today", "오늘 쓴 토큰"),
+    ].enumerated() {
+      let y = [125.0, 162, 199, 249][i]
+      line(name, lead, y, 13, .medium, ink)
+      glyph("chevron.right", 320, y, 10, sub, .bold)
+    }
+    plot(app.history.map(\.value), .init(x: 109, y: 114, width: 102, height: 21), 1, teal)
+    line(cpuText, 298, 125, 16, .semibold, ink, 1)
+    meterBar(.init(x: 109, y: 160, width: 102, height: 5), memory ?? 0, blue)
+    line(ramText, 298, 162, 16, .semibold, ink, 1)
+    if let rates {
+      for (i, rate) in [rates.0, rates.1].enumerated() {
+        let x = 103 + 103.0 * Double(i)
+        glyph(
+          i == 0 ? "arrow.down" : "arrow.up", x, 199, 11,
+          i == 0 ? blue : rgb(dark ? 0xb8a4f5 : 0x7952ad), .bold)
+        line(rateText(rate), x + 10, 199, 12, .semibold, ink, 0, 88)
+      }
+    } else {
+      line(app.networkText, 298, 199, 12, .medium, sub, 1, 190)
+    }
+    divider(223)
+    if app.growing && (!app.sources.isEmpty || j.newToday > 0) {
+      let raw = app.pulse.history
+      let series = stride(from: 0, to: raw.count, by: 2).map {
+        Double(raw[$0]) + Double(raw[$0 + 1])
+      }
+      let maxValue = max(1, series.max() ?? 1)
+      let amount = number(j.newToday)
+      let span = max(0, min(100, 179 - measure(amount, 16)))
+      if let latest = app.pulse.latest, latest.fresh > 0, latest.age < 3, span > 58 {
+        line("+" + UsagePulse.compact(latest.fresh), 115, 249, 12, .bold, teal, 0, span)
+      } else if span > 58 {
+        for (i, v) in series.enumerated() {
+          let h = max(2, 18 * v / maxValue)
+          tile(
+            .init(x: 112 + span * Double(i) / 30, y: 258 - h, width: span / 44, height: h), 1,
+            teal.withAlphaComponent(v == 0 ? 0.24 : 0.84))
+        }
+      }
+      line(amount, 298, 249, 16, .semibold, ink, 1, 182)
+    } else {
+      line(app.growing ? MenuPage.sources.title : startTitle, 298, 249, 13, .semibold, teal, 1, 179)
+    }
+    divider(275, 0)
+  }
+  private var rates: (Double, Double)? {
+    let index = app.traffic.n - 1
+    guard app.traffic.ready, index >= 0 else { return nil }
+    return (downloadAt(&app.traffic, index), uploadAt(&app.traffic, index))
+  }
+  func readingControls() {
+    if route == .system {
+      memory = memFraction
+      link(tr("Details", "상세 보기")) { $0.open(.diagnostics) }
+      control(
+        "activityMonitor", tr("Open Activity Monitor", "활성 상태 보기 열기"), 17, 280, 310, 36, .button,
+        symbol: "waveform.path.ecg.rectangle"
+      ) {
+        $0.app.popover?.close()
+        $0.app.activity()
+      }
+      control("chart", app.summaryText, 12, 49, 320, 89, .hit) { $0.open(.diagnostics) }
+      control("ram", tr("Memory", "메모리") + " " + ramText, 12, 139, 320, 58, .hit) {
+        $0.open(.diagnostics)
+      }
+      control("network", app.networkText, 12, 198, 320, 78, .hit) { $0.open(.diagnostics) }
+    } else {
+      link(tr("Details", "상세 보기")) { $0.open(.activity) }
+      for (i, t) in [tr("Today", "오늘"), tr("Last 60s", "최근 60초"), tr("Since launch", "실행 후")]
+        .enumerated()
+      {
+        control(
+          "period\(i)", t, 22 + 100 * Double(i), 59, 100, 28, .segment, highlight: nav.period == i
+        ) { $0.nav.period = i }
+      }
+      control(
+        "tokenDetail", tr("Token activity", "토큰 기록"), 14, 92, 316, 181, .hit,
+        detail: app.tokenSummary
+      ) { $0.open(.activity) }
+      control(
+        "sources", app.growing ? MenuPage.sources.title : startTitle, 17, 280, 310, 36, .button,
+        symbol: "link"
+      ) {
+        if !$0.app.growing { $0.startGrowth() }
+        $0.open(.sources)
+      }
+    }
+  }
+  func drawReadings() {
+    guard route == .system else {
+      drawTokens()
+      return
+    }
+    line("CPU", 21, 70, 15, .bold, ink)
+    line(tr("Last 60 samples", "최근 60회"), 70, 70, 11, .medium, sub)
+    line(cpuText, 323, 70, 19, .bold, teal, 1)
+    plot(app.history.map(\.value), .init(x: 21, y: 85, width: 302, height: 25), 1, teal)
+    if app.lastCPUValid {
+      let fmt = tr(
+        "User %.0f%%     System %.0f%%     Idle %.0f%%", "사용자 %.0f%%     시스템 %.0f%%     유휴 %.0f%%")
+      line(
+        String(format: fmt, 100 * app.userLoad, 100 * app.systemLoad, 100 * (1 - app.load)), 21,
+        125, 12, .medium, sub)
+    }
+    divider(143)
+    line(tr("Memory", "메모리"), 21, 165, 14, .bold, ink)
+    let total = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+    if let memory {
+      line(
+        String(format: "≈ %.1f / %.0f GiB", memory * total, total), 263, 165, 12, .medium, sub, 1)
+    }
+    line(ramText, 323, 165, 14, .bold, ink, 1)
+    meterBar(.init(x: 21, y: 182, width: 302, height: 5), memory ?? 0, blue)
+    divider(207)
+    for (i, label) in [tr("Download", "다운로드"), tr("Upload", "업로드")].enumerated() {
+      let x = 26 + 163.0 * Double(i)
+      glyph(i == 0 ? "arrow.down" : "arrow.up", x, 226, 11, i == 0 ? blue : rgb(0xab84dd), .bold)
+      line(label, x + 11, 226, 12, .medium, sub)
+      if let rates { line(rateText(i == 0 ? rates.0 : rates.1), x - 5, 250, 17, .semibold, ink) }
+    }
+    if rates == nil { hint(app.networkText, 251) }
+  }
+  private func drawTokens() {
+    tile(.init(x: 20, y: 57, width: 304, height: 32), 9, rule)
+    let flow = app.pulse
+    let data =
+      nav.period == 0 ? j.today : nav.period == 1 ? flow.minuteByProvider : flow.sessionByProvider
+    let total = [j.newToday, flow.minute, flow.session][nav.period]
+    line(number(total), 21, 119, 26, .bold, ink, 0, 189)
+    line(tr("Cache excluded", "캐시 읽기 제외"), 323, 120, 11.5, .medium, sub, 1, 110)
+    let keys = AIUsage.allProviders.filter {
+      data[$0, default: 0] > 0 || (app.growing && app.sources.contains($0))
+    }.sorted { data[$0, default: 0] > data[$1, default: 0] }
+    if keys.isEmpty {
+      hint(
+        app.growing
+          ? tr("Connect a tool to track tokens on this Mac.", "AI 도구를 연결하면 사용량이 여기에 표시돼요.")
+          : tr("Turn on growth to connect AI tools.", "성장을 켜면 AI 도구를 연결할 수 있어요."), 197)
+    }
+    var x = 21.0
+    tile(.init(x: x, y: 144, width: 302, height: 8), 3, rule)
+    for key in keys {
+      let share = 302 * Double(data[key] ?? 0) / Double(max(1, total))
+      if share > 0 {
+        tile(
+          .init(x: x, y: 144, width: share, height: 8), min(2, share / 2), rgb(providerColor(key)))
+      }
+      x += share
+    }
+    let lines = keys.count > 4 ? 3 : 4
+    for (i, key) in keys.prefix(lines).enumerated() {
+      let y = 175.0 + Double(i) * (keys.count < 4 ? 34 : 28)
+      tile(.init(x: 22, y: y - 4, width: 8, height: 8), 4, rgb(providerColor(key)))
+      line(local(key), 40, y, 13, .medium, ink)
+      let missing = app.usage[AIUsage.source(for: key)]?.isWatching != true && data[key] == nil
+      line(
+        missing ? tr("Unavailable", "사용 불가") : number(data[key] ?? 0), 323, y, 13, .semibold,
+        missing ? sub : ink, 1, 158)
+    }
+    if keys.count > 4 { line(tr("Show all tools  ›", "도구 전체 보기  ›"), 21, 259, 12, .semibold, teal) }
+  }
+}

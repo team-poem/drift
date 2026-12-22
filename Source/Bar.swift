@@ -9,7 +9,8 @@ extension SwiftWhale {
   }
   var levelSummary: String {
     guard growing else {
-      return tr("Growth is off · Choose Whale to get started", "성장 꺼짐 · ‘고래’에서 성장을 시작하세요")
+      return tr(
+        "Growth is off · Select your whale to get started", "성장 꺼짐 · 첫 화면에서 고래를 눌러 키우기를 시작하세요")
     }
     let w = journey.whale
     let progress = w.level == 100 ? tr("Max level", "최고 레벨") : "\(w.levelXP)/\(w.nextXP) XP"
@@ -128,6 +129,31 @@ extension SwiftWhale {
     popover?.close()
     m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
   }
+  var barGroups: [(name: String, tag: Int, options: [String], selected: Int)] {
+    [
+      (
+        tr("System reading", "시스템 정보"), 10,
+        [
+          tr("CPU usage", "CPU 사용량"), tr("Memory usage", "메모리 사용량"), tr("Download rate", "다운로드 속도"),
+          tr("Upload rate", "업로드 속도"), tr("Off", "끔"),
+        ], showNumber ? metric : 4
+      ),
+      (
+        tr("Tokens from connected tools", "연결한 도구의 토큰 사용량"), 20,
+        [
+          tr("Today with live updates", "오늘 누적 및 실시간 사용량"), tr("Last 60 seconds", "최근 60초"),
+          tr("Since launch", "앱 실행 후 누적"), tr("Off", "끔"),
+        ], tokenDisplay
+      ),
+      (
+        tr("Drop food", "먹이 떨어뜨리기"), 30,
+        [
+          tr("Every 5,000 tokens", "5,000토큰마다"), tr("Every 1,000 tokens", "1,000토큰마다"),
+          tr("Every 20,000 tokens", "20,000토큰마다"), tr("Off", "끔"),
+        ], dropSetting
+      ),
+    ]
+  }
   func barMenu() -> NSMenu {
     let m = NSMenu()
     func choice(_ name: String, _ tag: Int, _ on: Bool) {
@@ -146,29 +172,11 @@ extension SwiftWhale {
         m.addItem(withTitle: s, action: nil, keyEquivalent: "")
       }
     }
-    group(tr("System reading", "시스템 정보"))
-    for (i, label) in [
-      tr("CPU usage", "CPU 사용량"), tr("Memory usage", "메모리 사용량"), tr("Download rate", "다운로드 속도"),
-      tr("Upload rate", "업로드 속도"), tr("Off", "끔"),
-    ]
-    .enumerated() {
-      choice(label, 10 + i, showNumber ? metric == i : i == 4)
-    }
-    group(tr("Tokens from connected tools", "연결한 도구의 토큰 사용량"))
-    for (i, label) in [
-      tr("Today with live updates", "오늘 누적 및 실시간 사용량"), tr("Last 60 seconds", "최근 60초"),
-      tr("Since launch", "앱 실행 후 누적"), tr("Off", "끔"),
-    ]
-    .enumerated() {
-      choice(label, 20 + i, tokenDisplay == i)
-    }
-    group(tr("Drop food", "먹이 떨어뜨리기"))
-    for (i, label) in [
-      tr("Every 5,000 tokens", "5,000토큰마다"), tr("Every 1,000 tokens", "1,000토큰마다"),
-      tr("Every 20,000 tokens", "20,000토큰마다"), tr("Off", "끔"),
-    ]
-    .enumerated() {
-      choice(label, 30 + i, dropSetting == i)
+    for entry in barGroups {
+      group(entry.name)
+      for (i, title) in entry.options.enumerated() {
+        choice(title, entry.tag + i, entry.selected == i)
+      }
     }
     m.addItem(.separator())
     choice(
@@ -177,7 +185,9 @@ extension SwiftWhale {
     return m
   }
   @objc func barChoice(_ sender: NSMenuItem) {
-    let n = sender.tag
+    changeBar(sender.tag)
+  }
+  func changeBar(_ n: Int) {
     switch n {
     case 0: prefs.set(levelVisible, forKey: "hideLevel")
     case 10...14:

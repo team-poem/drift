@@ -232,10 +232,14 @@
       let shop = header.page as! ShopPage
       precondition(shop.itemButtons.count == 5 && ShopItem.hats[0] == .santa)
       shop.itemButtons[0].performClick(nil)
+      precondition(journey.pearls == balance && !journey.owns(.santa) && shop.applyButton.isEnabled)
+      shop.applyButton.performClick(nil)
       precondition(lookState.hat == .santa && lookState.dye == nil)
       shop.selectColors(true)
       precondition(shop.itemButtons.count == 5)
       shop.itemButtons[ShopItem.colors.firstIndex(of: .midnight)!].performClick(nil)
+      precondition(journey.pearls == balance - ShopItem.santa.price && lookState.dye == nil)
+      shop.applyButton.performClick(nil)
       let cost = ShopItem.santa.price + ShopItem.midnight.price
       precondition(lookState.hat == .santa && lookState.dye == .midnight)
       precondition(journey.pearls == balance - cost)
@@ -251,7 +255,7 @@
       precondition(choices.count == 1 && updates.available != nil)
       grab(0, "update", true)
       grab(0, "update-light", false)
-      (header.page as! Dashboard).later.performClick(nil)
+      (header.page as! MenuSheet).controls["later"]!.performClick(nil)
       precondition(choices == [.dismiss, .dismiss] && updates.available == nil)
       updates.exampleOffer { choices.append($0) }
       let preferencePanel = Settings(self)
@@ -273,7 +277,7 @@
       preferencePanel.change(picker)
       precondition(journey.dye == .midnight && journey.pearls == balance - cost)
       header.update()
-      (header.page as! Dashboard).install.performClick(nil)
+      (header.page as! MenuSheet).controls["install"]!.performClick(nil)
       updates.perform()
       precondition(
         choices == [.dismiss, .dismiss, .install] && updates.busy
@@ -290,7 +294,9 @@
       let reload = Journey(prefs: isolated)
       grab(1, "snack", true)
       precondition(reload.snackXPToday == 15)
-      precondition(reload.pearls == balance - cost - ShopItem.snack.price && reload.hat == .santa && reload.dye == .midnight)
+      precondition(
+        reload.pearls == balance - cost - ShopItem.snack.price && reload.hat == .santa
+          && reload.dye == .midnight)
       precondition(shopUse(.santa) && lookState.hat == nil && journey.pearls == reload.pearls)
       // Shop colors must remain selectable even if the first few have never been purchased.
       journey.tokens("Codex", 100_000, 0)

@@ -85,57 +85,6 @@ func headline(
     ])
 }
 
-final class DriftTabs: NSView {
-  unowned let app: SwiftWhale
-  let tabs = NSSegmentedControl(
-    labels: ["Overview", "Whale", "Journey", "Tokens", tr("Play", "놀이"), "Shop", "Map"].map(local),
-    trackingMode: .selectOne,
-    target: nil, action: nil)
-  var page: NSView?
-  override func draw(_ dirtyRect: NSRect) {
-    let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    tile(bounds, 0, rgb(dark ? 0x111d2b : 0xeef3f7))
-  }
-  override var isFlipped: Bool { true }
-  required init?(coder: NSCoder) { nil }
-  init(_ app: SwiftWhale) {
-    self.app = app
-    super.init(frame: CGRect(x: 0, y: 0, width: 360, height: 548))
-    tabs.frame = CGRect(x: 10, y: 6, width: 340, height: 30)
-    tabs.font = .systemFont(ofSize: 11, weight: .medium)
-    tabs.segmentDistribution = .fillProportionally
-    tabs.target = self
-    tabs.action = #selector(switchPage)
-    tabs.selectedSegment = 0
-    addSubview(tabs)
-    switchPage()
-  }
-  @objc func switchPage() {
-    page?.removeFromSuperview()
-    let v: NSView
-    switch tabs.selectedSegment {
-    case 0: v = Dashboard(app)
-    case 3: v = TokenPage(app)
-    case 4: v = PlayPage(app)
-    case 5: v = ShopPage(app)
-    case 6: v = MapPage(app)
-    default: v = WhalePage(app, history: tabs.selectedSegment == 2)
-    }
-    v.setFrameOrigin(CGPoint(x: 0, y: 41))
-    addSubview(v)
-    page = v
-  }
-  func select(_ index: Int) {
-    tabs.selectedSegment = index
-    switchPage()
-  }
-  func update() {
-    (page as? DeckPage)?.update()
-    (page as? Dashboard)?.update()
-    (page as? WhalePage)?.update()
-  }
-}
-
 final class WhalePage: NSView {
   unowned let app: SwiftWhale
   let history: Bool

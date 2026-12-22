@@ -1,18 +1,44 @@
 import AppKit
 
 extension SwiftWhale {
+  // A full-screen transition can hide the Dock or menu bar without changing
+  // the displays. Refresh the usable area without tearing down any panels.
+  func refreshVisibleFrames(_ screens: [NSScreen]) -> Bool {
+    guard !screens.isEmpty, layout.count == screens.count,
+      physical.count == screens.count, screens.indices.contains(screenIndex)
+    else { return false }
+    let number = NSDeviceDescriptionKey("NSScreenNumber")
+    for (i, screen) in screens.enumerated() {
+      guard let id = screen.deviceDescription[number] as? UInt32,
+        id == layout[i].deviceDescription[number] as? UInt32,
+        screen.frame == physical[i].frame
+      else { return false }
+    }
+    layout = screens
+    if screens.indices.contains(where: { screens[$0].visibleFrame != physical[$0].safe }) {
+      physical = screens.map { Display(frame: $0.frame, safe: $0.visibleFrame) }
+      displays = physical
+      sea = displays[screenIndex].safe
+      refreshDisplayGuides()
+    }
+    return true
+  }
   func layoutDisplays() {
-    let screens = Array(NSScreen.screens.prefix(32))
-    if layout != screens || screenIndex >= screens.count {
+    let screens = NSScreen.screens
+    let geometry = screens.map { Display(frame: $0.frame, safe: $0.visibleFrame) }
+    if layout != screens || screenIndex >= screens.count
+      || !physical.elementsEqual(geometry, by: { $0.frame == $1.frame && $0.safe == $1.safe })
+    {
       for w in windows { w?.orderOut(nil) }
       layout = screens
       windows = Array(repeating: nil, count: screens.count)
       screenIndex = 0
+      chaseLink = nil
       priorScreen = -1
       serial = 0
       visits = Array(repeating: 0, count: screens.count)
     }
-    physical = screens.map { Display(frame: $0.frame, safe: $0.visibleFrame) }
+    physical = geometry
     displays = physical
     loadAlignment()
   }
@@ -26,11 +52,15 @@ extension SwiftWhale {
     layoutDisplays()
     if first {
       screenIndex = screen(at: pointer())
-      var edge = Passage()
-      if game == 0 && countScreens == 2 && lane == 0 && linkScreens(displays[0], displays[1], &edge)
-        && !edge.vertical && abs(displays[0].safe.minY - displays[1].safe.minY) > 1
-      {
-        screenIndex = displays[0].safe.minY < displays[1].safe.minY ? 0 : 1
+      if game == 0 && lane == 0 {
+        let startScreen = screenIndex
+        for link in displayLinks where !link.vertical {
+          if let neighbor = link.other(startScreen),
+            displays[neighbor].safe.minY < displays[screenIndex].safe.minY - 1
+          {
+            screenIndex = neighbor
+          }
+        }
       }
       priorScreen = -1
     }
@@ -106,13 +136,11 @@ extension SwiftWhale {
     visits[screenIndex] = serial
     var best = -1
     var link = Passage()
-    for i in displays.indices where i != screenIndex && i != excluding {
-      var p = Passage()
-      if linkScreens(displays[screenIndex], displays[i], &p)
-        && (best < 0 || visits[i] < visits[best])
-      {
+    for candidate in displayLinks {
+      guard let i = candidate.other(screenIndex), i != excluding else { continue }
+      if best < 0 || visits[i] < visits[best] {
         best = i
-        link = p
+        link = candidate.passage(from: screenIndex)
       }
     }
     return (best, link)
@@ -124,10 +152,6 @@ extension SwiftWhale {
       length = sea.width
       x = length / 2
       return
-    }
-    if hasAlignment && alignment.side >= 0 {
-      pass.calibrated = true
-      pass.crossingY = guideY
     }
     let a = displays[screenIndex]
     let b = displays[next]
@@ -144,8 +168,16 @@ extension SwiftWhale {
     let u = travel / length
     let here = crossing(a, b, pass, u, Int32(lane), depth, base, bob)
     let ahead = crossing(a, b, pass, u + 1 / length, Int32(lane), depth, base, bob)
-    pitch = pass.vertical ? (right ? 1.0 : -1.0) * pass.dir * 0.72 : pitchForStep(here, ahead, pass)
-    travel += speed * dt / max(1, hypot(here.x - ahead.x, here.y - ahead.y))
+    // Include the local correction in the tangent. A short vertical
+    // approach with a large horizontal adjustment can otherwise accelerate.
+    var p = here
+    var q = ahead
+    if pass.calibrated && (pass.vertical ? p.y < pass.edge : p.x > pass.edge) {
+      if let t = projection(at: p) { p = mapPoint(t, p, true) }
+      if let t = projection(at: q) { q = mapPoint(t, q, true) }
+    }
+    pitch = pass.vertical ? (right ? 1.0 : -1.0) * pass.dir * 0.72 : pitchForStep(p, q, pass)
+    travel += speed * dt / max(1, hypot(p.x - q.x, p.y - q.y))
     if travel >= length {
       priorScreen = screenIndex
       screenIndex = next
@@ -207,8 +239,12 @@ extension SwiftWhale {
         var side = limit(
           gate.lo + Double.random(in: 0.18...0.82) * (gate.hi - gate.lo), gate.lo + margin,
           gate.hi - margin)
-        if hasAlignment && !gate.vertical { side = guideY }
-        let advance = margin * gate.dir
+        var distance = margin
+        if gate.calibrated, let link = connection(screenIndex, dest) {
+          side = gate.crossingY
+          distance = approachLength(link)
+        }
+        let advance = distance * gate.dir
         gateDelta = gate.vertical ? CGPoint(x: 0, y: advance) : CGPoint(x: advance, y: 0)
         let edge = gate.vertical ? CGPoint(x: side, y: gate.edge) : CGPoint(x: gate.edge, y: side)
         path[3] = CGPoint(x: edge.x - gateDelta.x, y: edge.y - gateDelta.y)

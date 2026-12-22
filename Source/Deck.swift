@@ -29,7 +29,9 @@ class DeckPage: NSView {
     app.popover?.close()
     app.play(button.tag)
   }
-  @objc func customize() { app.barOptions() }
+  @objc func customize() {
+    if let host = superview as? DriftTabs { host.open(.bar) } else { app.barOptions() }
+  }
 }
 
 final class TokenPage: DeckPage {
@@ -61,9 +63,12 @@ final class TokenPage: DeckPage {
   }
   @objc func sources() {
     if !app.growing { app.enableGrowth(true) }
-    app.showLog(4)
+    if let host = superview as? DriftTabs { host.open(.sources) } else { app.showLog(4) }
   }
-  @objc func change() { needsDisplay = true }
+  @objc func change() {
+    (superview as? DriftTabs)?.period = period.selectedSegment
+    needsDisplay = true
+  }
   override func mouseMoved(with event: NSEvent) {
     cursor = convert(event.locationInWindow, from: nil)
     needsDisplay = true
@@ -265,8 +270,7 @@ final class PlayPage: DeckPage {
     app.performMove(move)
   }
   @objc func speciesSettings() {
-    app.popover?.close()
-    app.options()
+    if let host = superview as? DriftTabs { host.open(.edit) } else { app.options() }
   }
   override func draw(_ rect: NSRect) {
     tile(bounds, 0, bg)
@@ -311,7 +315,7 @@ final class PlayPage: DeckPage {
     let upcoming = unlocked < 8 ? app.moveList[unlocked] : nil
     caption(
       !app.growing
-        ? tr("Choose Whale → Start growing to unlock moves.", "고래 → 키우기 시작에서 동작을 잠금 해제하세요.")
+        ? tr("Start growing in My whale to unlock moves.", "내 고래에서 키우기를 시작하면 동작을 배울 수 있어요.")
         : upcoming.map {
           tr(
             "Next   ·   \($0.name) at level \($0.level)",

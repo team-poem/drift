@@ -1,113 +1,128 @@
 import AppKit
 
+private final class ShopButton: NSButton {
+  override var isFlipped: Bool { true }
+  override func draw(_ dirtyRect: NSRect) {
+    (superview as? ShopPage)?.drawButton(self)
+  }
+  override func resetCursorRects() {
+    if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
+  }
+}
+
 final class ShopPage: DeckPage {
-  private let category = NSSegmentedControl(
-    labels: [tr("Hats", "모자"), tr("Colors", "색상")], trackingMode: .selectOne, target: nil,
-    action: nil)
-  private var items = ShopItem.hats + [.snack]
-  private(set) var itemButtons: [NSButton] = []
-  let snackButton = NSButton(title: tr("Buy snack", "간식 주기"), target: nil, action: nil)
-  private var connect: NSButton!
+  private let hats = ShopButton(), colors = ShopButton()
+  private var items = ShopItem.hats
+  private(set) var itemButtons = [NSButton]()
+  let applyButton: NSButton = ShopButton()
+  let snackButton: NSButton = ShopButton()
+  private let connect = ShopButton()
   private var hovered: ShopItem?
   private var selected: ShopItem?
   private var preview: ShopItem? { hovered ?? selected }
   private var receipt: String?
   private var receiptID = 0
+  private var lastLook: WhaleLook?, lastSkin = -1, lastKind = -1
+  private var sprite: NSImage?
 
   required init?(coder: NSCoder) { nil }
 
   override init(_ app: SwiftWhale) {
     super.init(app)
-    category.frame = CGRect(x: 12, y: 127, width: 336, height: 28)
-    category.segmentDistribution = .fillEqually
-    category.selectedSegment = 0
-    category.font = .systemFont(ofSize: 12, weight: .semibold)
-    category.target = self
-    category.action = #selector(changeCategory)
-    category.setAccessibilityLabel(tr("Shop category", "상점 분류"))
-    addSubview(category)
+    setFrameSize(CGSize(width: 344, height: 284))
+    func add(_ b: NSButton, _ frame: CGRect, _ action: Selector) {
+      b.isBordered = false
+      b.target = self
+      b.action = action
+      b.frame = frame
+      addSubview(b)
+    }
+    add(applyButton, CGRect(x: 232, y: 24, width: 94, height: 34), #selector(useItem(_:)))
+    hats.title = tr("Hats", "모자")
+    colors.title = tr("Colors", "색상")
+    for (i, segment) in [hats, colors].enumerated() {
+      segment.setAccessibilityRole(.radioButton)
+      add(
+        segment, CGRect(x: 20 + i * 152, y: 81, width: 152, height: 27),
+        #selector(changeCategory(_:)))
+    }
     for i in items.indices {
-      let area = row(i)
-      if items[i] == .snack {
-        snackButton.tag = i
-        snackButton.target = self
-        snackButton.action = #selector(useItem(_:))
-        snackButton.font = .systemFont(ofSize: 12, weight: .medium)
-        snackButton.frame = CGRect(x: 222, y: area.midY - 16, width: 118, height: 33)
-        addSubview(snackButton)
-      } else {
-        itemButtons.append(button("", #selector(useItem(_:)), 222, area.midY - 16, 118, i))
-      }
+      let b = ShopButton()
+      b.tag = i
+      let rect = CGRect(x: 18 + 63.5 * Double(i), y: 116, width: 54, height: 62)
+      add(b, rect, #selector(tryOn(_:)))
+      itemButtons.append(b)
       addTrackingArea(
         NSTrackingArea(
-          rect: area, options: [.activeAlways, .mouseEnteredAndExited],
+          rect: rect, options: [.activeAlways, .mouseEnteredAndExited],
           owner: self, userInfo: ["item": i]))
     }
-    connect = button("", #selector(connectTools), 223, 461, 122)
-    update()
+    add(snackButton, CGRect(x: 211, y: 198, width: 115, height: 34), #selector(useItem(_:)))
+    add(connect, CGRect(x: 213, y: 244, width: 113, height: 34), #selector(connectTools))
+    selectColors(false)
   }
 
-  private func row(_ i: Int) -> CGRect {
-    if items[i] == .snack { return CGRect(x: 18, y: 403, width: 324, height: 46) }
-    return CGRect(x: 18, y: 166 + i * 44, width: 324, height: 44)
-  }
-
-  @objc private func changeCategory() {
-    selectColors(category.selectedSegment == 1)
+  @objc private func changeCategory(_ sender: NSButton) {
+    selectColors(sender === colors)
   }
 
   func selectColors(_ colors: Bool) {
-    category.selectedSegment = colors ? 1 : 0
-    items = (colors ? ShopItem.colors : ShopItem.hats) + [.snack]
+    hats.state = colors ? .off : .on
+    self.colors.state = colors ? .on : .off
+    items = colors ? ShopItem.colors : ShopItem.hats
     hovered = nil
-    selected = nil
+    selected = colors ? app.journey.dye : app.journey.hat
+    receipt = nil
     update()
   }
 
-  // Trying on a new hat keeps the current color, and vice versa. Only
-  // the separate action button can spend pearls or change the swimmer.
+  // Hovering is temporary. A click pins the preview, but never spends pearls.
   override func mouseEntered(with event: NSEvent) {
     guard let i = event.trackingArea?.userInfo?["item"] as? Int else { return }
     hovered = items[i]
-    needsDisplay = true
+    update()
   }
-
   override func mouseExited(with event: NSEvent) {
     guard let i = event.trackingArea?.userInfo?["item"] as? Int, hovered == items[i] else { return }
     hovered = nil
-    needsDisplay = true
+    update()
   }
-
-  override func mouseDown(with event: NSEvent) {
-    let point = convert(event.locationInWindow, from: nil)
-    let choice = items.indices.first { row($0).contains(point) }.map { items[$0] }
-    selected = choice == selected ? nil : choice
+  @objc private func tryOn(_ sender: NSButton) {
+    selected = items[sender.tag]
     hovered = nil
-    needsDisplay = true
+    receipt = nil
+    update()
   }
-
   @objc private func connectTools() {
-    if app.growing {
-      app.showLog(4)
-    } else {
+    if !app.growing {
       app.enableGrowth(true)
       update()
+    } else if let nav = superview as? DriftTabs {
+      nav.open(.sources)
+    } else {
+      app.showLog(4)
     }
   }
 
   @objc private func useItem(_ sender: NSButton) {
-    guard app.growing, items.indices.contains(sender.tag) else { return }
-    let item = items[sender.tag]
+    guard app.growing, sender.isEnabled else { return }
+    let item: ShopItem
+    if sender === snackButton {
+      item = .snack
+    } else {
+      guard sender === applyButton, let selected, selected == preview else { return }
+      item = selected
+    }
     let active = app.journey.equipped(item)
     guard app.shopUse(item) else {
-      confirm(tr("Not enough pearls.", "진주가 부족해요."))
+      update()
       return
     }
-    selected = nil
-    hovered = nil
     if item == .snack {
       confirm(tr("Snack eaten   +\(ShopItem.snackXP) XP", "간식을 먹었어요   +\(ShopItem.snackXP) XP"))
     } else {
+      if active { selected = nil }
+      hovered = nil
       confirm(
         tr(
           item.title + (active ? " removed." : item.isHat ? " equipped." : " applied."),
@@ -120,11 +135,11 @@ final class ShopPage: DeckPage {
     receiptID += 1
     let id = receiptID
     update()
-    NSAccessibility.post(
-      element: self, notification: .announcementRequested,
-      userInfo: [
-        .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-      ])
+    if window?.isVisible == true {
+      NSAccessibility.post(
+        element: self, notification: .announcementRequested,
+        userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
       guard let self, self.receiptID == id else { return }
       self.receipt = nil
@@ -133,147 +148,149 @@ final class ShopPage: DeckPage {
   }
 
   private func detail(_ item: ShopItem) -> String {
-    let j = app.journey
-    if j.equipped(item) { return tr("✓ Equipped", "✓ 착용 중") }
-    if j.owns(item) { return tr("Owned", "보유 중") }
-    let price = tr("\(item.price) pearls", "진주 \(item.price)개")
-    if item == .snack {
-      return price
-        + "  ·  +\(ShopItem.snackXP) XP  ·  \(app.journey.snacksLeft)/\(Journey.dailySnacks)"
-    }
-    return price
+    if app.journey.equipped(item) { return tr("Equipped", item.isHat ? "착용 중" : "적용 중") }
+    if app.journey.owns(item) { return tr("Owned", "보유 중") }
+    return tr("\(item.price) pearls", "진주 \(item.price)개")
   }
 
   override func update() {
     let j = app.journey
     for (i, item) in items.enumerated() {
-      let b = item == .snack ? snackButton : itemButtons[i]
-      let short = j.owns(item) ? 0 : max(0, item.price - j.pearls)
-      if j.equipped(item) {
-        b.title = tr("Remove", "해제")
-      } else if j.owns(item) {
-        b.title = item.isHat ? tr("Wear", "착용") : tr("Apply", "적용")
-      } else if app.growing && short > 0 {
-        b.title = tr("Need \(short) more", "진주 \(short)개 부족")
-      } else {
-        b.title =
-          item.isHat
-          ? tr("Buy & wear", "구매 후 착용")
-          : item.isColor ? tr("Buy & apply", "구매 후 적용") : tr("Buy snack", "간식 주기")
-      }
-      let full = item == .snack && j.snacksLeft == 0
-      if full { b.title = tr("Back tomorrow", "내일 다시") }
-      b.isEnabled = app.growing && short == 0 && !full
-      b.setAccessibilityLabel("\(b.title), \(local(item.title)), \(detail(item))")
-      b.toolTip =
-        !app.growing
-        ? tr("Enable growth to use the shop.", "성장을 켜면 상점을 쓸 수 있어요.")
-        : item == .snack
-          ? tr(
-            "Each snack earns \(ShopItem.snackXP) XP. Your pod can share up to 3 a day.",
-            "간식을 먹으면 바로 \(ShopItem.snackXP) XP를 얻습니다. 하루에 무리 전체가 3개까지 먹을 수 있어요.")
-          : tr("Hats and colors are shared across your pod.", "구매한 모자와 색상은 모든 고래가 함께 씁니다.")
+      let b = itemButtons[i]
+      let name = local(item.title)
+      b.setAccessibilityLabel(tr("Preview \(name), ", "\(name) 미리보기, ") + detail(item))
+      b.setAccessibilityValue(item == selected)
+      b.toolTip = name + " · " + detail(item)
     }
+    applyButton.isHidden = preview == nil
+    if let item = preview {
+      let owned = j.owns(item)
+      if j.equipped(item) {
+        applyButton.title = tr("Remove", "해제")
+      } else if owned {
+        applyButton.title = item.isHat ? tr("Wear", "착용") : tr("Apply", "적용")
+      } else {
+        applyButton.title = item.isHat ? tr("Buy & wear", "구매 후 착용") : tr("Buy & apply", "구매 후 적용")
+      }
+      applyButton.isEnabled = app.growing && selected == item && (owned || j.pearls >= item.price)
+      applyButton.setAccessibilityLabel(
+        "\(applyButton.title), \(local(item.title)), \(detail(item))")
+      applyButton.toolTip = tr("Your whole pod can use this item.", "무리 전체가 함께 쓸 수 있어요.")
+    }
+    let price = ShopItem.snack.price
+    let short = price - j.pearls
+    if j.snacksLeft == 0 {
+      snackButton.title = tr("Back tomorrow", "내일 다시")
+    } else if app.growing && short > 0 {
+      snackButton.title = tr("Need \(short) more", "진주 \(short)개 부족")
+    } else {
+      snackButton.title = tr("Feed · \(price) pearls", "진주 \(price)개로 주기")
+    }
+    snackButton.isEnabled = app.growing && short <= 0 && j.snacksLeft > 0
+    snackButton.setAccessibilityLabel(
+      "\(snackButton.title), \(local(ShopItem.snack.title)), \(snackInfo)")
+    snackButton.toolTip = tr(
+      "Your pod can share up to \(Journey.dailySnacks) snacks a day.",
+      "하루에 무리 전체가 간식 \(Journey.dailySnacks)개까지 먹을 수 있어요.")
     connect.title =
       app.growing
-      ? tr("AI tools…", "AI 도구…")
+      ? tr("AI tools  ›", "AI 도구  ›")
       : j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작")
-    connect.setAccessibilityHelp(
-      tr("\(number(j.pearls)) pearls. \(progressText)", "진주 \(number(j.pearls))개. \(progressText)"))
+    let needed = number(j.tokensToPearl)
+    let help = tr(
+      "\(needed) more \(j.tokensToPearl == 1 ? "token" : "tokens") for your next pearl.",
+      "다음 진주까지 토큰 \(needed)개 남았어요.")
+    connect.toolTip = help
+    connect.setAccessibilityHelp(help)
+    for case let b as ShopButton in subviews { b.needsDisplay = true }
     needsDisplay = true
   }
 
-  private var progressText: String {
-    let count = app.journey.tokensToPearl
-    return tr(
-      "\(number(count)) \(count == 1 ? "token" : "tokens") to go", "토큰 \(number(count))개 남음")
+  private var snackInfo: String {
+    let n = app.journey.snacksLeft
+    return "+\(ShopItem.snackXP) XP  ·  " + tr("\(n) left today", "오늘 \(n)개 남음")
+  }
+
+  fileprivate func drawButton(_ b: NSButton) {
+    let surface = rgb(dark ? 0x243449 : 0xe0eaf3)
+    let rect = b.bounds
+    if b === connect && app.growing {
+      caption(b.title, rect.maxX - 1, 9, 12, .semibold, teal, true)
+    } else if b === hats || b === colors {
+      if b.state == .on { tile(rect, 7, surface) }
+      headline(
+        b.title, CGRect(x: 0, y: 6, width: rect.width, height: 18), 12,
+        b.state == .on ? ink : sub, .center)
+    } else if b === applyButton || b === snackButton || b === connect {
+      tile(rect, 10, surface.withAlphaComponent(b.isEnabled ? 1 : 0.5))
+      headline(
+        b.title, CGRect(x: 2, y: 9, width: rect.width - 4, height: 19), 12.5,
+        b.isEnabled ? ink : sub, .center)
+    } else {
+      let item = items[b.tag]
+      let chosen = item == selected
+      if chosen { tile(rect, 10, teal) }
+      let fill = item == preview || chosen ? rgb(dark ? 0x214844 : 0xcceee9) : surface
+      tile(rect.insetBy(dx: 1, dy: 1), 9, fill)
+      drawIcon(ShopArt.icon(item).image, CGPoint(x: rect.midX, y: 21), 30)
+      let name = app.journey.equipped(item) ? tr("On", detail(item)) : detail(item)
+      headline(
+        name, CGRect(x: 1, y: 41, width: 52, height: 16), 10,
+        app.journey.equipped(item) ? teal : ink, .center)
+    }
+    if b.isHighlighted && b.isEnabled { tile(rect, 10, ink.withAlphaComponent(0.1)) }
+  }
+
+  private var swimmer: NSImage {
+    var look = app.growthLook
+    look.hat = preview?.isHat == true ? preview : app.journey.hat
+    look.dye = preview?.isColor == true ? preview : app.journey.dye
+    if let sprite, lastLook == look, lastKind == app.kind, lastSkin == app.skin { return sprite }
+    let image = look.icon(skin: app.skin, kind: app.kind)
+    lastLook = look
+    lastKind = app.kind
+    lastSkin = app.skin
+    sprite = image
+    return image
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    tile(bounds, 0, bg)
-    drawBalance()
-    tile(CGRect(x: 12, y: 161, width: 336, height: 230), 14, card)
-    tile(CGRect(x: 12, y: 399, width: 336, height: 54), 14, card)
-    for (i, item) in items.enumerated() {
-      let area = row(i)
-      let y = area.midY
-      if i > 0 && item != .snack {
-        tile(CGRect(x: 68, y: area.minY, width: 264, height: 0.5), 0, sub.withAlphaComponent(0.22))
-      }
-      if item == preview {
-        tile(area.insetBy(dx: 0, dy: 2), 10, teal.withAlphaComponent(dark ? 0.15 : 0.08))
-      }
-      let art = ShopArt.icon(item)
-      tile(
-        CGRect(x: 24, y: y - 17, width: 34, height: 34), 9,
-        art.tint.withAlphaComponent(dark ? 0.22 : 0.13))
-      drawIcon(art.image, CGPoint(x: 41, y: y), 28)
-      caption(local(item.title), 69, y - 16, 13, .semibold, ink)
-      caption(detail(item), 69, y + 1, 11, .medium, app.journey.equipped(item) ? teal : sub)
-    }
-    let hint: String
-    if !app.growing {
-      hint = tr("Enable growth to use the shop.", "성장을 켜면 상점을 쓸 수 있어요.")
-    } else if preview == .snack && app.journey.snacksLeft == 0 {
-      hint = tr("Daily limit reached.", "오늘 간식을 모두 먹었어요.")
-    } else if let receipt {
-      hint = receipt
-    } else if let item = preview, !app.journey.owns(item), item.price > app.journey.pearls {
-      let short = item.price - app.journey.pearls
-      hint = tr(
-        "You need \(short) more \(short == 1 ? "pearl" : "pearls").", "진주 \(short)개가 더 필요해요.")
-    } else if app.sources.isEmpty {
-      hint = tr("Connect an AI tool to earn pearls.", "AI 도구를 연결해 진주를 모으세요.")
-    } else if preview == .snack {
-      hint = tr(
-        "+\(ShopItem.snackXP) XP per snack · Up to 3 a day", "간식 1개당 \(ShopItem.snackXP) XP · 하루 3개"
-      )
-    } else if preview != nil {
-      hint = tr("Your whole pod can use this item.", "무리 전체가 함께 쓸 수 있어요.")
-    } else {
-      hint = tr("Hover to preview hats and colors.", "포인터를 올려 미리 입혀보세요.")
-    }
-    caption(hint, 18, 470, 11, .medium, receipt == nil ? sub : teal)
-  }
-
-  private func drawBalance() {
+    tile(bounds, 0, rgb(dark ? 0x15202f : 0xf5f9fc))
     let j = app.journey
-    let mint = rgb(0x89f3dc)
-    sky(
-      CGRect(x: 0, y: 0, width: 360, height: 120), route: app.lookState.route,
-      region: app.growing ? app.habitat : nil)
-    caption(tr("PEARLS", "보유 진주"), 19, 9, 11, .bold, mint)
-    let full = number(j.pearls)
-    let balance = full.count > 12 ? j.pearls.formatted(.number.notation(.compactName)) : full
-    let size = balance.count <= 7 ? 28.0 : balance.count <= 10 ? 20.0 : 15.0
-    drawIcon(ShopArt.pearl, CGPoint(x: 33, y: 41), 28)
-    headline(
-      balance, CGRect(x: 55, y: 40 - size * 0.62, width: 129, height: 36),
-      size, .white)
-    caption(
-      tr(
-        "1 pearl per \(number(Journey.tokensPerPearl)) new tokens",
-        "새 토큰 \(number(Journey.tokensPerPearl))개마다 진주 1개"), 19, 64, 11, .medium, .white)
-
-    let hat = preview?.isHat == true ? preview : j.hat
-    let dye = preview?.isColor == true ? preview : j.dye
-    let image = app.shopPreview(hat: hat, dye: dye)
-    drawIcon(image, CGPoint(x: 263, y: 36), 130)
-    let label: String
-    if preview == .snack {
-      label = tr("Snack   +\(ShopItem.snackXP) XP", "간식   +\(ShopItem.snackXP) XP")
-    } else if let item = preview, !j.equipped(item) {
-      label = tr("Preview  ·  ", "미리보기  ·  ") + local(item.title)
+    let image = swimmer
+    drawIcon(image, CGPoint(x: 72, y: 40), 114)
+    if let item = preview {
+      headline(local(item.title), CGRect(x: 137, y: 18, width: 93, height: 22), 14.5, ink)
+      let short = item.price - j.pearls
+      let status =
+        !j.owns(item) && short > 0 && app.growing
+        ? tr("Need \(short) more", "진주 \(short)개 부족") : detail(item)
+      caption(status, 137, 44, 12, .semibold, j.equipped(item) ? teal : sub)
     } else {
-      label = app.growing ? tr("Current look", "현재 모습") : tr("Shop preview", "미리보기")
+      caption(tr("Current look", "현재 모습"), 140, 18, 16, .bold, ink)
+      caption(
+        hats.state == .on
+          ? tr("Pick a hat to try it on.", "모자를 눌러 씌워 보세요.")
+          : tr("Pick a color to preview it.", "색상을 눌러 미리 보세요."), 140, 44, 12, .medium, sub)
     }
-    headline(label, CGRect(x: 179, y: 68, width: 168, height: 16), 11, .white, .center)
-
-    meterBar(
-      CGRect(x: 20, y: 87, width: 320, height: 6),
-      1 - Double(j.tokensToPearl) / Double(Journey.tokensPerPearl), mint)
-    caption(tr("Next pearl", "다음 진주"), 19, 98, 11, .semibold, .white)
-    caption(progressText, 341, 98, 11, .semibold, .white, true)
+    tile(CGRect(x: 18, y: 79, width: 308, height: 31), 9, rgb(dark ? 0x0e1926 : 0xeef2f6))
+    tile(CGRect(x: 20, y: 189, width: 304, height: 0.7), 0, sub.withAlphaComponent(0.22))
+    drawIcon(ShopArt.icon(.snack).image, CGPoint(x: 35, y: 215), 28)
+    caption(local(ShopItem.snack.title), 60, 196, 13, .semibold, ink)
+    caption(snackInfo, 60, 216, 11.5, .medium, sub)
+    if !app.growing {
+      caption(tr("Enable growth to shop.", "성장을 켜면 상점을 쓸 수 있어요."), 19, 253, 12, .medium, sub)
+    } else if let receipt {
+      caption(receipt, 19, 253, 12, .semibold, teal)
+    } else {
+      let rate = Journey.tokensPerPearl
+      let earned = rate - j.tokensToPearl
+      let amount = "\(number(earned)) / \(number(rate))"
+      caption(
+        tr("Next pearl  ·  \(amount) new tokens", "다음 진주  ·  새 토큰 \(amount)개"),
+        19, 244, 11.5, .medium, sub)
+      meterBar(CGRect(x: 19, y: 265, width: 208, height: 4), Double(earned) / Double(rate), teal)
+    }
   }
 }
 

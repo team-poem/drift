@@ -36,6 +36,8 @@ func local(_ value: String) -> String {
 private let koreanNames: [String: String] = [
   "Overview": "요약", "Whale": "고래", "Journey": "여정", "Tokens": "토큰", "Play": "놀이", "Shop": "상점",
   "Map": "지도",
+  "Natural growth": "자연스럽게 성장", "Compact growth": "작게 성장",
+  "Fixed size": "크기 고정", "Forever baby": "항상 새끼 고래",
   "Humpback": "혹등고래", "Orca": "범고래", "Sperm whale": "향유고래", "Beluga": "벨루가",
   "Great white": "백상아리", "Whale shark": "고래상어",
   "Calf": "새끼", "Juvenile": "유년기", "Adult": "성체", "Elder": "엘더", "Mythic": "신화",

@@ -1,22 +1,27 @@
 import AppKit
 
 final class MapPage: DeckPage {
-  let travelButton = NSButton(title: "", target: nil, action: nil)
-  private let back = NSButton(), forward = NSButton()
+  let travelButton: NSButton = MapControl()
+  private let back = MapControl(), forward = MapControl()
   private var stops = [MapStop]()
   private var selected: Int
   private var lastOpen = -1
   private var chart: NSImage?
   private var localFood: NSImage?
   private var wildlife: NSImage?
+  private let zoom = 344.0 / 360.0
+  private let top = -28.0
 
   required init?(coder: NSCoder) { nil }
   override init(_ app: SwiftWhale) {
     selected = app.journey.activeRegion
     super.init(app)
+    setFrameSize(CGSize(width: 344, height: 284))
     for (i, point) in SeaAtlas.ports.enumerated() {
       let stop = MapStop(
-        frame: CGRect(x: point.x * 2 - 39, y: point.y * 2 - 31, width: 78, height: 76))
+        frame: CGRect(
+          x: round(point.x * 2 * zoom) - 36, y: round(top + point.y * 2 * zoom) - 28, width: 72,
+          height: 68))
       stop.tag = i
       stop.isBordered = false
       stop.target = self
@@ -24,15 +29,16 @@ final class MapPage: DeckPage {
       stops.append(stop)
       addSubview(stop)
     }
-    travelButton.frame = CGRect(x: 63, y: 454, width: 234, height: 36)
+    travelButton.frame = CGRect(x: 238, y: 227, width: 86, height: 35)
+    travelButton.isBordered = false
     travelButton.font = .systemFont(ofSize: 13, weight: .semibold)
     travelButton.target = self
     travelButton.action = #selector(travel)
     addSubview(travelButton)
     for b in [back, forward] {
       let previous = b === back
-      b.frame = CGRect(x: previous ? 11 : 302, y: 454, width: 47, height: 36)
-      b.bezelStyle = .rounded
+      b.frame = CGRect(x: previous ? 273 : 306, y: 9, width: 28, height: 28)
+      b.isBordered = false
       b.image = NSImage(
         systemSymbolName: previous ? "chevron.left" : "chevron.right", accessibilityDescription: nil
       )
@@ -105,7 +111,7 @@ final class MapPage: DeckPage {
     return index <= app.journey.furthestRegion ? tr("Open", "이동 가능") : tr("Locked", "잠김")
   }
 
-  private var progress: [(String, String, Double)] {
+  private var progress: String {
     let j = app.journey
     let lv = Journey.regionLevels[selected]
     let km = Journey.regionKM[selected]
@@ -117,20 +123,15 @@ final class MapPage: DeckPage {
       retained
       ? "\(j.bestLevel)  ·  " + tr("Already open", "기존에 열림") : "\(j.bestLevel)  ·  \(goal) \(lv)"
     let kmText = km > 0 ? "\(distance) km  ·  \(goal) \(number(km)) km" : "\(distance) km"
-    return [
-      (
-        tr("Best level", "최고 레벨"), levelText,
-        retained || lv == 0 ? 1 : Double(j.bestLevel) / Double(lv)
-      ),
-      (tr("Distance", "누적 거리"), kmText, km == 0 ? 1 : j.distanceKM / Double(km)),
-    ]
+    return tr("Best level ", "최고 레벨 ") + levelText + ", " + tr("Distance ", "누적 거리 ") + kmText
   }
 
   private var details: String {
-    let readings = progress.map { $0.0 + " " + $0.1 }.joined(separator: ", ")
+    let count = "\(app.journey.furthestRegion + 1) / \(Journey.regions.count)"
     return [
       regionName(selected), state(selected), scene, tr("Food", "먹이") + " " + foodName,
-      tr("Wildlife", "해양 생물") + " " + creatureName(creature), readings,
+      tr("Wildlife", "해양 생물") + " " + creatureName(creature), progress,
+      tr("\(count) open", "\(count) 열림"),
     ].joined(separator: ", ")
   }
 
@@ -146,111 +147,147 @@ final class MapPage: DeckPage {
       tr("Shallows", "얕은 바다"), tr("Reef", "산호초"), tr("Open sea", "대양"),
       tr("Ice", "빙해"), tr("Midnight", "심해"), tr("Vents", "열수구"), tr("Astral", "별빛 바다"),
     ]
+    let summary = details
     for (i, stop) in stops.enumerated() {
       stop.name = names[i]
       stop.current = i == j.activeRegion
       stop.locked = i > lastOpen
       stop.chosen = i == selected
-      stop.toolTip = regionName(i) + "  ·  " + state(i)
+      stop.toolTip = stop.chosen ? summary : regionName(i) + "  ·  " + state(i)
       stop.setAccessibilityLabel(regionName(i) + ", " + state(i))
       stop.setAccessibilityValue(stop.chosen ? tr("Selected", "선택됨") : "")
-      stop.setAccessibilityHelp(stop.chosen ? details : tr("Preview this sea.", "이 바다를 미리 봅니다."))
+      stop.setAccessibilityHelp(stop.chosen ? summary : tr("Preview this sea.", "이 바다를 미리 봅니다."))
       stop.needsDisplay = true
     }
     back.isEnabled = selected > 0
     forward.isEnabled = selected < stops.count - 1
     back.setAccessibilityLabel(tr("Previous sea", "이전 바다"))
     forward.setAccessibilityLabel(tr("Next sea", "다음 바다"))
+    back.toolTip = tr("Previous sea (←)", "이전 바다 (←)")
+    forward.toolTip = tr("Next sea (→)", "다음 바다 (→)")
     if !app.growing {
       travelButton.title =
-        j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작")
+        j.hasStarted ? tr("Resume", "성장 재개") : tr("Start", "키우기 시작")
+      travelButton.setAccessibilityLabel(
+        j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작"))
     } else if canTravel {
-      travelButton.title = tr("Travel to \(regionName(selected))", "이곳으로 이동")
+      travelButton.title = tr("Travel", "이동")
+      travelButton.setAccessibilityLabel(
+        tr("Travel to \(regionName(selected))", "이동, \(regionName(selected))"))
     } else {
       travelButton.title =
-        selected == j.activeRegion ? tr("Current location", "현재 위치") : tr("Locked", "잠김")
+        selected == j.activeRegion ? tr("You’re here", "현재 위치") : tr("Locked", "잠김")
+      travelButton.setAccessibilityLabel(state(selected))
     }
     travelButton.isEnabled = !app.growing || canTravel
+    travelButton.toolTip = summary
+    toolTip = summary
     setAccessibilityLabel(tr("Sea map", "항로 지도"))
     needsDisplay = true
   }
 
   override func draw(_ rect: NSRect) {
     let j = app.journey
-    tile(bounds, 0, bg)
-    if let chart { drawIcon(chart, CGPoint(x: 180, y: 131), 360) }
-    let whereNow = app.growing ? regionName(j.activeRegion) : tr("Growth off", "성장 꺼짐")
-    tile(CGRect(x: 15, y: 16, width: 7, height: 7), 3.5, rgb(0x79ffe0))
-    caption(whereNow, 29, 11, 12, .semibold, .white)
-    let count = "\(lastOpen+1) / \(stops.count)"
-    caption(tr("\(count) open", "\(count) 열림"), 342, 11, 12, .semibold, rgb(0xadfbed), true)
-
-    tile(CGRect(x: 12, y: 250, width: 336, height: 194), 14, card)
-    headline(regionName(selected), CGRect(x: 26, y: 261, width: 224, height: 25), 18, ink)
-    let tone = selected > lastOpen ? sub : teal
-    let badge = CGRect(x: 254, y: 262, width: 79, height: 21)
-    tile(badge, 10, tone.withAlphaComponent(0.11))
-    headline(state(selected), CGRect(x: 254, y: 265, width: 79, height: 16), 11, tone, .center)
-    caption(scene, 26, 288, 12, .medium, sub)
-    for i in 0...1 {
-      let x = 26.0 + Double(i) * 156
-      tile(CGRect(x: x, y: 315, width: 37, height: 34), 9, teal.withAlphaComponent(0.09))
-      if let icon = i == 0 ? localFood : wildlife {
-        drawIcon(icon, CGPoint(x: x + 18.5, y: 332), i == 0 ? 27 : 36)
-      }
-      caption(i == 0 ? tr("Food", "먹이") : tr("Wildlife", "해양 생물"), x + 45, 315, 10.5, .medium, sub)
-      caption(i == 0 ? foodName : creatureName(creature), x + 45, 330, 12, .semibold, ink)
+    tile(bounds, 0, rgb(dark ? 0x15202f : 0xf5f9fc))
+    if let chart {
+      NSGraphicsContext.saveGraphicsState()
+      NSBezierPath(rect: CGRect(x: 0, y: 0, width: bounds.width, height: 205)).addClip()
+      drawIcon(chart, CGPoint(x: bounds.midX, y: top + chart.size.height * zoom / 2), bounds.width)
+      NSGraphicsContext.restoreGraphicsState()
     }
-    tile(CGRect(x: 26, y: 360, width: 307, height: 0.5), 0, sub.withAlphaComponent(0.27))
-    for (i, line) in progress.enumerated() {
-      let y = 368.0 + 35 * Double(i)
-      caption(line.0, 26, y, 12, .medium, ink)
+    let locked = selected > lastOpen
+    let title = regionName(selected)
+    let titleSize = 16.0
+    let titleWidth = title.size(withAttributes: [.font: NSFont.boldSystemFont(ofSize: titleSize)])
+      .width
+    let titleY = locked ? 209.0 : 216.0
+    headline(title, CGRect(x: 18, y: titleY, width: 214, height: 21), titleSize, ink)
+    if locked {
+      let goal = Journey.regionKM[selected]
+      let level = Journey.regionLevels[selected]
+      let distance = Int(j.distanceKM)
+      let levelText = tr("Lv. \(j.bestLevel) / \(level)", "레벨 \(j.bestLevel) / \(level)")
+      caption(levelText, 18, 230, 11, .medium, j.bestLevel >= level ? teal : sub)
       caption(
-        (line.2 >= 1 ? "✓  " : "") + line.1, 333, y, 12, .semibold, line.2 >= 1 ? teal : ink, true)
-      meterBar(CGRect(x: 26, y: y + 20, width: 307, height: 5), max(0, line.2), teal)
+        "\(number(distance)) / \(number(goal)) km", 226, 230, 11, .medium,
+        j.distanceKM >= Double(goal) ? teal : sub, true)
+      meterBar(
+        CGRect(x: 18, y: 247, width: 86, height: 2), Double(j.bestLevel) / Double(level), teal)
+      meterBar(CGRect(x: 114, y: 247, width: 112, height: 2), j.distanceKM / Double(goal), teal)
+    } else {
+      let origin = stops[j.activeRegion].name
+      let from = app.growing ? tr("From \(origin)", "\(origin)에서 출발") : tr("Growth off", "성장 꺼짐")
+      if canTravel || !app.growing {
+        let status =
+          from.size(withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium)]).width
+            + titleWidth < 200
+          ? from : state(selected)
+        caption(status, 29 + titleWidth, titleY + 4, 11, .medium, teal)
+      }
+    }
+    let y = locked ? 266.0 : 257.0
+    if let wildlife { drawIcon(wildlife, CGPoint(x: 32, y: y), 34) }
+    if let localFood { drawIcon(localFood, CGPoint(x: 135, y: y), 27) }
+    caption(creatureName(creature), 53, y - 7, 11.5, .medium, ink)
+    caption(foodName, 151, y - 7, 11.5, .medium, ink)
+  }
+}
+
+private class MapControl: NSButton {
+  override var isFlipped: Bool { true }
+  override func resetCursorRects() {
+    if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
+  }
+  override func draw(_ rect: NSRect) {
+    guard let page = superview as? MapPage else { return }
+    if let image {
+      tile(bounds, 9, rgb(0x082343).withAlphaComponent(isHighlighted ? 0.98 : 0.8))
+      let tint = NSColor.white.withAlphaComponent(isEnabled ? 1 : 0.38)
+      let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .bold).applying(
+        .init(hierarchicalColor: tint))
+      if let arrow = image.withSymbolConfiguration(config) {
+        drawIcon(arrow, CGPoint(x: bounds.midX, y: bounds.midY), arrow.size.width)
+      }
+    } else {
+      let active = rgb(isHighlighted ? 0x4cdabe : 0x7df4db)
+      tile(bounds, 10, isEnabled ? active : page.sub.withAlphaComponent(0.14))
+      headline(
+        title, CGRect(x: 1, y: 9, width: bounds.width - 2, height: 19), 13,
+        isEnabled ? rgb(0x113636) : page.sub, .center)
     }
   }
 }
 
-private final class MapStop: NSButton {
+private final class MapStop: MapControl {
   var name = "", current = false, chosen = false, locked = false
-  override var isFlipped: Bool { true }
   override func draw(_ rect: NSRect) {
     let amber = rgb(0xffdc86)
     let mint = rgb(0x74f1d4)
-    let blue = rgb(0x09213c)
-    let border = chosen && !current ? amber : mint
-    if chosen || isHighlighted {
-      for x in [4.0, 72.0] {
-        for y in [2.0, 50.0] {
-          tile(CGRect(x: x, y: y == 2 ? 2 : 44, width: 2, height: 8), 0, border)
-          tile(CGRect(x: x == 4 ? 4 : 66, y: y, width: 8, height: 2), 0, border)
-        }
-      }
-    }
-    let fill = current ? mint : chosen ? amber : blue.withAlphaComponent(0.88)
-    let text: NSColor = chosen || current ? blue : .white
+    let blue = rgb(0x092542)
+    let fill = current ? mint : chosen || isHighlighted ? amber : blue.withAlphaComponent(0.9)
+    let text: NSColor = chosen || current || isHighlighted ? blue : .white
     let width = min(
-      76,
+      bounds.width,
       ceil(
-        name.size(withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold)]).width)
-        + Double(locked ? 26 : current ? 24 : 15))
-    let left = (78 - width) / 2
-    tile(CGRect(x: left, y: 55, width: width, height: 19), 8, fill)
+        name.size(withAttributes: [
+          .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        ]).width)
+        + Double(locked ? 25 : current ? 23 : 15))
+    let left = (bounds.width - width) / 2
+    tile(CGRect(x: left, y: 48, width: width, height: 18), 8, fill)
     if locked {
       let x = left + 7
-      tile(CGRect(x: x + 1, y: 60, width: 6, height: 7), 3, text)
-      tile(CGRect(x: x + 2.5, y: 61.5, width: 3, height: 4), 1, fill)
-      tile(CGRect(x: x, y: 64, width: 8, height: 6), 1, text)
+      tile(CGRect(x: x + 1, y: 52, width: 6, height: 7), 3, text)
+      tile(CGRect(x: x + 2.5, y: 53.5, width: 3, height: 4), 1, fill)
+      tile(CGRect(x: x, y: 56, width: 8, height: 6), 1, text)
     } else if current {
-      tile(CGRect(x: left + 6, y: 61, width: 7, height: 7), 3.5, text)
+      tile(CGRect(x: left + 7, y: 54, width: 6, height: 6), 3, text)
     }
-    caption(name, left + Double(locked ? 19 : current ? 17 : 7), 57, 11, .semibold, text)
+    caption(name, left + Double(locked ? 19 : current ? 17 : 7), 50, 10.5, .semibold, text)
   }
 }
 
-// One chart pixel occupies two points. The entire chart is cached until a
-// new sea opens. Selection, focus and language changes only redraw the labels.
+// Cache the chart until a new sea opens. Selection changes only redraw the labels.
 private final class SeaAtlas {
   static let ports: [CGPoint] = [
     CGPoint(x: 24, y: 95), CGPoint(x: 69, y: 85), CGPoint(x: 116, y: 99), CGPoint(x: 155, y: 72),

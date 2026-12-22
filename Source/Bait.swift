@@ -20,6 +20,11 @@ final class Bait {
   private var layer: CALayer?
   private var lastPhase = -1
   private var frames = [CGImage]()
+  #if DRIFT_TEST
+    var testPanel: NSPanel? { panel }
+    var offscreen = false
+    var rendered: Bool { layer?.contents != nil && (panel?.alphaValue ?? 0) > 0 }
+  #endif
 
   func count(_ fresh: Int, total: Int, source: String, threshold: Int, time: Double) {
     guard threshold > 0 && fresh > 0 && total / threshold > max(0, total - fresh) / threshold else {
@@ -39,7 +44,7 @@ final class Bait {
   }
   func prepare(_ tint: Int, hunt: Bool, region: Int) {
     if panel == nil {
-      let w = floatingPanel()
+      let w = floatingPanel(.food)
       w.setContentSize(NSSize(width: 48, height: 48))
       let v = NSView(frame: NSRect(x: 0, y: 0, width: 48, height: 48))
       let l = CALayer()
@@ -62,6 +67,7 @@ final class Bait {
     let k = Int(max(0, time) * 10) % frames.count
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
     if k != lastPhase {
       layer.contents = frames[k]
       lastPhase = k
@@ -69,8 +75,10 @@ final class Bait {
     let alpha = limit(fade, 0, 1)
     if abs(panel.alphaValue - alpha) > 0.005 { panel.alphaValue = alpha }
     panel.setFrameOrigin(CGPoint(x: round(position.x) - 24, y: round(position.y) - 24))
+    #if DRIFT_TEST
+      if offscreen { return }
+    #endif
     if !panel.isVisible { panel.orderFrontRegardless() }
-    CATransaction.commit()
   }
   var showing: Bool { panel?.isVisible == true }
   var clickThrough: Bool { panel?.ignoresMouseEvents == true }
@@ -113,8 +121,8 @@ extension SwiftWhale {
     startDrop(source: drop.source)
     bait.scheduled = drop
   }
-  // If work resumes mid-chase, rejoin the route from here. Never extend the
-  // original deadline, replace a newer meal, or interrupt a manual game.
+  // Only a focus timer puts a live drop back in the queue. Keep the original
+  // expiry and never replace a newer meal or interrupt a manual game.
   func deferAutomaticDrop(at t: Double) {
     guard game == 5, let meal = bait.scheduled, bait.automatic else { return }
     if bait.pending == nil && t - meal.queued < 150 { bait.pending = meal }
@@ -154,7 +162,7 @@ extension SwiftWhale {
       if swimming && !holding { resume(at: positionNow, time: now()) }
     }
   }
-  func startDrop(source: String?) {
+  func startDrop(source: String?, barFrame: CGRect? = nil) {
     guard swimming && !holding else { return }
     let t = now()
     game = 5
@@ -166,28 +174,28 @@ extension SwiftWhale {
     bait.biteTime = -100
     bait.phase = Double.random(in: 0...6.28)
     startChase()
-    let physicalPoint = status.button?.window?.frame
+    let bar = barFrame ?? status?.button?.window?.frame
     var screen = screenIndex
-    if let frame = physicalPoint,
-      let index = physical.firstIndex(where: {
+    var launchX = sea.midX
+    if let frame = bar,
+      let index = displays.firstIndex(where: {
         $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
       }),
       index == screenIndex || hop(to: index) != screenIndex
     {
       screen = index
+      launchX = frame.midX
     }
     let area = displays[screen].safe
-    var bar = CGPoint(x: physicalPoint?.midX ?? area.midX, y: physical[screen].safe.maxY)
-    if screen == alignment.side { bar = mapPoint(alignment, bar, false) }
-    let margin = min(area.width * 0.28, 115 * max(1, scale))
+    let bounds = feedingArea(area)
     bait.display = screen
-    bait.origin = CGPoint(x: limit(bar.x, area.minX + 20, area.maxX - 20), y: area.maxY - 11)
+    bait.origin = CGPoint(x: limit(launchX, area.minX + 20, area.maxX - 20), y: area.maxY - 11)
     let spread = min(300, area.width * 0.28)
     let side = bait.origin.x > area.midX ? -1.0 : 1.0
     let offset = Double.random(in: 0.42...1) * spread * side
     bait.destination = CGPoint(
-      x: limit(bait.origin.x + offset, area.minX + margin, area.maxX - margin),
-      y: area.minY + area.height * Double.random(in: 0.25...0.53))
+      x: limit(bait.origin.x + offset, bounds.minX, bounds.maxX),
+      y: limit(area.minY + area.height * Double.random(in: 0.25...0.53), bounds.minY, bounds.maxY))
     setChaseLimit(from: positionNow, elapsed: 0)
     bait.point = bait.origin
     bait.prepare(source.map(providerColor) ?? 0xffb94b, hunt: false, region: habitat)
@@ -202,6 +210,7 @@ extension SwiftWhale {
     bait.chaseLimit = max(14, elapsed + distance / Bait.approachSpeed + 4)
   }
   func startChase() {
+    chaseLink = transferToChase()
     screenIndex = screen(at: positionNow)
     sea = displays[screenIndex].safe
     chaseX = positionNow.x - sea.minX
@@ -213,19 +222,24 @@ extension SwiftWhale {
     touch = Gesture()
     swimmingPose.edgeDuration = 0
   }
+  private func feedingArea(_ area: CGRect) -> CGRect {
+    // Leave room for the mouth, the rest of the body and the drifting food.
+    let size = max(1, scale)
+    return area.insetBy(
+      dx: min(area.width * 0.42, 120 * size), dy: min(area.height * 0.42, 70 * size))
+  }
   func placePrey(at p: CGPoint, time t: Double) {
     let area = displays[screenIndex].safe
     bait.display = screenIndex
     let radius = min(255, 0.31 * min(area.width, area.height))
-    let mx = min(area.width * 0.32, 108 * max(1, scale))
-    let my = min(area.height * 0.27, 63 * max(1, scale))
+    let bounds = feedingArea(area)
     var best = CGPoint(x: area.midX, y: area.midY)
     var bestDistance = -1.0
     let phase = Double.random(in: 0...6.28)
     for i in 0..<9 {
       let angle = phase + 2 * .pi * Double(i) / 9
-      let x = limit(p.x + radius * cos(angle), area.minX + mx, area.maxX - mx)
-      let y = limit(p.y + radius * sin(angle), area.minY + my, area.maxY - my)
+      let x = limit(p.x + radius * cos(angle), bounds.minX, bounds.maxX)
+      let y = limit(p.y + radius * sin(angle), bounds.minY, bounds.maxY)
       let distance = hypot(x - p.x, y - p.y)
       if distance > bestDistance {
         bestDistance = distance
@@ -253,8 +267,7 @@ extension SwiftWhale {
     let drift = game == 6 ? t - bait.spawnTime : max(0, elapsed - 1.65)
     bait.point.x += 14 * sin(drift * 1.6)
     bait.point.y += 6 * sin(drift * 3)
-    let world = bait.display == alignment.side ? mapPoint(alignment, bait.point, true) : bait.point
-    bait.draw(at: world, time: elapsed, fade: alpha)
+    bait.draw(at: bait.point, time: elapsed, fade: alpha)
   }
   func mouth(_ p: CGPoint) -> CGPoint {
     let half = (kind >= 4 ? 46.0 : 43.0) * scale * swimmingPose.heading
@@ -262,7 +275,8 @@ extension SwiftWhale {
   }
   func catchPrey(_ p: CGPoint, time t: Double, elapsed: Double) {
     let m = mouth(p)
-    let caught = hypot(m.x - bait.point.x, m.y - bait.point.y) < max(17, 20 * scale)
+    let caught =
+      chaseLink == nil && hypot(m.x - bait.point.x, m.y - bait.point.y) < max(17, 20 * scale)
     if game == 5 {
       if caught && elapsed > 1.1 && bait.biteTime < 0 {
         let automatic = bait.automatic

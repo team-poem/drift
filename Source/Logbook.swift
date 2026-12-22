@@ -255,10 +255,7 @@ final class Logbook: NSObject, NSWindowDelegate {
       name?.action = #selector(rename)
       button(tr("Save", "저장"), 404, 310, 115, #selector(rename))
       text(tr("Growth", "성장 방식"), 24, 276, 100)
-      let modes = [
-        tr(displayModes[0], "자연스럽게 성장"), tr(displayModes[1], "작게 성장"),
-        tr(displayModes[2], "크기 고정"), tr(displayModes[3], "항상 새끼 고래"),
-      ]
+      let modes = displayModes.map(local)
       _ = popup(modes, app.growthMode, 125, 273, 237, #selector(sizeMode))
       button(tr("Appearance…", "외형 설정…"), 363, 270, 156, #selector(appearance))
       _ = check(
@@ -482,11 +479,7 @@ final class Logbook: NSObject, NSWindowDelegate {
       if state { app.sparkUntil = 0 }
     default:
       let key = AIUsage.providers[b.tag - 10]
-      var selected = app.sources
-      if state { selected.insert(key) } else { selected.remove(key) }
-      app.prefs.set(selected.sorted(), forKey: "sources")
-      app.connectUsage()
-      app.refreshJourney()
+      app.setSource(key, state)
     }
   }
   @objc func rename() {
@@ -615,5 +608,16 @@ final class Logbook: NSObject, NSWindowDelegate {
         self?.message(tr("Couldn’t save the card", "카드를 저장할 수 없습니다"), error.localizedDescription)
       }
     }
+  }
+}
+
+extension SwiftWhale {
+  func setSource(_ key: String, _ state: Bool) {
+    guard AIUsage.providers.contains(key) else { return }
+    var selected = sources
+    if state { selected.insert(key) } else { selected.remove(key) }
+    prefs.set(selected.sorted(), forKey: "sources")
+    connectUsage()
+    refreshJourney()
   }
 }

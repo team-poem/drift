@@ -263,7 +263,7 @@
         visited.insert(screen(at: pt))
         prev = pt
       }
-      if alignment.side >= 0 { precondition(visited.count == 2) }
+      if countScreens == 2 && alignment.side >= 0 { precondition(visited.count == 2) }
       deadline = Date().timeIntervalSince1970 - 1
       recordLoad(true)
       precondition(finished > now() && deadline == 0)

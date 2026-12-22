@@ -30,24 +30,55 @@
       func visible() -> Bool { allowHabitatLife(near: false, active: false) }
       precondition(visible() && !allowHabitatLife(near: true, active: false))
       precondition(!allowHabitatLife(near: false, active: true))
+      let swim = SwiftWhale()
+      defer { swim.prefs.removePersistentDomain(forName: swim.testDomain) }
       let meal = Bait.Drop(source: "Codex", queued: now())
-      let area = CGRect(x: 0, y: 0, width: 1440, height: 900)
-      displays = [Display(frame: area, safe: area)]
-      positionNow = CGPoint(x: 350, y: 470)
-      swimming = true
-      game = 5
-      bait.automatic = true
-      bait.scheduled = meal
-      deferAutomaticDrop(at: meal.queued + 1)
-      precondition(game == 0 && bait.pending?.queued == meal.queued && bait.scheduled == nil)
-      precondition(returnFrom == positionNow && returnStart != 0)
-      swimming = false
-      returnStart = 0
-      bait.pending = nil
-      game = 5
-      deferAutomaticDrop(at: meal.queued + 2)
-      precondition(game == 5 && bait.pending == nil)
-      game = 0
+      let area = CGRect(x: -1440, y: 210, width: 1440, height: 900)
+      swim.displays = [Display(frame: area, safe: area)]
+      swim.physical = swim.displays
+      swim.positionNow = CGPoint(x: -350, y: 470)
+      swim.swimming = true
+      swim.growing = true
+      swim.journey.begin()
+      swim.journey.tokens("Codex", 5_000, 0)
+      let food = swim.bait
+      food.offscreen = true
+      swim.startDrop(source: meal.source)
+      food.scheduled = meal
+      precondition(area.insetBy(dx: 120, dy: 70).contains(food.destination))
+      let xp = swim.journey.dailyXP
+      for frame in 1...8 {
+        let dt = Double(frame) / 4
+        let t = meal.queued + dt
+        // Mouse activity, then typing. Both must leave the live drop alone.
+        swim.updateActivity(at: t, keyIdle: frame < 6 ? 10 : 0, quiet: false)
+        swim.preyStep(t, elapsed: dt)
+        if frame == 3 || frame == 5 {
+          swim.change(Notification(name: NSWorkspace.activeSpaceDidChangeNotification))
+          precondition(swim.swimming && food.scheduled?.queued == meal.queued)
+        }
+        precondition(swim.game == 5 && food.pending == nil && food.isChasing && !swim.inputIdle)
+        precondition(
+          food.clickThrough && food.rendered && !food.showing && area.contains(food.point))
+      }
+      food.point = swim.mouth(swim.positionNow)
+      for dt in [2.1, 2.2, 2.6] {
+        swim.catchPrey(swim.positionNow, time: meal.queued + dt, elapsed: dt)
+      }
+      precondition(swim.journey.catchesToday == 1 && swim.journey.dailyXP == xp + 12)
+      precondition(swim.game == 0 && !food.rendered && !food.isChasing && food.scheduled == nil)
+      swim.startDrop(source: meal.source)
+      food.scheduled = meal
+      swim.deadline = now() + 60
+      swim.updateActivity(at: meal.queued + 3, keyIdle: 10, quiet: true)
+      precondition(swim.game == 0 && food.pending?.queued == meal.queued && food.scheduled == nil)
+      precondition(swim.returnFrom == swim.positionNow && swim.returnStart != 0)
+      swim.startDrop(source: nil)
+      swim.updateActivity(at: meal.queued + 4, keyIdle: 0, quiet: false)
+      precondition(swim.game == 5 && !food.automatic && food.pending?.queued == meal.queued)
+      swim.cancelPlay()
+      print("Input kept falling food visible. Focus deferred a drop. The catch earned XP once.")
+      SwiftWhale().verifyFeedingRoutes()
       deadline = now() + 60
       precondition(!visible())
       deadline = 0
@@ -98,6 +129,10 @@
       defer { prefs.removePersistentDomain(forName: testDomain) }
       DriftLanguage.load(prefs)
       testSwimming()
+      SwiftWhale().verifyOverlays(orderWindows: false)
+      SwiftWhale.verifyDisplayLinks()
+      testCalibrationUI()
+      testMenuActions()
       Journey.selfTest()
       AIUsage.selfTest()
       var day = Date()
@@ -139,6 +174,8 @@
         journey.tokens("Gemini CLI", 10_890, 523)
       }
       sampleReadings()
+      prefs.register(defaults: ["size": 100, "alpha": 88, "mode": 1, "pace": 100, "lane": 3])
+      lane = 3
       lookState = growthLook
       precondition(habitat == 1 && journey.furthestRegion >= 3)
       let panel = Settings(self)
@@ -160,7 +197,7 @@
         precondition(journey.hat == .santa && journey.dye == .midnight && habitat == 1)
         journey.rename("Mochi")
         let tabs = DriftTabs(self)
-        precondition(tabs.tabs.label(forSegment: 6) == (language == "ko" ? "지도" : "Map"))
+        precondition(MenuPage.map.title == (language == "ko" ? "지도" : "Map"))
         tabs.appearance = NSAppearance(named: .darkAqua)
         for i in 0...6 {
           tabs.select(i)
@@ -182,6 +219,28 @@
             tabs.appearance = NSAppearance(named: .aqua)
             page.preview(2)
             capture(tabs, "\(language)-light")
+          }
+        }
+        for route in MenuPage.allCases {
+          tabs.select(0)
+          switch route {
+          case .about:
+            tabs.open(.settings)
+            tabs.open(.general)
+          case .motion, .bar, .languages, .general, .sources: tabs.open(.settings)
+          case .pod, .growth, .edit, .shop: tabs.open(.whale)
+          case .guide: tabs.open(.map)
+          case .activity: tabs.open(.tokens)
+          case .diagnostics: tabs.open(.system)
+          case .techniques: tabs.open(.play)
+          case .milestones, .journal: tabs.open(.growth)
+          default: break
+          }
+          tabs.open(route)
+          for mode in ["dark", "light"] {
+            tabs.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
+            tabs.update()
+            capture(tabs, "\(language)-\(mode)-\(route)")
           }
         }
         let root = settings!.window.contentView!

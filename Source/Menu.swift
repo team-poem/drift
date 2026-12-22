@@ -130,7 +130,7 @@ extension SwiftWhale {
       image.isTemplate = true
       marks.append(image)
     }
-    status.button?.image = marks.first
+    status?.button?.image = marks.first
   }
   var remaining: Int { max(0, Int(ceil(deadline - Date().timeIntervalSince1970))) }
   var clockText: String { String(format: "%02d:%02d", remaining / 60, remaining % 60) }
@@ -204,9 +204,13 @@ extension SwiftWhale {
     first = true
     restart(0.08)
   }
-  @objc func startClock(_ item: NSMenuItem) {
+  @objc func startClock(_ item: NSMenuItem) { setTimer(minutes: item.tag) }
+  func setTimer(minutes: Int) {
     finished = 0
-    deadline = item.tag == 0 ? 0 : Date().timeIntervalSince1970 + Double(item.tag * 60)
+    if minutes > 0 { focusMinutes = minutes }
+    deadline = minutes == 0 ? 0 : Date().timeIntervalSince1970 + Double(minutes * 60)
+    if minutes > 0 { deferAutomaticDrop(at: now()) }
+    updateBar()
   }
   @objc func activity() {
     if let url = NSWorkspace.shared.urlForApplication(
@@ -218,10 +222,11 @@ extension SwiftWhale {
   @objc func quit() { NSApp.terminate(nil) }
   func menu(_ mode: Int) -> NSMenu {
     let menu = NSMenu()
+    var group = menu
     @discardableResult func add(_ title: String, _ action: Selector? = nil, _ tag: Int = 0)
       -> NSMenuItem
     {
-      let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+      let i = group.addItem(withTitle: title, action: action, keyEquivalent: "")
       i.tag = tag
       i.target = self
       return i
@@ -232,9 +237,14 @@ extension SwiftWhale {
       return menu
     }
     if mode == 0 {
+      add(tr("Display alignment…", "모니터 연결 높이…"), #selector(alignDisplays))
+      menu.addItem(.separator())
+      let stats = NSMenu()
+      add(MenuPage.system.title).submenu = stats
+      group = stats
       add(levelSummary, #selector(openJourney))
       if growing { add(tr("Tokens   ", "토큰   ") + tokenSummary, #selector(connectFromMenu)) }
-      menu.addItem(.separator())
+      group.addItem(.separator())
       summaryItem = add(summaryText)
       let chart = HistoryView(frame: CGRect(x: 0, y: 0, width: 264, height: 74))
       chart.app = self
@@ -255,22 +265,24 @@ extension SwiftWhale {
             + (b.charging ? tr("   Charging", "   충전 중") : ""))
       }
       add(tr("Open Activity Monitor", "활성 상태 보기 열기"), #selector(activity))
+      group = menu
       clockItem = add(clockTitle)
       clockItem?.submenu = self.menu(5)
-      menu.addItem(.separator())
+      add(local(signatureName(kind)), #selector(playItem), 4)
+      let playMenu = NSMenu()
+      add(MenuPage.play.title).submenu = playMenu
+      group = playMenu
       add(tr("Feed", "먹이 주기"), #selector(playItem), 1)
       add(tr("Jump", "점프"), #selector(playItem), 2)
       add(
         game == 3 ? tr("Stop", "하트 놀이 종료") : tr("Collect Hearts  ·  20 seconds", "하트 놀이  ·  20초"),
         #selector(playItem), 3)
     }
-    add(local(signatureName(kind)), #selector(playItem), 4)
     add(tr("Drop food", "먹이 떨어뜨리기"), #selector(playItem), 5)
     add(
       game == 6
         ? tr("Stop Fish Hunt", "먹이 사냥 종료") : tr("Fish Hunt  ·  20 seconds", "먹이 사냥  ·  20초"),
       #selector(playItem), 6)
-    add(tr("Menu bar & food", "메뉴 막대 및 먹이")).submenu = barMenu()
     let help = NSMenu()
     for title in [
       tr("Hover for a second to make eye contact", "포인터를 1초간 올려 두면 고래와 눈을 맞출 수 있어요."),
@@ -288,6 +300,7 @@ extension SwiftWhale {
     add(
       tr("Hearts   Last \(lastScore)   Best \(bestScore)", "하트   최근 \(lastScore)   최고 \(bestScore)")
     )
+    group = menu
     menu.addItem(.separator())
     if mode == 0 {
       add(
@@ -303,8 +316,9 @@ extension SwiftWhale {
         #selector(openShop))
     }
     add(tr("Bring Whale Back", "고래 불러오기"), #selector(recall))
-    add(tr("Align Displays…", "디스플레이 정렬…"), #selector(alignDisplays))
-    if mode == 0 { add(tr("Whale Settings…", "고래 설정…"), #selector(options)).keyEquivalent = "," }
+    menu.addItem(.separator())
+    add(tr("Menu bar & food", "메뉴 막대 및 먹이")).submenu = barMenu()
+    add(tr("All settings…", "전체 설정…"), #selector(options)).keyEquivalent = ","
     menu.addItem(.separator())
     if let version = updates.available {
       add(
@@ -356,6 +370,7 @@ extension SwiftWhale {
     if page != 0 { tabs.select(page) }
     vc.view = tabs
     p.contentViewController = vc
+    p.contentSize = tabs.frame.size
     p.animates = false
     p.behavior = .transient
     p.delegate = self
@@ -363,21 +378,4 @@ extension SwiftWhale {
     p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
   }
   func popoverDidClose(_ notification: Notification) { popover = nil }
-  @objc func dashboardAction(_ b: NSButton) {
-    let tag = b.tag
-    if tag == 4 || tag == 5 {
-      menu(tag).popUp(positioning: nil, at: CGPoint(x: 0, y: b.bounds.maxY), in: b)
-    }
-    popover?.close()
-    switch tag {
-    case 1...3: play(tag)
-    case 6: toggle()
-    case 7: options()
-    case 8: activity()
-    case 9: play(4)
-    case 10: play(5)
-    case 11: play(6)
-    default: break
-    }
-  }
 }

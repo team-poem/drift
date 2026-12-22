@@ -4,7 +4,7 @@ let growthWidths = [68.0, 88, 112, 140, 150, 168]
 let displayModes = ["Natural growth", "Compact growth", "Fixed size", "Forever baby"]
 func providerColor(_ name: String) -> Int { Int(Journey.colors[name] ?? 0xffe5ac) }
 
-struct WhaleLook {
+struct WhaleLook: Equatable {
   var stage = 2, route = 0
   var seed: UInt32 = 0, accent: UInt32 = 0
   var width = 112.0
@@ -165,6 +165,7 @@ extension SwiftWhale {
     let old = base
     base = Double(min(160, max(75, prefs.integer(forKey: "size")))) / 100 * lookState.width / 112
     if abs(old - base) > 0.0001 {
+      refreshDisplayGuides()
       depth = 47 * base + rest * 34
       sample()
     }

@@ -140,8 +140,15 @@ extension SwiftWhale {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
+    let transform = projection(at: CGPoint(x: image.midX, y: image.midY))
+    let preview = aligning && displayLinks.indices.contains(selectedLink)
+      ? displayLinks[selectedLink] : nil
     for i in 0..<countScreens {
-      let visible = displays[i].frame.intersects(box)
+      let calibrated = transform?.side == Int32(i)
+      let alignment = transform ?? Alignment()
+      let content = calibrated ? mapBox(alignment, box, true) : box
+      let visible = (preview == nil || preview?.other(i) != nil)
+        && physical[i].frame.intersects(content)
       guard let window = panel(at: i, create: visible) else { continue }
       if !visible {
         if window.isVisible {
@@ -150,12 +157,10 @@ extension SwiftWhale {
         }
         continue
       }
-      let calibrated = i == Int(alignment.side)
       let body = calibrated ? mapBox(alignment, image, true) : image
       // Let the layer travel inside a small window. Moving an NSPanel for
       // every pixel costs a round trip to the window server. Keep each panel
       // within its own display so adjacent screens can use different scales.
-      let content = calibrated ? mapBox(alignment, box, true) : box
       let screen = physical[i].frame
       let old = window.frame
       let visiblePart = content.intersection(screen)
