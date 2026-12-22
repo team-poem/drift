@@ -224,5 +224,6 @@ extension SwiftWhale {
     paint(pose, leap: leap, age: age, time: t, elapsed: elapsed, mouse: mouse, k: k)
     if growing { updateBuddy(box, t, elapsed) }
     present(box, alpha: reveal * opacity * attenuation * smooth(age / 0.85) * (1 - dive))
+    updatePointerCapture(at: mouse)
   }
 }

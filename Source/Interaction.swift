@@ -9,6 +9,7 @@ extension SwiftWhale {
   func releasePointer() {
     touch = Gesture()
     holding = false
+    dashboardPress = nil
     dragging = false
     clickDue = 0
     hoverUntil = 0
@@ -85,10 +86,87 @@ extension SwiftWhale {
       if growing && lookState.stage == 0 { jumpHeight *= 0.76 }
     }
   }
-  func handle(_ event: NSEvent) {
-    guard swimming && !aligning else { return }
-    handleTouch(event.type, pointer(), event.modifierFlags.contains(.option), now())
+  // Use the rendered layer on this display, including its rotation and the
+  // user's alignment scale. The mask precedes the final horizontal flip.
+  func hitsBody(_ point: CGPoint, in window: NSWindow) -> Bool {
+    guard window.frame.contains(point), window.alphaValue > 0.01,
+      let view = window.contentView as? Surface, let layer = view.layer,
+      view.sprite.contents != nil
+    else { return false }
+    let local = view.convert(window.convertPoint(fromScreen: point), from: nil)
+    let sample = view.sprite.convert(local, from: layer)
+    let bounds = view.sprite.bounds
+    guard bounds.contains(sample) else { return false }
+    let x = Int(sample.x * Double(W) / bounds.width)
+    let y = Int(sample.y * Double(H) / bounds.height)
+    guard x < W, y < H else { return false }
+    let column = swimmingPose.facingRight ? Int(W) - 1 - x : x
+    return bodyMask[(Int(H) - 1 - y) * Int(W) + column] >= 128
   }
+
+  private var acceptsWhaleClick: Bool {
+    direct && swimming && !aligning && !paused && !locked && !sleeping
+      && game == 0 && trick == 0 && diving == 0
+  }
+
+  // Don't take a drag that started in another app. Only the panel containing
+  // the painted body under the pointer can start a new click.
+  func updatePointerCapture(at point: CGPoint) {
+    let eligible =
+      acceptsWhaleClick && NSEvent.pressedMouseButtons == 0
+      && NSEvent.modifierFlags.intersection([.control, .command, .shift]).isEmpty
+    for case let window? in windows {
+      let capture =
+        window.isVisible
+        && (holding || dashboardPress != nil
+          || (eligible && hitsBody(point, in: window)))
+      if window.ignoresMouseEvents == capture { window.ignoresMouseEvents = !capture }
+    }
+  }
+
+  func handle(_ event: NSEvent) {
+    guard swimming && !aligning, let window = event.window else { return }
+    let point = window.convertPoint(toScreen: event.locationInWindow)
+    whaleClick(event.type, at: point, in: window, modifiers: event.modifierFlags, time: now())
+  }
+
+  func whaleClick(
+    _ type: NSEvent.EventType, at point: CGPoint, in window: NSWindow,
+    modifiers: NSEvent.ModifierFlags, time t: Double
+  ) {
+    let option = modifiers.contains(.option)
+    if holding {
+      handleTouch(type, point, option, t)
+      return
+    }
+    guard acceptsWhaleClick, modifiers.intersection([.control, .command, .shift]).isEmpty else {
+      dashboardPress = nil
+      return
+    }
+    if type == .leftMouseDown {
+      dashboardPress = nil
+      guard hitsBody(point, in: window) else { return }
+      if option {
+        handleTouch(type, point, true, t)
+      } else {
+        dashboardPress = (point, t)
+      }
+      return
+    }
+    guard let press = dashboardPress else { return }
+    guard !option && hypot(point.x - press.point.x, point.y - press.point.y) <= 4 else {
+      dashboardPress = nil
+      return
+    }
+    guard type == .leftMouseUp else { return }
+    dashboardPress = nil
+    if let tabs = popover?.contentViewController?.view as? DriftTabs {
+      tabs.select(0)
+    } else if status?.button != nil {
+      presentDashboard(0)
+    }
+  }
+
   func handleTouch(_ type: NSEvent.EventType, _ m: CGPoint, _ option: Bool, _ t: Double) {
     if type == .leftMouseDown {
       guard option && game == 0 && trick == 0 && direct else { return }
@@ -126,6 +204,17 @@ extension SwiftWhale {
       }
     }
   }
+  // A frame may observe the released button before AppKit delivers mouseUp.
+  // Only abandon the click if the release event never arrives.
+  func checkDashboardPress(down: Bool, time t: Double) {
+    guard let press = dashboardPress else { return }
+    if down {
+      dashboardPress?.lastDown = t
+    } else if t - press.lastDown > 0.3 {
+      dashboardPress = nil
+    }
+  }
+
   func gestures(_ m: CGPoint, time t: Double, delta dt: Double) -> Double {
     let option = NSEvent.modifierFlags.contains(.option)
     let down = NSEvent.pressedMouseButtons & 1 != 0
@@ -138,11 +227,10 @@ extension SwiftWhale {
     let dx = (local.x - positionNow.x) / scale
     let dy = (local.y - positionNow.y) / scale
     let armed = trick == 0 && direct && option && abs(dx) < 52 && abs(dy) < 22 && game == 0
-    let ignore = !(armed || holding)
-    for case let w? in windows where w.ignoresMouseEvents != ignore {
-      w.ignoresMouseEvents = ignore
-    }
-    if direct && !holding && trick == 0 && game == 0 && clickDue == 0 && !down {
+    checkDashboardPress(down: down, time: t)
+    if direct && dashboardPress == nil && !holding && trick == 0 && game == 0 && clickDue == 0
+      && !down
+    {
       let action = observeGesture(&touch, dx, dy, t, dt)
       if touch.hover >= 0.98 { hoverUntil = t + 0.45 }
       if action == Pat {
@@ -157,7 +245,7 @@ extension SwiftWhale {
     } else {
       touch = Gesture()
     }
-    let stopped = holding || armed || clickDue != 0 || hoverUntil > t
+    let stopped = dashboardPress != nil || holding || armed || clickDue != 0 || hoverUntil > t
     let engaged = stopped || loveUntil > t
     look += ((engaged && game == 0 ? 1 : 0) - look) * min(1, dt * 8)
     if engaged || game != 0 || trick != 0 {

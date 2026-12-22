@@ -50,7 +50,11 @@ typedef struct {
 #include "Cetacean.h"
 
 static void finishSwimmer(Pixel *a, double t, int school, double spray, double load, double front,
-                          double b, double v, Pixel ice, Pixel light, int kind) {
+                          double b, double v, Pixel ice, Pixel light, int kind, uint8_t *body) {
+    // Sample the swimmer before adding fish, bubbles, spray and the translucent rim.
+    if (body)
+        for (int i = 0; i < W * H; i++)
+            body[i] = a[i] >> 24;
     if (school && front < .5) {
         fish(a, 73 + 2 * b, 47 + 2 * v);
         fish(a, 89 + 2 * v, 51 - 2 * b);
@@ -89,9 +93,9 @@ static void finishSwimmer(Pixel *a, double t, int school, double spray, double l
 
 // Project the head and tail separately. A turning whale has a round chest
 // even when its spine points straight at the viewer.
-static void drawLifeWhale(Pixel *a, double t, int school, double spray, int skin, double load,
-                          int kind, Breach pose, SwimStyle swim, int stage, int route,
-                          unsigned seed, unsigned accent) {
+static void drawMaskedWhale(Pixel *a, double t, int school, double spray, int skin, double load,
+                            int kind, Breach pose, SwimStyle swim, int stage, int route,
+                            unsigned seed, unsigned accent, uint8_t *body) {
     memset(a, 0, W * H * 4);
     static const Pixel palettes[][6] = {
         {0x101f40, 0x19325b, 0x204878, 0x31699a, 0x539bc0, 0x99dfe6},
@@ -103,7 +107,8 @@ static void drawLifeWhale(Pixel *a, double t, int school, double spray, int skin
     LifeArt art = lifeArt(colors, stage, route, seed, accent);
     if (kind == 4 || kind == 5) {
         drawShark(a, kind, t, art, pose, swim, skin);
-        finishSwimmer(a, t, school, -1, load, swim.front, cos(t), sin(t), art.ice, art.light, kind);
+        finishSwimmer(a, t, school, -1, load, swim.front, cos(t), sin(t), art.ice, art.light, kind,
+                      body);
         return;
     }
     art = whalePalette(kind, skin, art);
@@ -170,7 +175,14 @@ static void drawLifeWhale(Pixel *a, double t, int school, double spray, int skin
         }
     }
     whaleEyes(a, art, kind, side, front, head, radius, bank, tilt, swim.nod);
-    finishSwimmer(a, t, school, spray, load, front, b, v, ice, light, kind);
+    finishSwimmer(a, t, school, spray, load, front, b, v, ice, light, kind, body);
+}
+
+static void drawLifeWhale(Pixel *a, double t, int school, double spray, int skin, double load,
+                          int kind, Breach pose, SwimStyle swim, int stage, int route,
+                          unsigned seed, unsigned accent) {
+    drawMaskedWhale(a, t, school, spray, skin, load, kind, pose, swim, stage, route, seed, accent,
+                    NULL);
 }
 
 static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int skin, double load,

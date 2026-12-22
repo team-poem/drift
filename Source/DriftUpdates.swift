@@ -1,6 +1,35 @@
 import AppKit
 @preconcurrency import Sparkle
 
+// GitHub can tell us that a manual download exists while its feed is pending.
+// Only Sparkle can create an install offer. Never use a URL from this response.
+struct PublishedRelease: Decodable {
+  private struct Asset: Decodable { let name: String, state: String }
+  private let tag_name: String, draft: Bool, prerelease: Bool, assets: [Asset]
+  static let api = URL(string: "https://api.github.com/repos/team-poem/drift/releases/latest")!
+  static let page = URL(string: "https://github.com/team-poem/drift/releases/latest")!
+
+  static func manualVersion(in data: Data) -> String? {
+    guard data.count <= 512 * 1024,
+      let release = try? JSONDecoder().decode(Self.self, from: data),
+      !release.draft, !release.prerelease, release.tag_name.hasPrefix("v"),
+      !release.assets.contains(where: { $0.name == "appcast.xml" })
+    else { return nil }
+    let version = String(release.tag_name.dropFirst())
+    let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 3,
+      parts.allSatisfy({ part in
+        guard let number = UInt16(part) else { return false }
+        return String(number) == part
+      }),
+      release.assets.contains(where: {
+        $0.name == "Drift-\(version).zip" && $0.state == "uploaded"
+      })
+    else { return nil }
+    return version
+  }
+}
+
 /// Sparkle handles scheduling, signature validation, installation and relaunch.
 /// Keep the signed offer in the menu instead of presenting a modal while the user works.
 final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
@@ -11,6 +40,10 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
   private var accept: ((SPUUserUpdateChoice) -> Void)?
   private var expiry: Timer?
   private var requestedInstall = false
+  private var checkingFeed = false
+  private var lookup: Task<Void, Never>?
+  private(set) var manualVersion: String?
+  var noticeVersion: String? { available ?? manualVersion }
   private(set) var failedInstall = false
   private var expected: UInt64 = 0, received: UInt64 = 0
   private(set) var available: String?
@@ -32,8 +65,8 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     if busy { return status }
     return detail == nil ? tr("Check Now", "지금 확인") : tr("Try Again", "다시 시도")
   }
-  var showInOverview: Bool { available != nil || requestedInstall || failedInstall }
-  func start() {
+  var showInOverview: Bool { noticeVersion != nil || requestedInstall || failedInstall }
+  func start(checkOnLaunch: Bool = true) {
     guard !started else { return }
     updater.userAgentString = "Drift/" + (bundleVersion ?? "Preview")
     updater.sendsSystemProfile = false
@@ -41,12 +74,15 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
       try updater.start()
       started = true
       automatic = updater.automaticallyChecksForUpdates
+      // Start one background check here, then leave scheduling to Sparkle.
+      // Opening a popover never initiates a download or resets that schedule.
+      if checkOnLaunch && automatic { updater.checkForUpdatesInBackground() }
     } catch {
       fail(error)
     }
   }
   func setAutomatic(_ enabled: Bool) {
-    if !started { start() }
+    if !started { start(checkOnLaunch: false) }
     guard started else { return }
     updater.automaticallyChecksForUpdates = enabled
     automatic = updater.automaticallyChecksForUpdates
@@ -62,7 +98,7 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
       reply(.install)
       return
     }
-    if !started { start() }
+    if !started { start(checkOnLaunch: false) }
     guard started, updater.canCheckForUpdates else { return }
     display(tr("Checking…", "확인 중…"), busy: true)
     updater.checkForUpdates()
@@ -88,12 +124,61 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
       changed?()
       return
     }
+    if manualVersion != nil {
+      manualVersion = nil
+      display(tr("Check again when you’re ready.", "원할 때 다시 확인하세요."))
+      return
+    }
     guard let reply = accept else { return }
     clearOffer()
     display(tr("Update postponed. Check again when you’re ready.", "업데이트를 미뤘습니다. 원할 때 다시 확인하세요."))
     reply(.dismiss)
   }
+  private func checkGitHub(_ reason: String) {
+    lookup = Task { @MainActor [weak self] in
+      let config = URLSessionConfiguration.ephemeral
+      config.timeoutIntervalForResource = 12
+      let session = URLSession(configuration: config)
+      defer { session.finishTasksAndInvalidate() }
+      var request = URLRequest(url: PublishedRelease.api)
+      request.setValue("Drift/" + (self?.version ?? "Preview"), forHTTPHeaderField: "User-Agent")
+      let result = try? await session.data(for: request)
+      guard !Task.isCancelled, let self else { return }
+      self.lookup = nil
+      guard let (data, response) = result, response.url == PublishedRelease.api,
+        (response as? HTTPURLResponse)?.statusCode == 200,
+        let tag = PublishedRelease.manualVersion(in: data)
+      else {
+        self.display(
+          tr("Couldn’t check for updates. Try again later.", "업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요."),
+          detail: reason)
+        return
+      }
+      self.showPublishedVersion(tag)
+    }
+  }
+  private func showPublishedVersion(_ tag: String) {
+    guard (bundleVersion ?? "0.0.0").compare(tag, options: .numeric) == .orderedAscending else {
+      display(tr("No newer release on GitHub.", "GitHub에 더 새 버전이 없습니다."))
+      return
+    }
+    manualVersion = tag
+    display(
+      tr("Drift \(tag) is on GitHub. Manual install only.", "Drift \(tag) · GitHub에서 직접 설치할 수 있어요.")
+    )
+  }
   private func fail(_ error: Error) {
+    guard lookup == nil else { return }
+    let e = error as NSError
+    let fetchFailed =
+      e.domain == SUSparkleErrorDomain
+      && e.code == Int(SUError.downloadError.rawValue)
+    if checkingFeed && fetchFailed && !requestedInstall && available == nil {
+      checkingFeed = false
+      checkGitHub(e.localizedDescription)
+      return
+    }
+    checkingFeed = false
     clearOffer()
     failedInstall = requestedInstall
     let installing = requestedInstall
@@ -107,14 +192,26 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
         : tr("Couldn’t check for updates. Try again later.", "업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요."),
       detail: reason)
   }
+  func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+    // Scheduled checks do not call showUserInitiatedUpdateCheck. Reset the
+    // previous failure and disable duplicate requests for either type of check.
+    guard available == nil, !requestedInstall else { return }
+    lookup?.cancel()
+    lookup = nil
+    manualVersion = nil
+    checkingFeed = true
+    failedInstall = false
+    display(tr("Checking…", "확인 중…"), busy: true)
+  }
   func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
     // Background checks can end without any user-driver callback.
     let e = error as NSError
     if e.domain == SUSparkleErrorDomain && e.code == Int(SUError.noUpdateError.rawValue) {
-      if !busy && available == nil {
+      checkingFeed = false
+      if available == nil && !requestedInstall {
         display(tr("No newer version is available for this Mac.", "이 Mac에서 사용할 수 있는 최신 버전입니다."))
       }
-    } else if detail == nil && !requestedInstall {
+    } else if detail == nil {
       fail(error)
     }
   }
@@ -130,6 +227,7 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     with item: SUAppcastItem, state: SPUUserUpdateState,
     reply: @escaping (SPUUserUpdateChoice) -> Void
   ) {
+    checkingFeed = false
     guard item.signingValidationStatus == .succeeded, !item.isInformationOnlyUpdate else {
       display(
         tr("This release can’t be installed.", "이 버전을 설치할 수 없습니다."),
@@ -141,6 +239,7 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
   }
   private func offer(_ version: String, reply: @escaping (SPUUserUpdateChoice) -> Void) {
     clearOffer()
+    manualVersion = nil
     failedInstall = false
     available = version
     accept = reply
@@ -156,6 +255,7 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
   func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {}
   func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {}
   func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
+    checkingFeed = false
     display(tr("No newer version is available for this Mac.", "이 Mac에서 사용할 수 있는 최신 버전입니다."))
     acknowledgement()
   }
@@ -204,11 +304,12 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
   func dismissUpdateInstallation() {
     clearOffer()
     requestedInstall = false
-    if busy { display(tr("Check again when you’re ready.", "원할 때 다시 확인하세요.")) }
+    if busy && lookup == nil { display(tr("Check again when you’re ready.", "원할 때 다시 확인하세요.")) }
   }
   #if DRIFT_TEST
+    func exampleManualRelease(_ tag: String) { showPublishedVersion(tag) }
     func exampleOffer(_ reply: @escaping (SPUUserUpdateChoice) -> Void) {
-      offer("0.3.1", reply: reply)
+      offer("0.3.3", reply: reply)
     }
   #endif
 }

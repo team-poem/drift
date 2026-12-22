@@ -65,6 +65,8 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   static let defaultLane = 3  // Free swim
   var lane = SwiftWhale.defaultLane
   var kind = 0, skin = 0, companions = 0, game = 0, queued = 0, score = 0
+  var bodyMask = [UInt8](repeating: 0, count: Int(W * H))
+  var dashboardPress: (point: CGPoint, lastDown: Double)?
   var touch = Gesture(), direct = true, holding = false, dragging = false, doubleTap = false,
     quick = false
   var positionNow = CGPoint.zero, pressed = CGPoint.zero, grabbed = CGPoint.zero,

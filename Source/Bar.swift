@@ -114,13 +114,17 @@ extension SwiftWhale {
           "\(local(e.provider))   신규 +\(fresh)개   ·   캐시 \(cached)개\n")
       }
     }
-    if let version = updates.available {
+    if let version = updates.noticeVersion {
       parts.append("↑")
       width += 17
-      hint =
-        tr(
-          "Drift \(version) available · Open Overview to update\n",
-          "Drift \(version) 출시 · ‘요약’에서 업데이트하세요.\n") + hint
+      if updates.manualVersion != nil {
+        hint = tr("Drift \(version) available on GitHub\n", "GitHub에 Drift \(version) 출시\n") + hint
+      } else {
+        hint =
+          tr(
+            "Drift \(version) available · Open Overview to update\n",
+            "Drift \(version) 출시 · ‘요약’에서 업데이트하세요.\n") + hint
+      }
     }
     if growing { hint += tr("Shop   \(journey.pearls) pearls\n", "상점   진주 \(journey.pearls)개\n") }
     hint += "CPU  \(lastCPUValid ? percent : "–")   ·   " + networkText

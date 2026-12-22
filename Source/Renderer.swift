@@ -8,11 +8,11 @@ extension SwiftWhale {
   ) {
 
     let style = swimmingPose.style(phase, pose)
-    drawLifeWhale(
+    drawMaskedWhale(
       pixels, phase, !growing && school && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
       leap ? -1 : (age - breath) / 1.45,
       Int32(skin), react && !leap ? load : 0, Int32(kind), pose, style,
-      Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent)
+      Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent, &bodyMask)
     dressSwimmer(
       pixels, kind: kind, stage: lookState.stage, style: style, pose: pose,
       hat: lookState.hat, dye: lookState.dye, phase: phase)

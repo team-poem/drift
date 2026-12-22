@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/team-poem/drift/releases/download/v0.3.2/Drift-0.3.2.zip"><strong>Download Drift 0.3.2</strong></a>
+  <a href="https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip"><strong>Download Drift 0.3.3</strong></a>
   &nbsp; · &nbsp; <a href="#get-started">Install</a>
   &nbsp; · &nbsp; <a href="Source/README.md">User guide</a>
   &nbsp; · &nbsp; <a href="Source/AIUsage.md">Connect AI tools</a>
@@ -17,7 +17,7 @@
 
 ## What’s my Mac doing?
 
-Watch the tail. A build starts, CPU use climbs, and the whale picks up speed. As memory fills up, it grows a little larger. Click the menu bar whale for the numbers, then choose a reading to see its history.
+Watch the tail. A build starts, CPU use climbs, and the whale picks up speed. As memory fills up, it grows a little larger. Click the whale as it swims across your desktop, or click its menu bar icon. Both open the same dashboard. Choose a reading to see its history.
 
 <p align="center">
   <img src="docs/images/Overview-dark.png" width="32%" alt="Mochi at level 16 above CPU, memory, network speeds, and today’s tokens">
@@ -26,7 +26,7 @@ Watch the tail. A build starts, CPU use climbs, and the whale picks up speed. As
 </p>
 <p align="center"><sub>Drift’s dashboard, token breakdown, and map with sample data</sub></p>
 
-Keep an eye on upload speed in the menu bar, start a silent focus timer, or choose **Hide** to keep just the readings. On the desktop, your whale and its food stay above app windows and let ordinary clicks through.
+Keep an eye on upload speed in the menu bar, start a silent focus timer, or choose **Hide** to keep just the readings. Clicks on companions, falling food, and the water around your whale go through to the app underneath. To let clicks pass through the whale too, turn off **Settings → Swimming → Pointer gestures**.
 
 ## From the menu bar to the ocean
 
@@ -69,11 +69,13 @@ If the whale lands too high or looks smaller on the next screen, open **Settings
 
 ## Get started
 
-1. [Download the universal ZIP](https://github.com/team-poem/drift/releases/download/v0.3.2/Drift-0.3.2.zip) for macOS 13 or later. You can [verify its SHA-256 checksum](Source/README.md#updates).
+1. [Download the universal ZIP](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip) for macOS 13 or later. You can [verify its SHA-256 checksum](Source/README.md#updates).
 2. Quit Drift if it’s running. Unzip the download and move **Drift.app** to **Applications**, replacing the old copy if you’re upgrading. Your whale and its progress carry over.
 3. Open Drift and click the whale in the menu bar. Choose **Settings → Language** (**설정 → 언어**) to switch between English and [한국어](docs/images/Overview-ko.png).
 
-Install 0.3.2 manually. The in-app updater can’t deliver this version until we sign the update feed. This build has an ad hoc signature and Apple hasn’t notarized it. If macOS blocks it, you can [build from source](#build-from-source).
+If you’re on 0.3.2 and the update check fails, use the ZIP above. This build has an ad hoc signature and Apple hasn’t notarized it. If macOS blocks it, you can [build from source](#build-from-source).
+
+Starting with 0.3.3, Drift checks for updates at launch and every six hours while it’s running. When **↑** appears, open the dashboard. Choose **Update & Relaunch** to install a signed update or **View on GitHub** for a release that only offers a manual download. [See how updates work](Source/README.md#updates).
 
 ## Privacy
 

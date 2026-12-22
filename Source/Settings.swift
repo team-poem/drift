@@ -130,8 +130,8 @@ final class Settings: NSObject, NSWindowDelegate {
     automatic.target = self
     automatic.action = #selector(changeAutomatic)
     automatic.toolTip = tr(
-      "Check GitHub daily. Drift waits for you to click Update & Relaunch.",
-      "매일 GitHub를 확인합니다. 업데이트 버튼을 누르면 설치 후 다시 실행합니다.")
+      "Check at launch and every six hours. Click Update & Relaunch to install.",
+      "앱을 열 때와 이후 6시간마다 확인합니다. ‘업데이트 후 다시 열기’를 누르면 설치합니다.")
     root.addSubview(automatic)
     check.frame = CGRect(x: 292, y: 77, width: 172, height: 31)
     check.target = self

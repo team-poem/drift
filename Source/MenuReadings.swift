@@ -48,13 +48,23 @@ extension MenuSheet {
     let updates = app.updates
     setFrameSize(.init(width: 344, height: updates.showInOverview ? 383 : 332))
     if updates.showInOverview {
-      let enabled = updates.available != nil || updates.failedInstall
-      let action = updates.available.map { "\($0) · " + updates.buttonTitle } ?? updates.buttonTitle
-      control("install", action, 14, 335, enabled ? 209 : 316, 35, .accent, enabled: enabled) {
-        $0.app.installUpdate()
+      let enabled = updates.noticeVersion != nil || updates.failedInstall
+      let manual = updates.manualVersion != nil
+      let title = manual ? tr("View on GitHub", "GitHub에서 보기") : updates.buttonTitle
+      let action = updates.noticeVersion.map { "\($0) · " + title } ?? title
+      let icon = manual ? "arrow.up.right" : (updates.available == nil ? "" : "arrow.down.to.line")
+      control(
+        "install", action, 14, 335, enabled ? 231 : 316, 35,
+        enabled ? .primary : .accent, symbol: icon, enabled: enabled
+      ) {
+        if manual {
+          NSWorkspace.shared.open(PublishedRelease.page)
+        } else {
+          $0.app.installUpdate()
+        }
       }
       if enabled {
-        control("later", tr("Later", "나중에"), 229, 335, 101, 35) { $0.app.postponeUpdate() }
+        control("later", tr("Later", "나중에"), 251, 335, 79, 35) { $0.app.postponeUpdate() }
       }
     }
   }

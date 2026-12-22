@@ -131,6 +131,7 @@
       defer { prefs.removePersistentDomain(forName: testDomain) }
       DriftLanguage.load(prefs)
       testSwimming()
+      SwiftWhale().verifyWhaleClick()
       SwiftWhale().verifyOverlays(orderWindows: false)
       SwiftWhale.verifyDisplayLinks()
       testCalibrationUI()
@@ -231,7 +232,13 @@
           if i == 0 {
             tabs.appearance = NSAppearance(named: .aqua)
             capture(tabs, "\(language)-overview-light")
+            updates.exampleOffer { _ in }
+            tabs.update()
+            capture(tabs, "\(language)-update-light")
             tabs.appearance = NSAppearance(named: .darkAqua)
+            capture(tabs, "\(language)-update-dark")
+            updates.later()
+            tabs.update()
           }
           if let shop = tabs.page as? ShopPage {
             shop.selectColors(true)

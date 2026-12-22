@@ -327,13 +327,61 @@
       click("back")
       check(.home)
       var choices = [SPUUserUpdateChoice]()
-      app.updates.exampleOffer { choices.append($0) }
-      tabs.update()
+      let u = app.updates
+      precondition(u.responds(to: NSSelectorFromString("updater:mayPerformUpdateCheck:error:")))
+      u.changed = { [weak tabs] in tabs?.update() }
+      func parseRelease(
+        _ tag: String, extraAsset: String = "", draft: Bool = false,
+        prerelease: Bool = false, state: String = "uploaded"
+      ) -> String? {
+        let json = """
+          {"tag_name":"v\(tag)","draft":\(draft),"prerelease":\(prerelease),
+           "assets":[{"name":"Drift-\(tag).zip","state":"\(state)"}\(extraAsset)]}
+          """
+        return PublishedRelease.manualVersion(in: Data(json.utf8))
+      }
+      precondition(parseRelease("0.3.10") == "0.3.10")
+      precondition(
+        parseRelease("0.3.10", extraAsset: #",{"name":"appcast.xml","state":"uploaded"}"#) == nil)
+      precondition(parseRelease("0.3.10", draft: true) == nil)
+      precondition(parseRelease("0.3.10", prerelease: true) == nil)
+      precondition(parseRelease("0.3.10", state: "open") == nil)
+      for tag in ["0.3.3-beta", "0.3", "0.3.+5", "0.03.4", "0.4.0/abc", "0..4"] {
+        precondition(parseRelease(tag) == nil)
+      }
+      u.exampleManualRelease("0.0.0")
+      precondition(!u.showInOverview)
+      u.exampleManualRelease("0.3.10")
+      let manualButton = (tabs.page as! MenuSheet).controls["install"]!
+      precondition(u.available == nil && u.manualVersion == "0.3.10")
+      precondition(manualButton.title.contains("GitHub"))
+      precondition(app.barLabel(font: .systemFont(ofSize: 12)).title.contains("↑"))
       click("later")
-      app.updates.exampleOffer { choices.append($0) }
-      tabs.update()
+      precondition(u.noticeVersion == nil && !u.showInOverview)
+      u.showReady { choices.append($0) }
+      precondition(choices == [.dismiss])
+      u.exampleOffer { choices.append($0) }
+      let overview = tabs.page as! MenuSheet
+      let install = overview.controls["install"]!
+      precondition(install.title.contains(u.available!) && install.style == .primary)
+      precondition(overview.bounds.contains(install.frame) && install.isEnabled)
+      precondition(!install.frame.intersects(overview.controls["later"]!.frame))
+      precondition(app.barLabel(font: .systemFont(ofSize: 12)).title.contains("↑"))
+      precondition(popover.contentSize.height == 383)
+      click("later")
+      precondition(u.available == nil && overview.controls["install"] == nil)
+      precondition(popover.contentSize.height == 332)
+      u.exampleOffer { choices.append($0) }
       click("install")
-      precondition(choices == [.dismiss, .install])
+      u.perform()
+      precondition(choices == [.dismiss, .dismiss, .install])
+      precondition(u.busy && overview.controls["install"]?.isEnabled == false)
+      precondition(overview.controls["later"] == nil)
+      u.showReady { choices.append($0) }
+      precondition(choices == [.dismiss, .dismiss, .install, .install])
+      u.dismissUpdateInstallation()
+      precondition(!u.busy && !u.showInOverview && overview.controls["install"] == nil)
+      print("Update badge, banner, Later, one-click install and relaunch guard passed.")
       precondition(!popover.isShown && app.windows.isEmpty)
       popover.contentViewController = nil
       app.popover = nil

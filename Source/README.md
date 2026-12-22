@@ -1,6 +1,6 @@
 # Drift user guide
 
-Once you’ve [installed Drift 0.3.2](#updates), click the whale in the menu bar to open the dashboard.
+Once you’ve [installed Drift 0.3.3](#updates), click your swimmer on the desktop or the whale in the menu bar to open the dashboard.
 
 | On the dashboard | What opens |
 | --- | --- |
@@ -33,7 +33,7 @@ On first launch, your whale explores the entire desktop in **Free swim**. If you
 
 To launch Drift when you sign in, turn on **Settings → General → Open at login**. It’s off by default. If Drift shows **Allow in Settings**, click the row and approve Drift in macOS. Turn off **Open at login** to stop it from opening automatically.
 
-Your swimmer and falling food stay above regular and floating app windows, including in full-screen Spaces. Switching desktops during a chase keeps the same meal in flight. The food always lets clicks through. To interact with the swimmer, hold Option while pointing at it with **Pointer gestures** on. Drift pauses the animation when the display sleeps, the Mac locks, or screen mirroring is active.
+Your swimmer and falling food stay above regular and floating app windows, including in full-screen Spaces. Switching desktops during a chase keeps the same meal in flight. Click your swimmer’s body to open the dashboard. Clicks on companions, falling food, and transparent areas go to the app underneath. Turn off **Settings → Swimming → Pointer gestures** to let clicks pass through your swimmer as well. Drift pauses the animation when the display sleeps, the Mac locks, or screen mirroring is active.
 
 Before sharing your screen, click **Hide**. Drift can’t detect every screen sharing app. The menu bar whale stays visible. System monitoring and any AI connections you enabled continue while the desktop whale is hidden. Click **Show** to bring it back.
 
@@ -63,10 +63,11 @@ When you discover a friend, it joins your pod automatically. In [**Map → Guide
 
 ## If the whale ignores a gesture
 
-Turn on **Settings → Swimming → Pointer gestures**. Wait for the current animation to finish. For clicks and drags, hold Option before pressing the mouse button over the whale’s body.
+Turn on **Settings → Swimming → Pointer gestures**. Wait until your swimmer finishes its move or game and starts swimming again. Aim for its body. For gestures that use Option, hold the key before pressing the mouse button.
 
 | Gesture | What happens |
 | --- | --- |
+| Click | Open the menu bar dashboard. |
 | Hover for a second | Your swimmer pauses and looks at the pointer. |
 | Stroke its back | Hearts float up. |
 | Option-click | Feed your swimmer the local food. |
@@ -150,19 +151,32 @@ To put on an item you own, select it and click **Wear** or **Apply**. Click **Re
 
 ## Updates
 
-Install [Drift 0.3.2](https://github.com/team-poem/drift/releases/download/v0.3.2/Drift-0.3.2.zip) manually. The signed Sparkle feed is still pending, so in-app checks may fail.
+Drift 0.3.3 checks for updates when it opens and every six hours while it’s running. To check on demand, open **Settings → General → Updates** or right-click the menu bar whale and choose **Check for Updates…**. Turn off **Check automatically** in **Settings → General** to switch to manual checks.
 
-To verify the download, save [Drift-0.3.2.zip.sha256](https://github.com/team-poem/drift/releases/download/v0.3.2/Drift-0.3.2.zip.sha256) in the same folder as the ZIP. Open Terminal in that folder and run the following command.
+When **↑** appears in the menu bar, click your whale. The button at the bottom of the dashboard tells you how to get the new version.
+
+- **Update & Relaunch** downloads a signed update, installs it, and reopens Drift. Restarting ends a running focus timer. Choose **Later** to keep working.
+- **View on GitHub** opens the release page in your browser. If Drift can’t download the update feed, it checks GitHub’s latest public release. When the ZIP is available but the feed is missing, Drift can show the new version without offering to install it.
+
+<p align="center">
+  <img src="../docs/images/Update.png" width="42%" alt="An example update with Update and Relaunch and Later below the dashboard">
+  <img src="../docs/images/Update-ko.png" width="42%" alt="Korean dashboard with 업데이트 후 다시 열기 and 나중에">
+</p>
+<p align="center"><sub>Example of a signed update in English and Korean</sub></p>
+
+### Install from a ZIP
+
+If you’re using 0.3.2, an update check can fail until the signed feed is available. You can [download Drift 0.3.3](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip) directly.
+
+To verify the download, save [Drift-0.3.3.zip.sha256](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip.sha256) in the same folder as the ZIP. Open Terminal in that folder and run the following command.
 
 ```sh
-shasum -a 256 -c Drift-0.3.2.zip.sha256
+shasum -a 256 -c Drift-0.3.3.zip.sha256
 ```
 
-If the result is `Drift-0.3.2.zip: OK`, quit Drift, unzip the download, and move **Drift.app** to Applications. Replace the previous copy if you’re upgrading. Reopen Drift and check **Settings → General → About Drift** for **0.3.2**. The [About screen](../docs/images/About.png) also links to GitHub and opens the copy of the Apache License included with the app. In Korean, choose [설정 → 일반 → Drift 소개](../docs/images/About-ko.png).
+If the result is `Drift-0.3.3.zip: OK`, quit Drift, unzip the download, and move **Drift.app** to Applications. Replace the previous copy if you’re upgrading. Reopen Drift and check **Settings → General → About Drift** for **0.3.3**. The [About screen](../docs/images/About.png) also links to GitHub and opens the copy of the Apache License included with the app. In Korean, choose [설정 → 일반 → Drift 소개](../docs/images/About-ko.png).
 
-Once the signed feed is available, Drift can check GitHub Releases daily while running. To check manually, right-click the menu bar whale and choose **Check for Updates…**. Turn off **Check automatically** in **Settings → General** to check only when you choose.
-
-When an update is available, **↑** appears in the menu bar. Click **Update & Relaunch** on the dashboard to download the signed update, install it, and restart Drift. Choose **Later** to keep working. Relaunching ends a running focus timer. If the check fails, open **Settings → General → All settings…** and hover over the status for details.
+If a check still fails, open **Settings → General → All settings…** and hover over the update status for details.
 
 ## Measure Drift’s resource use
 
@@ -183,7 +197,7 @@ Run these commands from the repository root in a macOS desktop session with Xcod
 
 Run the test build with `--verify-map` to render the menus in English and Korean without showing windows. The test uses temporary preferences and synthetic usage data. It exercises navigation, shop previews, focus timers, language changes with an unsaved name, and travel to all seven regions. It checks that locked stops stay locked, earlier progress carries over, and each region has its own food. It also checks automatic travel, swim path preferences, saved companion choices, and turns at the edge of the desktop. The animation tests compare two pods moving at different speeds and check how all seven friends regroup after each species’ signature move. Inspect `test-friends.png` for the desktop layers and `test-friends-card.png` for the exported card.
 
-The tests simulate typing and pointer movement to check that nearby wildlife hides while food that’s already falling stays visible. Each of the six swimmers chases food across five simulated displays in both directions. Each catch should award XP once.
+The tests click each swimmer as it turns, check that surrounding pixels ignore clicks, and exercise the dashboard with both signed and manual update offers. They simulate typing and pointer movement to check that nearby wildlife hides while food that’s already falling stays visible. Each of the six swimmers chases food across five simulated displays in both directions. Each catch should award XP once.
 
 The display tests simulate stacked and side-by-side screens, several neighbors sharing an edge, and a row of 41 displays. They check that each crossing keeps its own adjustment and that saved settings from the two-display version still work. You can run these tests with one display.
 

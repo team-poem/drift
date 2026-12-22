@@ -285,6 +285,7 @@ extension SwiftWhale {
       #selector(playItem), 6)
     let help = NSMenu()
     for title in [
+      tr("Click the swimmer to open Overview", "헤엄치는 고래를 클릭하면 요약이 열립니다."),
       tr("Hover for a second to make eye contact", "포인터를 1초간 올려 두면 고래와 눈을 맞출 수 있어요."),
       tr("Stroke the whale’s back to see hearts", "등을 쓰다듬으면 하트가 떠올라요."),
       tr("Draw a circle for " + signatureName(kind), "원 그리기 · " + local(signatureName(kind))),
