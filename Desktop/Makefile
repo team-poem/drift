@@ -1,0 +1,48 @@
+# Run from Desktop. For Windows use a MinGW-w64 toolchain with POSIX threads.
+PLATFORM ?= linux
+OUT ?= ../build/desktop/$(PLATFORM)
+INCLUDE ?= ../build/include
+CPPFLAGS = -I$(INCLUDE) -MMD -MP
+CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread
+CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
+COMMON = app state motion draw ui usage updates pixels
+ifeq ($(PLATFORM),windows)
+PREFIX ?= x86_64-w64-mingw32-
+CXX = $(PREFIX)g++
+CC = $(PREFIX)gcc
+APP = $(OUT)/Drift.exe
+TEST_SUFFIX = .exe
+TEST_LINK = -static -lwinhttp
+HOST = windows resource
+LINK = -mwindows -municode -static -lgdi32 -luser32 -lshell32 -ladvapi32 -liphlpapi -lshcore -lwinhttp -lole32 -luuid
+else
+APP = $(OUT)/drift
+HOST = linux
+TEST_LINK = $(LINK)
+LINK = $(shell pkg-config --libs gtk+-3.0 libcurl)
+$(OUT)/linux.o: CPPFLAGS += $(shell pkg-config --cflags gtk+-3.0) -Wno-deprecated-declarations
+$(OUT)/updates.o: CPPFLAGS += $(shell pkg-config --cflags libcurl)
+endif
+OBJ = $(addprefix $(OUT)/,$(addsuffix .o,$(COMMON) $(HOST)))
+.PHONY: all test build-tests
+all: $(APP)
+$(APP): $(OBJ)
+	$(CXX) -s -pthread $^ $(LINK) -o $@
+$(OUT):
+	mkdir -p $@
+$(OUT)/resource.o: windows.rc windows.manifest Drift.ico | $(OUT)
+	$(PREFIX)windres windows.rc -O coff -o $@
+$(OUT)/%.o: %.cpp | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+$(OUT)/pixels.o: pixels.c | $(OUT)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+$(OUT)/test$(TEST_SUFFIX): $(OUT)/tests.o $(addprefix $(OUT)/,$(addsuffix .o,$(COMMON)))
+	$(CXX) -pthread $^ $(TEST_LINK) -o $@
+$(OUT)/usage-test$(TEST_SUFFIX): $(OUT)/usage.o $(OUT)/usage_test.o
+	$(CXX) -pthread $^ $(TEST_LINK) -o $@
+build-tests: $(OUT)/test$(TEST_SUFFIX) $(OUT)/usage-test$(TEST_SUFFIX)
+test: $(APP) build-tests
+	$(APP) --self-test
+	$(OUT)/test$(TEST_SUFFIX)
+	$(OUT)/usage-test$(TEST_SUFFIX)
+-include $(wildcard $(OUT)/*.d)

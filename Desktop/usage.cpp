@@ -1,0 +1,695 @@
+#include "usage.hpp"
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <charconv>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string_view>
+#include <thread>
+#include <unordered_map>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/inotify.h>
+#endif
+#endif
+
+namespace drift {
+namespace {
+namespace fs = std::filesystem;
+using namespace std::chrono;
+using Json = nlohmann::json;
+using View = std::string_view;
+using Number = std::uint64_t;
+enum Source { Claude, Codex, Gemini, Cursor, Other, SourceCount };
+constexpr Number maxBytes = 4 * 1024 * 1024;
+constexpr Number maxTokens = 1000000000;
+constexpr auto help = "Usage: Drift --record-usage <cursor|opencode|copilot|other> <request-id> "
+                      "<input> <output> [cached]\n"
+                      "Include cache hits in input. Reuse the request ID when retrying.\n";
+
+std::string provider(View name) {
+    if (name.size() > 32) return {};
+    constexpr auto spaces = " \t\r\n";
+    const auto first = name.find_first_not_of(spaces);
+    if (first == View::npos) return {};
+    std::string lowercase(name.substr(first, name.find_last_not_of(spaces) - first + 1));
+    for (char &c : lowercase)
+        if (c >= 'A' && c <= 'Z') c = char(c + ('a' - 'A'));
+    if (lowercase == "opencode" || lowercase == "open-code") return "OpenCode";
+    if (lowercase == "copilot" || lowercase == "github-copilot" || lowercase == "github copilot")
+        return "Copilot";
+    if (lowercase == "other") return "Other";
+    if (lowercase == "cursor") return "Cursor";
+    return {};
+}
+
+fs::path location(Source source, const fs::path &folder, const fs::path &home) {
+    if (source >= Cursor) return folder / (source == Cursor ? "cursor.jsonl" : "usage.jsonl");
+#ifdef _WIN32
+    static constexpr const wchar_t *names[] = {L"CLAUDE_CONFIG_DIR", L"CODEX_HOME", L"GEMINI_CLI_HOME"};
+    const auto *value = _wgetenv(names[source]);
+#else
+    static constexpr const char *names[] = {"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"};
+    const auto *value = std::getenv(names[source]);
+#endif
+    const fs::path custom = value ? fs::path(value) : fs::path();
+    if (source == Gemini) return (custom.is_absolute() ? custom : home) / ".gemini" / "tmp";
+    if (source == Codex) return (custom.is_absolute() ? custom : home / ".codex") / "sessions";
+    return (custom.is_absolute() ? custom : home / ".claude") / "projects";
+}
+
+bool directory(const fs::path &path) {
+#ifdef _WIN32
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+           !(attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    std::error_code error;
+    return fs::is_directory(fs::symlink_status(path, error));
+#endif
+}
+
+// One handle for metadata and data, including when a tool atomically replaces a session.
+struct File {
+    Number size = 0, id = 0;
+    bool valid = false;
+#ifdef _WIN32
+    HANDLE handle;
+    explicit File(const fs::path &path, bool append = false) {
+        handle =
+            CreateFileW(path.c_str(), append ? FILE_APPEND_DATA | FILE_READ_ATTRIBUTES : GENERIC_READ,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        append ? OPEN_ALWAYS : OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (handle == INVALID_HANDLE_VALUE || GetFileType(handle) != FILE_TYPE_DISK ||
+            !GetFileInformationByHandle(handle, &info) ||
+            (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+            return;
+        id = (Number(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+        size = (Number(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+        valid = true;
+    }
+    ~File() {
+        if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+    }
+    bool read(Number offset, char *data, std::size_t length) const {
+        LARGE_INTEGER at{};
+        at.QuadPart = static_cast<LONGLONG>(offset);
+        DWORD n = 0;
+        return SetFilePointerEx(handle, at, nullptr, FILE_BEGIN) &&
+               ReadFile(handle, data, DWORD(length), &n, nullptr) && n == length;
+    }
+    bool appendLine(const std::string &line) const {
+        DWORD n = 0;
+        return valid && WriteFile(handle, line.data(), DWORD(line.size()), &n, nullptr) &&
+               n == line.size();
+    }
+#else
+    int handle;
+    explicit File(const fs::path &path, bool append = false) {
+        int mode = append ? O_WRONLY | O_CREAT | O_APPEND : O_RDONLY;
+        handle = ::open(path.c_str(), mode | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+        struct stat info {};
+        if (handle < 0 || fstat(handle, &info) || !S_ISREG(info.st_mode)) return;
+        id = info.st_ino;
+        size = Number(info.st_size);
+        valid = true;
+    }
+    ~File() {
+        if (handle >= 0) ::close(handle);
+    }
+    bool read(Number offset, char *data, std::size_t length) const {
+        return pread(handle, data, length, off_t(offset)) == ssize_t(length);
+    }
+    bool appendLine(const std::string &line) const {
+        return valid && ::write(handle, line.data(), line.size()) == ssize_t(line.size());
+    }
+#endif
+    File(const File &) = delete;
+    File &operator=(const File &) = delete;
+};
+
+// A directory notification only asks the worker to check metadata. Missing roots,
+// unsupported filesystems and exhausted watch quotas still work through polling.
+class Changes {
+    steady_clock::time_point refresh{};
+#ifdef __linux__
+    int fd = -1;
+    std::unordered_map<int, fs::path> directories;
+    void reset() {
+        if (fd >= 0) ::close(fd);
+        fd = -1;
+        directories.clear();
+    }
+    // A moved directory or a dropped event invalidates the descriptor-to-path map.
+    bool collect(std::set<fs::path> &modified) {
+        alignas(inotify_event) char events[16384];
+        const auto bytes = ::read(fd, events, sizeof events);
+        if (bytes < 0) return errno == EAGAIN;
+        if (!bytes) return false;
+        for (std::size_t i = 0; i < std::size_t(bytes);) {
+            const auto *event = reinterpret_cast<const inotify_event *>(events + i);
+            const auto dir = directories.find(event->wd);
+            if (!event->len || (event->mask & IN_ISDIR) || dir == directories.end()) return false;
+            modified.insert(dir->second / event->name);
+            i += sizeof(inotify_event) + event->len;
+        }
+        return true;
+    }
+#elif defined(_WIN32)
+    HANDLE event = INVALID_HANDLE_VALUE;
+    // On some filesystems changes in nested folders do not wake the parent.
+    // Recheck while a session is active and back off once it goes idle.
+    steady_clock::time_point activeUntil = steady_clock::now() + seconds(30);
+    void reset() {
+        if (event != INVALID_HANDLE_VALUE) FindCloseChangeNotification(event);
+        event = INVALID_HANDLE_VALUE;
+    }
+#else
+    void reset() {}
+#endif
+  public:
+    ~Changes() {
+        reset();
+    }
+    void sawUsage() {
+#ifdef _WIN32
+        const auto now = steady_clock::now();
+        activeUntil = now + seconds(30);
+        refresh = std::min(refresh, now + seconds(3));
+#endif
+    }
+    bool rescan(const fs::path &root, std::set<fs::path> &modified) {
+        const auto now = steady_clock::now();
+#ifdef __linux__
+        if (fd >= 0 && now < refresh && collect(modified)) return false;
+        reset();
+        fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (fd < 0) return true;
+        watch(root);
+#elif defined(_WIN32)
+        (void)modified;
+        if (event != INVALID_HANDLE_VALUE && now < refresh &&
+            WaitForSingleObject(event, 0) == WAIT_TIMEOUT)
+            return false;
+        reset();
+        event =
+            FindFirstChangeNotificationW(root.c_str(), TRUE,
+                                         FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
+                                             FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
+#else
+        (void)root;
+        (void)modified;
+#endif
+        refresh = now + seconds(60);
+#ifdef _WIN32
+        if (now < activeUntil) refresh = now + seconds(3);
+#endif
+        return true;
+    }
+    void watch(const fs::path &path) {
+#ifdef __linux__
+        if (fd < 0) return;
+        if (directories.size() >= 4096) {
+            reset();
+            return;
+        }
+        const int wd = inotify_add_watch(fd, path.c_str(),
+                                         IN_DONT_FOLLOW | IN_ONLYDIR | IN_CREATE | IN_MOVED_TO |
+                                             IN_MOVE_SELF | IN_MODIFY | IN_CLOSE_WRITE);
+        if (wd < 0)
+            reset();
+        else
+            directories.emplace(wd, path);
+#else
+        (void)path;
+#endif
+    }
+};
+
+const Json &field(const Json &row, const char *key) {
+    static const Json none;
+    const auto found = row.find(key);
+    return found == row.end() ? none : *found;
+}
+View text(const Json &row, const char *key) {
+    const auto *value = field(row, key).get_ptr<const std::string *>();
+    return value ? View(*value) : View{};
+}
+Number count(const Json &row, const char *key) {
+    const Json &value = field(row, key);
+    if (!value.is_number_integer()) return 0;
+    const auto n = value.get<Number>();
+    return n <= maxTokens ? n : 0;
+}
+
+// Compare ISO 8601 timestamps in UTC, preserving fractional seconds and explicit offsets.
+bool recent(View iso, system_clock::time_point start) {
+    if (iso.size() < 20 || iso.size() > 40 || iso[4] != '-' || iso[7] != '-' || iso[10] != 'T' ||
+        iso[13] != ':' || iso[16] != ':')
+        return false;
+    auto digits = [&](std::size_t pos, std::size_t length = 2) {
+        int n = 0;
+        for (char c : iso.substr(pos, length)) {
+            if (c < '0' || c > '9') return -1;
+            n = n * 10 + c - '0';
+        }
+        return n;
+    };
+    std::tm t{};
+    t.tm_year = digits(0, 4) - 1900;
+    t.tm_mon = digits(5) - 1;
+    t.tm_mday = digits(8);
+    t.tm_hour = digits(11);
+    t.tm_min = digits(14);
+    t.tm_sec = digits(17);
+    if (t.tm_year < 70 || t.tm_mon < 0 || t.tm_mon > 11 || t.tm_mday < 1 || t.tm_mday > 31 ||
+        t.tm_hour < 0 || t.tm_hour > 23 || t.tm_min < 0 || t.tm_min > 59 || t.tm_sec < 0 ||
+        t.tm_sec > 59)
+        return false;
+    std::size_t pos = 19;
+    int fraction = 0, offset = 0;
+    if (iso[pos] == '.') {
+        ++pos;
+        int place = 100000000;
+        while (pos < iso.size() && iso[pos] >= '0' && iso[pos] <= '9') {
+            fraction += (iso[pos++] - '0') * place;
+            place /= 10;
+        }
+        if (pos == 20) return false;
+    }
+    if (iso.substr(pos) != "Z") {
+        if (iso.size() != pos + 6 || (iso[pos] != '+' && iso[pos] != '-') || iso[pos + 3] != ':')
+            return false;
+        const int h = digits(pos + 1), m = digits(pos + 4);
+        if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+        offset = (h * 60 + m) * 60 * (iso[pos] == '+' ? 1 : -1);
+    }
+    const int day = t.tm_mday;
+#ifdef _WIN32
+    const auto epoch = _mkgmtime64(&t);
+#else
+    const auto epoch = timegm(&t);
+#endif
+    if (epoch < 0 || day != t.tm_mday) return false;
+    const auto at = start.time_since_epoch();
+    const auto whole = duration_cast<seconds>(at);
+    return epoch - offset > whole.count() ||
+           (epoch - offset == whole.count() && nanoseconds(fraction) >= at - whole);
+}
+
+struct Count {
+    Number fresh = 0, cached = 0;
+    void add(Count delta) {
+        fresh += delta.fresh;
+        cached += delta.cached;
+    }
+};
+
+struct Position {
+    fs::file_time_type changed{};
+    Number file = 0, size = 0, offset = 0;
+    std::size_t session = 0, tip = 0, tipID = 0, marker = 0;
+};
+
+Count codexTokens(const Json &usage) {
+    const auto input = count(usage, "input_tokens");
+    const auto cached = std::min(input, count(usage, "cached_input_tokens"));
+    // Reasoning tokens are already part of output_tokens.
+    return {input - cached + count(usage, "output_tokens"), cached};
+}
+
+// Detect a truncate-and-refill between scans without retaining any log text.
+std::size_t marker(const File &file, Number offset) {
+    char tail[64];
+    const auto n = std::size_t(std::min<Number>(offset, sizeof tail));
+    if (!n || !file.read(offset - n, tail, n)) return 0;
+    return std::hash<View>{}(View(tail, n));
+}
+
+class Reader {
+    const Source source;
+    const fs::path root;
+    const system_clock::time_point start = system_clock::now();
+    // File modification times can have coarser resolution than the event timestamps.
+    fs::file_time_type since = fs::file_time_type::clock::now() - seconds(1);
+    Changes changes;
+    std::map<fs::path, Position> files;
+    std::unordered_map<std::size_t, Count> seen;
+    std::deque<std::size_t> order;
+    // File IDs can be reused immediately after an atomic save. Keep even keys for
+    // anonymous Codex sessions and odd keys for IDs supplied in session_meta.
+    std::size_t nextSession = 0;
+
+    Count update(std::size_t key, Count current, bool include, Count first) {
+        if (!current.fresh && !current.cached) return {};
+        auto [it, inserted] = seen.try_emplace(key, current);
+        if (inserted) {
+            if (order.size() == 4096) {
+                seen.erase(order.front());
+                order.pop_front();
+            }
+            order.push_back(key);
+            return include ? first : Count{};
+        }
+        auto &old = it->second;
+        const Count extra{current.fresh - std::min(current.fresh, old.fresh),
+                          current.cached - std::min(current.cached, old.cached)};
+        old.add(extra);
+        return include ? extra : Count{};
+    }
+
+    Count codex(const Json &row, Position &position) {
+        const auto &payload = field(row, "payload");
+        if (text(row, "type") == "session_meta") {
+            const auto id = text(payload, "id");
+            if (!id.empty()) position.session = std::hash<View>{}(id) | 1;
+            return {};
+        }
+        if (text(payload, "type") != "token_count") return {};
+        const auto &info = field(payload, "info");
+        const auto total = codexTokens(field(info, "total_token_usage"));
+        return update(position.session, total, recent(text(row, "timestamp"), start),
+                      codexTokens(field(info, "last_token_usage")));
+    }
+
+    Count message(const Json &row) {
+        auto id = text(row, "id");
+        Count value;
+        std::size_t tag = 0;
+        if (source == Claude) {
+            if (text(row, "type") != "assistant") return {};
+            const auto &msg = field(row, "message");
+            const auto &usage = field(msg, "usage");
+            id = text(msg, "id");
+            if (id.empty()) id = text(row, "requestId");
+            value = {count(usage, "input_tokens") + count(usage, "cache_creation_input_tokens") +
+                         count(usage, "output_tokens"),
+                     count(usage, "cache_read_input_tokens")};
+        } else {
+            if (source == Gemini && text(row, "type") != "gemini") return {};
+            if (source == Other) {
+                const auto name = provider(text(row, "provider"));
+                tag = name == "OpenCode" ? 1 : name == "Copilot" ? 2 : 0;
+            }
+            const auto &usage = source == Gemini ? field(row, "tokens") : row;
+            const auto input = count(usage, "input");
+            const auto cached = std::min(input, count(usage, "cached"));
+            value = {input - cached + count(usage, "output"), cached};
+            if (source == Gemini) value.fresh += count(usage, "thoughts");
+        }
+        if (id.empty()) return {};
+        const bool include =
+            (source >= Cursor && !row.contains("timestamp")) || recent(text(row, "timestamp"), start);
+        // Old messages in a rewritten snapshot must not evict recent IDs.
+        if (source == Gemini && !include) return {};
+        return update(std::hash<View>{}(id) ^ tag, value, include, value);
+    }
+
+    Count decode(View line, Position &position) {
+        if (source == Codex && line.find("\"token_count\"") == View::npos &&
+            line.find("\"session_meta\"") == View::npos)
+            return {};
+        if (source == Claude && line.find("\"usage\"") == View::npos) return {};
+        const auto row = Json::parse(line.begin(), line.end(), nullptr, false);
+        if (!row.is_object()) return {};
+        if (source == Codex) return codex(row, position);
+        const auto &messages = field(row, "messages");
+        if (source != Gemini || !messages.is_array()) return message(row);
+        // A growing Gemini snapshot can include thousands of previously counted rows.
+        auto hashAt = [&](std::size_t i) { return std::hash<View>{}(text(messages[i], "id")); };
+        std::size_t begin = 0;
+        if (position.tip > 127 && position.tip < messages.size() &&
+            hashAt(position.tip) == position.tipID)
+            begin = position.tip - 127;
+        Count result;
+        for (std::size_t i = begin; i < messages.size(); ++i) {
+            if (text(messages[i], "id").empty()) continue;
+            position.tip = i;
+            position.tipID = hashAt(i);
+            result.add(message(messages[i]));
+        }
+        return result;
+    }
+
+    Count consume(const fs::path &path, bool notified = false) {
+        if (source == Gemini) {
+            const auto parent = path.parent_path();
+            static const fs::path prefix("session-");
+            if (parent.filename() != "chats" || parent.parent_path().parent_path() != root ||
+                (path.extension() != ".json" && path.extension() != ".jsonl") ||
+                path.filename().native().find(prefix.native()) != 0)
+                return {};
+        } else if (path.extension() != ".jsonl")
+            return {};
+        std::error_code ec;
+        if (!fs::is_regular_file(fs::symlink_status(path, ec))) return {};
+        const auto changed = fs::last_write_time(path, ec);
+        // Renaming an already written temporary file preserves its modification time.
+        if (ec || (!notified && source < Cursor && changed < since)) return {};
+        const auto it = files.find(path);
+        if (it != files.end() && it->second.changed == changed &&
+            fs::file_size(path, ec) == it->second.size)
+            return {};
+        File file(path);
+        if (!file.valid) return {};
+        Position pos;
+        if (it != files.end())
+            pos = it->second;
+        else if (source == Codex) {
+            // Carry the cursor across a rename only if the previously read tail
+            // still belongs to this file. A matching inode alone is insufficient.
+            for (auto prior = files.begin(); prior != files.end(); ++prior) {
+                const auto &old = prior->second;
+                if (old.file != file.id || !old.marker || old.offset > file.size ||
+                    marker(file, old.offset) != old.marker)
+                    continue;
+                pos = old;
+                if (!fs::exists(prior->first, ec) && !ec) files.erase(prior);
+                break;
+            }
+            if (!pos.session) pos.session = (++nextSession) << 1;
+        }
+        const bool snapshot = path.extension() == ".json";
+        if (snapshot && file.size > maxBytes) return {};
+        if (snapshot || file.id != pos.file || pos.offset > file.size ||
+            (pos.marker && marker(file, pos.offset) != pos.marker))
+            pos.offset = 0;
+        pos.changed = changed;
+        pos.file = file.id;
+        pos.size = file.size;
+        const bool clipped = file.size - pos.offset > maxBytes;
+        if (clipped) pos.offset = file.size - maxBytes;
+        std::string bytes(std::size_t(file.size - pos.offset), '\0');
+        if (!bytes.empty() && !file.read(pos.offset, bytes.data(), bytes.size())) return {};
+        Count result;
+        if (snapshot) {
+            result = decode(bytes, pos);
+        } else {
+            const View data(bytes);
+            std::size_t begin = 0;
+            while (active) {
+                const auto end = data.find('\n', begin);
+                if (end == View::npos) break;
+                if (begin || !clipped) result.add(decode(data.substr(begin, end - begin), pos));
+                begin = end + 1;
+            }
+            pos.offset += begin;
+            pos.marker = marker(file, pos.offset);
+        }
+        if (files.size() >= 256 && it == files.end()) {
+            files.erase(std::min_element(files.begin(), files.end(), [](const auto &a, const auto &b) {
+                return a.second.changed < b.second.changed;
+            }));
+        }
+        files[path] = pos;
+        return result;
+    }
+
+  public:
+    std::atomic_bool active{true};
+    Reader(Source kind, fs::path path) : source(kind), root(std::move(path)) {
+        // Bridges have no mandatory timestamps. Capture EOF before enable() returns.
+        if (source >= Cursor) {
+            File file(root);
+            if (file.valid) {
+                auto &pos = files[root];
+                pos.file = file.id;
+                pos.size = pos.offset = file.size;
+                pos.marker = marker(file, pos.offset);
+            }
+        }
+    }
+    Count scan() {
+        if (source >= Cursor) return consume(root);
+        if (!directory(root)) return {};
+        Count result;
+        std::set<fs::path> modified;
+        if (!changes.rescan(root, modified)) {
+            for (const auto &path : modified) {
+                if (!active) break;
+                result.add(consume(path, true));
+            }
+            return result;
+        }
+        const auto next = fs::file_time_type::clock::now() - seconds(1);
+        std::error_code ec;
+        for (fs::recursive_directory_iterator
+                 it(root, fs::directory_options::skip_permission_denied, ec),
+             end;
+             active && !ec && it != end; it.increment(ec)) {
+            const auto &path = it->path();
+            const auto type = it->symlink_status(ec);
+            if (fs::is_directory(type)) {
+                if (it.depth() >= (source == Gemini ? 2 : 16) || !directory(path) ||
+                    (source == Gemini && it.depth() == 1 && path.filename() != "chats"))
+                    it.disable_recursion_pending();
+                else
+                    changes.watch(path);
+                continue;
+            }
+            if (fs::is_regular_file(type)) result.add(consume(path));
+        }
+        if (!ec) since = next;
+        if (result.fresh || result.cached) changes.sawUsage();
+        return result;
+    }
+};
+} // namespace
+
+struct Usage::Impl {
+    fs::path folder, home;
+    std::mutex mutex;
+    std::condition_variable wake;
+    bool stopping = false;
+    unsigned mask = 0;
+    std::array<std::shared_ptr<Reader>, SourceCount> readers;
+    Tokens pending;
+    std::thread worker;
+
+    Impl(fs::path data, fs::path user) : folder(std::move(data)), home(std::move(user)) {}
+    ~Impl() {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            stopping = true;
+            for (auto &reader : readers)
+                if (reader) reader->active = false;
+        }
+        wake.notify_one();
+        if (worker.joinable()) worker.join();
+    }
+    void run() {
+        std::unique_lock<std::mutex> lock(mutex);
+        while (!stopping) {
+            wake.wait(lock, [&] { return stopping || mask; });
+            if (stopping) break;
+            const auto current = readers;
+            for (unsigned i = 0; i < SourceCount; ++i) {
+                if (!current[i] || !current[i]->active) continue;
+                lock.unlock();
+                Count delta;
+                try {
+                    delta = current[i]->scan();
+                } catch (const fs::filesystem_error &) {
+                } // A tool can rotate files during enumeration.
+                lock.lock();
+                if (current[i] == readers[i]) {
+                    pending.fresh[i] += delta.fresh;
+                    pending.cached[i] += delta.cached;
+                }
+            }
+            wake.wait_for(lock, seconds(1), [&] { return stopping || current != readers; });
+        }
+    }
+};
+
+Usage::Usage(fs::path folder, fs::path home) : p(new Impl(std::move(folder), std::move(home))) {}
+Usage::~Usage() {
+    delete p;
+}
+
+void Usage::enable(unsigned mask) {
+    mask &= (1u << SourceCount) - 1;
+    std::lock_guard<std::mutex> lock(p->mutex);
+    if (mask == p->mask) return;
+    for (unsigned i = 0; i < SourceCount; ++i) {
+        if (!((mask ^ p->mask) & (1u << i))) continue;
+        auto &reader = p->readers[i];
+        if (mask & (1u << i))
+            reader = std::make_shared<Reader>(Source(i), location(Source(i), p->folder, p->home));
+        else {
+            reader->active = false;
+            reader.reset();
+            p->pending.fresh[i] = p->pending.cached[i] = 0;
+        }
+    }
+    p->mask = mask;
+    if (!p->worker.joinable()) p->worker = std::thread(&Impl::run, p);
+    p->wake.notify_one();
+}
+
+Tokens Usage::poll() {
+    std::unique_lock<std::mutex> lock(p->mutex, std::try_to_lock);
+    if (!lock) return {};
+    const Tokens result = p->pending;
+    p->pending = {};
+    return result;
+}
+
+int recordUsage(const std::vector<std::string> &fields, const fs::path &folder) {
+    if (fields.size() == 1 && (fields[0] == "-h" || fields[0] == "--help")) {
+        std::fputs(help, stdout);
+        return 0;
+    }
+    auto invalid = [] {
+        std::fputs(help, stderr);
+        return 64;
+    };
+    if (fields.size() < 4 || fields.size() > 5) return invalid();
+    const auto name = provider(fields[0]);
+    if (name.empty() || fields[1].empty() || fields[1].size() > 256) return invalid();
+    Number counts[3]{};
+    for (std::size_t i = 2; i < fields.size(); ++i) {
+        const auto &arg = fields[i];
+        const auto end = arg.data() + arg.size();
+        const auto result = std::from_chars(arg.data(), end, counts[i - 2]);
+        if (result.ec != std::errc() || result.ptr != end || counts[i - 2] > maxTokens)
+            return invalid();
+    }
+    if (counts[2] > counts[0]) return invalid();
+    Json row = {{"id", fields[1]}, {"input", counts[0]}, {"output", counts[1]}, {"cached", counts[2]}};
+    if (name == "Copilot" || name == "OpenCode") row["provider"] = name;
+    std::string line;
+    try {
+        line = row.dump() + '\n';
+    } catch (const Json::exception &) {
+        return invalid();
+    }
+    std::error_code error;
+    fs::create_directories(folder, error);
+    if (!error &&
+        File(folder / (name == "Cursor" ? "cursor.jsonl" : "usage.jsonl"), true).appendLine(line))
+        return 0;
+    std::fputs("Could not append to the Drift usage file.\n", stderr);
+    return 1;
+}
+} // namespace drift
