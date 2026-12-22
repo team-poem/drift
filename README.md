@@ -106,9 +106,9 @@ Choose **Settings → Swim path → Free swim** to let the whale roam the whole 
 
 ## Update Drift
 
-If you’re using Drift 0.2.0 or earlier, [install 0.3.0](#get-started) manually. From 0.3.0 onward, Drift checks GitHub daily. When the menu bar shows **↑**, open **Overview** and choose **Update & Relaunch** or **Later**. You can turn off automatic checks in **Settings**.
+For now, [install 0.3.0 manually](#get-started). The [0.3.0 release](https://github.com/team-poem/drift/releases/tag/v0.3.0) includes a checksum for the ZIP. GitHub still labels 0.2.0 as Latest while the signed update feed is pending. In-app update checks may fail until the feed is available.
 
-To check now, right-click the menu bar whale and choose **Check for Updates…**. Drift uses Sparkle to verify the [signed update feed](https://github.com/team-poem/drift/releases/latest/download/appcast.xml) and the downloaded ZIP. See the [release guide](Source/Updates.md) for packaging instructions.
+Drift 0.3.0 checks GitHub daily. You can turn off automatic checks in **Settings**. Once the feed is available, Sparkle verifies the feed and each downloaded ZIP. When the menu bar shows **↑**, open **Overview** and choose **Update & Relaunch** or **Later**. See the [release guide](Source/Updates.md) for packaging instructions.
 
 ## Privacy
 

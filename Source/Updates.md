@@ -31,3 +31,14 @@ The script verifies both Sparkle signatures. To check a copy of the release file
 Use the tag `v<version>` and attach the original ZIP and `appcast.xml` to the same GitHub release. Include `SHA256SUMS` for anyone who wants to check the downloads. Keep the filenames unchanged. Repacking the ZIP or editing the feed invalidates its signature.
 
 Make the release the latest only when both assets are available. The feed URL follows the latest release, while the ZIP URL names a specific version. A new latest release without `appcast.xml` breaks update checks.
+
+### Add a feed to the 0.3.0 manual download
+
+Keep the original release build in `Drift.app`. Download both files from [v0.3.0](https://github.com/team-poem/drift/releases/tag/v0.3.0) into `build/manual/`. On the release Mac, run these commands from the repository root.
+
+```sh
+(cd build/manual && shasum -a 256 -c Drift-0.3.0.zip.sha256) &&
+  DRIFT_RELEASE_ZIP=build/manual/Drift-0.3.0.zip sh Source/release.sh
+```
+
+The script compares the extracted app with the original build before requesting Keychain access. It signs the existing ZIP without repacking it. Confirm that its SHA-256 matches the published file, then attach only `appcast.xml` and `SHA256SUMS` to v0.3.0. Keep the existing ZIP and checksum in place. After promoting the release to Latest, verify the public downloads against `SHA256SUMS` and remove the temporary manual-install notice.

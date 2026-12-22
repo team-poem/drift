@@ -49,19 +49,27 @@ case "$output" in /*) ;; *) output="$PWD/$output" ;; esac
 case "$output" in "$root/Drift.app"/*) fail "Choose a directory outside Drift.app." ;; esac
 [ ! -e "$output" ] && [ ! -L "$output" ] || fail "Choose a new directory. $output already exists."
 
-# The lookup flag prevents generate_keys from creating a replacement key.
-public=$("$tools/generate_keys" --account "$account" -p) ||
-  fail "Could not read the existing Sparkle public key for $account."
-[ -n "$public" ] && [ "$public" = "$(value SUPublicEDKey)" ] ||
-  fail "The Sparkle public key for $account must match SUPublicEDKey in Drift.app."
-
+# Reuse the exact bytes when the manual download went live before its feed.
+if [ -n "${DRIFT_RELEASE_ZIP:-}" ]; then
+  [ -f "$DRIFT_RELEASE_ZIP" ] || fail "Could not find the published ZIP."
+  cp -X "$DRIFT_RELEASE_ZIP" "$stage/$archive"
+else
+  ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "$stage/$archive"
+fi
 cd "$stage"
-ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "$archive"
 ditto -x -k "$archive" check
 [ "$(find check -mindepth 1 -maxdepth 1 -print)" = check/Drift.app ] ||
   fail "The ZIP must contain just Drift.app at its root."
 cmp "$plist" check/Drift.app/Contents/Info.plist
 codesign --verify --deep --strict check/Drift.app
+mtree -c -p "$app" -k type,mode,link,sha256digest > build.spec
+mtree -f build.spec -p check/Drift.app || fail "The archive differs from the release build."
+
+# The lookup flag prevents generate_keys from creating a replacement key.
+public=$("$tools/generate_keys" --account "$account" -p) ||
+  fail "Could not read the existing Sparkle public key for $account."
+[ -n "$public" ] && [ "$public" = "$(value SUPublicEDKey)" ] ||
+  fail "The Sparkle public key for $account must match SUPublicEDKey in Drift.app."
 
 sign_update() { "$tools/sign_update" --account "$account" "$@"; }
 signature=$(sign_update -p "$archive")

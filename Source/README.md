@@ -104,6 +104,8 @@ Open **Shop** to check your pearl balance and see how many new tokens you need f
 
 ## Updates
 
+Download [Drift 0.3.0](https://github.com/team-poem/drift/releases/tag/v0.3.0) and install it manually. In-app checks may fail while the signed update feed is pending.
+
 Drift checks GitHub Releases daily while running. To check manually, right-click the menu bar whale and choose **Check for Updates…**. Turn off **Automatically check for updates** in **Settings** to check only when you choose.
 
 When an update is available, an arrow appears in the menu bar. Select **Overview → Update & Relaunch** to download the signed update, install it and restart Drift. Choose **Later** to keep working. Relaunching ends a running focus timer. If the check fails, open **Settings** and hover over the status for details. Make sure the [latest release](https://github.com/team-poem/drift/releases/latest) includes `appcast.xml`.
