@@ -8,7 +8,7 @@ case Page::Settings: {
     c.row(Sources, t("AI tools", "AI 도구"), t("Connections   ›", "연결 관리   ›"), 216, 35);
     bool login = host.startsAtLogin();
     c.row(Login, t("Open at login", "로그인 시 실행"), on(login), 256, 35, login);
-    c.row(Update, t("Updates", "업데이트"), update ? latest + "   ›" : "0.3.3   ›", 296, 35, update);
+    c.row(Update, t("Updates", "업데이트"), update ? latest + "   ›" : DRIFT_VERSION "   ›", 296, 35, update);
     c.button(Light, s.light ? t("Light", "라이트") : t("Dark", "다크"), 14, 343, 106, 42);
     c.button(Power, s.eco ? "24 FPS" : "48 FPS", 130, 343, 108, 42);
     c.button(About, t("About", "앱 소개"), 248, 343, 106, 42);
@@ -31,7 +31,7 @@ case Page::Quick: {
 }
 case Page::About: {
     c.figure(s, s.kind, 184, 129, 1.95, swim.phase);
-    c.text("Drift  0.3.3", 14, 201, 340, 46, 24, c.ink, true, 1);
+    c.text("Drift " DRIFT_VERSION, 14, 201, 340, 46, 24, c.ink, true, 1);
     c.foot(t("A desktop pod that grows as you work.", "일하는 동안 함께 자라는 작은 바다."), 257);
     c.button(OpenLicense, t("Apache 2.0 license", "Apache 2.0 라이선스"), 14, 296, 340, 42);
     c.button(HowTo, t("How to play", "놀이 방법"), 14, 350, 340, 42);

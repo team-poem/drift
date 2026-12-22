@@ -1,3 +1,4 @@
+#include "drift_version.h"
 // Checks only download metadata. The user must choose Update & Relaunch
 // before Drift fetches an executable.
 #ifdef _WIN32
@@ -32,7 +33,7 @@ constexpr char target[] = "";
 #endif
 
 using Version = std::array<unsigned, 3>;
-constexpr Version current{0, 3, 3};
+constexpr Version current{DRIFT_COMPONENTS};
 
 bool newer(const std::string &tag) {
     if (tag.empty() || tag[0] != 'v') return false;
@@ -71,7 +72,7 @@ struct HttpHandle {
 bool fetch(const std::string &host, const std::string &path, Response &out) {
     using namespace std::chrono;
     auto deadline = steady_clock::now() + seconds(out.limit == update::payloadLimit ? 60 : 8);
-    HttpHandle session{WinHttpOpen(L"Drift/0.3.3", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME,
+    HttpHandle session{WinHttpOpen(DRIFT_AGENT_W, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME,
                                    WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.value || !WinHttpSetTimeouts(session.value, 2000, 3000, 2000, 3000)) return false;
     std::wstring domain(host.begin(), host.end()), uri(path.begin(), path.end());
@@ -141,7 +142,7 @@ bool fetch(const std::string &host, const std::string &path, Response &out) {
     long status = 0;
     long timeout = out.limit == update::payloadLimit ? 60000 : 8000;
     if (!h || curl_easy_setopt(h, CURLOPT_URL, url.c_str()) != CURLE_OK ||
-        curl_easy_setopt(h, CURLOPT_USERAGENT, "Drift/0.3.3") != CURLE_OK ||
+        curl_easy_setopt(h, CURLOPT_USERAGENT, "Drift/" DRIFT_VERSION) != CURLE_OK ||
         curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L) != CURLE_OK ||
         curl_easy_setopt(h, CURLOPT_PROXY, "") != CURLE_OK ||
         curl_easy_setopt(h, CURLOPT_HTTPAUTH, long(CURLAUTH_NONE)) != CURLE_OK ||

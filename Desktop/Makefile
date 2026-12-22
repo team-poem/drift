@@ -2,7 +2,7 @@
 PLATFORM ?= linux
 OUT ?= ../build/desktop/$(PLATFORM)
 INCLUDE ?= ../build/include
-CPPFLAGS = -I$(INCLUDE) -MMD -MP
+CPPFLAGS = -I$(INCLUDE) -I$(OUT) -MMD -MP
 CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread
 CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
 VERIFY = monocypher monocypher-ed25519
@@ -34,9 +34,12 @@ $(APP): $(OBJ)
 	$(CXX) -s -pthread $^ $(LINK) -o $@
 $(OUT):
 	mkdir -p $@
-$(OUT)/resource.o: windows.rc windows.manifest Drift.ico | $(OUT)
-	$(PREFIX)windres windows.rc -O coff -o $@
-$(OUT)/%.o: %.cpp | $(OUT)
+$(OUT)/drift_version.h: version.py ../Source/Info.plist | $(OUT)
+	python3 -B version.py > $@.tmp
+	mv $@.tmp $@
+$(OUT)/resource.o: windows.rc windows.manifest Drift.ico $(OUT)/drift_version.h | $(OUT)
+	$(PREFIX)windres -I$(OUT) windows.rc -O coff -o $@
+$(OUT)/%.o: %.cpp $(OUT)/drift_version.h | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 $(addprefix $(OUT)/,$(addsuffix .o,$(VERIFY))): $(OUT)/%.o: $(INCLUDE)/%.c | $(OUT)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@

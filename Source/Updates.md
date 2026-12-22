@@ -1,5 +1,7 @@
 # Prepare a Drift update
 
+For 0.3.4 and later, use the [all-platform release command](../Release/README.md) to build, sign and publish Drift. The steps below cover macOS alone.
+
 Run `sh Source/release.sh` from the repository root on the release Mac. It prepares a signed Sparkle feed and ZIP locally. Publishing is a separate step.
 
 ## Before packaging

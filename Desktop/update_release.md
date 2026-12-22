@@ -6,7 +6,9 @@ An in-app update replaces only the running executable. Use a manual release for 
 
 ## Build and check the packages
 
-Use the full repository. Choose a new three-part version such as `0.3.4` and keep it consistent across [Info.plist](../Source/Info.plist), [package.py](package.py), [updates.cpp](updates.cpp), the UI, the command-line version and Windows resources. Rebuild and test each target with the [desktop build instructions](README.md#build-from-source). Package the tested executables using `Desktop/package.py`.
+For a normal release, use the [all-platform release command](../Release/README.md). It builds and signs the Mac, Windows and Linux downloads together. The commands below cover individual packages.
+
+For a standalone build, set the version and build number in [Info.plist](../Source/Info.plist) and follow the [desktop build instructions](README.md#build-from-source). The Makefile generates the version header for the app, updater and Windows resources from the same file the packaging script reads.
 
 On the release Mac, put the finished archives in `build/packages`. Run these checks from the repository root for each target you plan to release.
 

@@ -6,9 +6,10 @@ import struct
 import tarfile
 import zipfile
 
+from version import version
+
 root = Path(__file__).resolve().parents[1]
 desktop = root / "Desktop"
-version = "0.3.3"
 platforms = ("windows-x64", "linux-x64", "linux-arm64", "desktop-source")
 
 

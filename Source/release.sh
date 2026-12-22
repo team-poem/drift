@@ -65,6 +65,13 @@ codesign --verify --deep --strict check/Drift.app
 mtree -c -p "$app" -k type,mode,link,sha256digest > build.spec
 mtree -f build.spec -p check/Drift.app || fail "The archive differs from the release build."
 
+# A rehearsal still checks the complete universal bundle and its archive.
+if [ "${DRIFT_CHECK_ONLY:-0}" = 1 ]; then
+  mkdir -p "$output"
+  mv "$archive" "$output/"
+  exit 0
+fi
+
 # The lookup flag prevents generate_keys from creating a replacement key.
 public=$("$tools/generate_keys" --account "$account" -p) ||
   fail "Could not read the existing Sparkle public key for $account."

@@ -1,3 +1,4 @@
+#include "drift_version.h"
 1 ICON "Drift.ico"
 1 24 "windows.manifest"
 
@@ -10,4 +11,25 @@ BEGIN
     EDITTEXT 21, 10, 11, 196, 16, ES_AUTOHSCROLL
     PUSHBUTTON "Cancel", IDCANCEL, 81, 39, 59, 18
     DEFPUSHBUTTON "Save", IDOK, 147, 39, 59, 18
+END
+
+1 VERSIONINFO
+FILEVERSION DRIFT_FILE_VERSION
+PRODUCTVERSION DRIFT_FILE_VERSION
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "ProductName", "Drift"
+            VALUE "FileVersion", DRIFT_FILE_STRING
+            VALUE "ProductVersion", DRIFT_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
 END

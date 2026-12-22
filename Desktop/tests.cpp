@@ -1,3 +1,4 @@
+#include "drift_version.h"
 #include "internal.hpp"
 #include "play_tests.hpp"
 #include "native.hpp"
@@ -353,11 +354,11 @@ void updates() {
                "\"Drift-" +
                tag + "-" + platform + "\"}]}";
     };
-    assert(publishedVersion(release("0.3.10", "windows-x64.zip"), "windows-x64") == "0.3.10");
-    assert(publishedVersion(release("0.3.3", "linux-x64.tar.gz"), "linux-x64").empty());
-    assert(publishedVersion(release("0.3.4", "linux-arm64.tar.gz"), "linux-x64").empty());
-    assert(publishedVersion(release("0.4.0", "linux-arm64.tar.gz"), "linux-arm64") == "0.4.0");
-    assert(publishedVersion(release("0.4.0-rc", "windows-x64.zip"), "windows-x64").empty());
+    assert(publishedVersion(release("99.3.10", "windows-x64.zip"), "windows-x64") == "99.3.10");
+    assert(publishedVersion(release(DRIFT_VERSION, "linux-x64.tar.gz"), "linux-x64").empty());
+    assert(publishedVersion(release("99.3.4", "linux-arm64.tar.gz"), "linux-x64").empty());
+    assert(publishedVersion(release("99.4.0", "linux-arm64.tar.gz"), "linux-arm64") == "99.4.0");
+    assert(publishedVersion(release("99.4.0-rc", "windows-x64.zip"), "windows-x64").empty());
     assert(publishedVersion("null", "windows-x64") == "error");
 }
 } // namespace

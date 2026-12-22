@@ -18,7 +18,7 @@
 
 The Mac download works on Apple silicon and Intel. On Linux, run `uname -m` to choose your download. Drift needs GTK 3, libcurl, XRandR, the XScreenSaver library and X11 or XWayland on a desktop compatible with Debian 12.
 
-**Already running 0.3.3 on Windows or Linux?** If you don’t see **Settings → Live readings**, [install the new download manually](#get-started). Both builds have the same version number, so Drift won’t prompt you to update.
+**Upgrading from an early Windows or Linux build?** If **Settings → Live readings** is missing, [install the latest download manually](#get-started) to enable signed updates.
 
 [macOS checksum](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip.sha256) · [Windows and Linux checksums](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-SHA256SUMS.txt) · [Windows and Linux source](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-source.zip)
 
@@ -110,7 +110,7 @@ On macOS, Drift checks how long it’s been since you typed or moved the pointer
 
 ### Windows and Linux builds
 
-Download the [Windows and Linux source ZIP](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-source.zip) and follow the [build instructions](Desktop/README.md#build-from-source). GitHub’s automatic source archives for the v0.3.3 tag predate these ports.
+Download the [Windows and Linux source ZIP](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3-desktop-source.zip) and follow the [build instructions](Desktop/README.md#build-from-source). The v0.3.3 tag only includes the original Mac app.
 
 ### macOS build
 
@@ -121,7 +121,7 @@ sh Source/build.sh
 open Drift.app
 ```
 
-The Mac app uses Swift and AppKit. The first build downloads [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) and verifies its SHA-256 digest. [Run the tests](Source/README.md#run-the-tests) · [Prepare a Mac release](Source/Updates.md)
+The Mac app uses Swift and AppKit. The first build downloads [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) and verifies its SHA-256 digest. [Run the tests](Source/README.md#run-the-tests) · [Publish a release for all platforms](Release/README.md)
 
 ## License
 

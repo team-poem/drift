@@ -1,3 +1,4 @@
+#include "drift_version.h"
 #include "internal.hpp"
 #include <cstdio>
 
@@ -361,7 +362,7 @@ void App::Impl::paint(int hover) {
     }
     case Page::Update: {
         c.figure(s, s.kind, 184, 116, 1.68, swim.phase);
-        c.text("Drift 0.3.3", 12, 171, 344, 40, 24, c.ink, true, 1);
+        c.text("Drift " DRIFT_VERSION, 12, 171, 344, 40, 24, c.ink, true, 1);
         string status =
             staging.valid()
                 ? t("Keep Drift open until it restarts.", "다시 열릴 때까지 앱을 켜 두세요.")

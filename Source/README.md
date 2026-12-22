@@ -166,7 +166,7 @@ When **↑** appears in the menu bar, click your whale. The button at the bottom
 
 ### Install from a ZIP
 
-If you’re using 0.3.2, an update check can fail until the signed feed is available. You can [download Drift 0.3.3](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip) directly.
+If Drift can’t reach the update feed, you can [download Drift 0.3.3](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip) directly.
 
 To verify the download, save [Drift-0.3.3.zip.sha256](https://github.com/team-poem/drift/releases/download/v0.3.3/Drift-0.3.3.zip.sha256) in the same folder as the ZIP. Open Terminal in that folder and run the following command.
 

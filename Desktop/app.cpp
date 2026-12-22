@@ -1,3 +1,4 @@
+#include "drift_version.h"
 #include "internal.hpp"
 #include <cstdio>
 #include <chrono>
@@ -598,7 +599,7 @@ int commandLine(const std::vector<std::string> &args, const fs::path &folder) {
         return 0;
     }
     if (args[0] == "--version") {
-        std::puts("Drift 0.3.3");
+        std::puts("Drift " DRIFT_VERSION);
         return 0;
     }
     if (args[0] != "--self-test") return 64;
@@ -618,7 +619,7 @@ int commandLine(const std::vector<std::string> &args, const fs::path &folder) {
         swim.animate(s, {}, 1. / 48);
         if (std::count(swim.body.hits.begin(), swim.body.hits.end(), 1) < 75) return 1;
     }
-    std::puts("Drift 0.3.3: six swimmers, click masks, growth, shop and two displays passed.");
+    std::puts("Drift " DRIFT_VERSION ": six swimmers, click masks, growth, shop and two displays passed.");
     return 0;
 }
 } // namespace drift

@@ -2,7 +2,7 @@
 
 Click the whale on your desktop to see CPU load, memory, network speeds, and the tokens your AI tools have used today. If you hide the whale or turn off clicks, launch Drift again to open the dashboard. You can also open it from the system tray.
 
-If you already run 0.3.3, look for **Live readings** in **Settings**. If it’s missing, quit Drift and install the [current download for your system](https://github.com/team-poem/drift/releases/tag/v0.3.3) manually. Both builds have the same version number, so Drift won’t prompt you to update.
+If **Settings → Live readings** is missing, quit Drift and install the [latest download](https://github.com/team-poem/drift/releases/latest) manually to enable signed updates.
 
 Each installation keeps its own progress. The first time this build saves an older profile, it backs up the original as `state-v1.json` next to `state.json`. It adds a number if that backup name is taken. Your active swimmer and other species with XP or outfits become members of your pod. The pod keeps its total distance and purchases. The old format had no individual token totals or birthdays, so personal totals start at zero and the last saved day becomes the starting date.
 
@@ -99,7 +99,7 @@ If only a regular archive is available, use **View on GitHub**, quit Drift and r
 Use the repository or desktop source archive. From its root on Debian 12, install the build tools and prepare nlohmann/json 3.11.3 and Monocypher 4.0.3. The preparation script checks the SHA-256 digests.
 
 ```sh
-sudo apt-get install build-essential pkg-config libgtk-3-dev libxss-dev libxrandr-dev libcurl4-openssl-dev curl ca-certificates
+sudo apt-get install python3 build-essential pkg-config libgtk-3-dev libxss-dev libxrandr-dev libcurl4-openssl-dev curl ca-certificates
 sh Desktop/prepare.sh
 make -C Desktop -j2 test
 ./build/desktop/linux/drift --smoke-test
