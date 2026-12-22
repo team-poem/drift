@@ -122,6 +122,7 @@ extension SwiftWhale {
     pendingShow = false
     lookState = growthLook
     companionImage = nil
+    guideSwimmers.removeAll()
     trick = 0
     if growing { kind = journey.whale.species }
     configure()

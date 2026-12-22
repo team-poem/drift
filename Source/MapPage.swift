@@ -4,24 +4,32 @@ final class MapPage: DeckPage {
   let travelButton: NSButton = MapControl()
   private let back = MapControl(), forward = MapControl()
   private var stops = [MapStop]()
-  private var selected: Int
+  private(set) var selected: Int {
+    didSet {
+      if oldValue != selected {
+        localFood = nil
+        wildlife = nil
+      }
+    }
+  }
+  private var lastRegion: Int
   private var lastOpen = -1
   private var chart: NSImage?
   private var localFood: NSImage?
   private var wildlife: NSImage?
-  private let zoom = 344.0 / 360.0
-  private let top = -28.0
+  private let chartOrigin = CGPoint(x: -8, y: -28)
 
   required init?(coder: NSCoder) { nil }
   override init(_ app: SwiftWhale) {
     selected = app.journey.activeRegion
+    lastRegion = selected
     super.init(app)
     setFrameSize(CGSize(width: 344, height: 284))
     for (i, point) in SeaAtlas.ports.enumerated() {
       let stop = MapStop(
         frame: CGRect(
-          x: round(point.x * 2 * zoom) - 36, y: round(top + point.y * 2 * zoom) - 28, width: 72,
-          height: 68))
+          x: chartOrigin.x + point.x * 2 - 42, y: chartOrigin.y + point.y * 2 - 32, width: 84,
+          height: 78))
       stop.tag = i
       stop.isBordered = false
       stop.target = self
@@ -29,7 +37,7 @@ final class MapPage: DeckPage {
       stops.append(stop)
       addSubview(stop)
     }
-    travelButton.frame = CGRect(x: 238, y: 227, width: 86, height: 35)
+    travelButton.frame = CGRect(x: 242, y: 227, width: 86, height: 35)
     travelButton.isBordered = false
     travelButton.font = .systemFont(ofSize: 13, weight: .semibold)
     travelButton.target = self
@@ -57,8 +65,6 @@ final class MapPage: DeckPage {
   func preview(_ index: Int) {
     guard stops.indices.contains(index) else { return }
     selected = index
-    localFood = nil
-    wildlife = nil
     update()
     announceSelection()
   }
@@ -137,6 +143,11 @@ final class MapPage: DeckPage {
 
   override func update() {
     let j = app.journey
+    if lastRegion != j.activeRegion {
+      // Follow the swimmer on a new unlock unless the user is inspecting another destination.
+      if selected == lastRegion { selected = j.activeRegion }
+      lastRegion = j.activeRegion
+    }
     if lastOpen != j.furthestRegion {
       lastOpen = j.furthestRegion
       chart = SeaAtlas.image(openThrough: lastOpen)
@@ -192,7 +203,11 @@ final class MapPage: DeckPage {
     if let chart {
       NSGraphicsContext.saveGraphicsState()
       NSBezierPath(rect: CGRect(x: 0, y: 0, width: bounds.width, height: 205)).addClip()
-      drawIcon(chart, CGPoint(x: bounds.midX, y: top + chart.size.height * zoom / 2), bounds.width)
+      // A two-point grid keeps every pixel the same size on both 1× and Retina displays.
+      drawIcon(
+        chart,
+        CGPoint(x: chartOrigin.x + chart.size.width / 2, y: chartOrigin.y + chart.size.height / 2),
+        chart.size.width)
       NSGraphicsContext.restoreGraphicsState()
     }
     let locked = selected > lastOpen
@@ -208,8 +223,12 @@ final class MapPage: DeckPage {
       let distance = Int(j.distanceKM)
       let levelText = tr("Lv. \(j.bestLevel) / \(level)", "레벨 \(j.bestLevel) / \(level)")
       caption(levelText, 18, 230, 11, .medium, j.bestLevel >= level ? teal : sub)
+      let km = number(distance) + " / " + number(goal) + " km"
+      let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+      let distanceText =
+        km.size(withAttributes: [.font: font]).width <= 112 ? km : "✓ " + number(goal) + " km"
       caption(
-        "\(number(distance)) / \(number(goal)) km", 226, 230, 11, .medium,
+        distanceText, 226, 230, 11, .medium,
         j.distanceKM >= Double(goal) ? teal : sub, true)
       meterBar(
         CGRect(x: 18, y: 247, width: 86, height: 2), Double(j.bestLevel) / Double(level), teal)
@@ -227,22 +246,25 @@ final class MapPage: DeckPage {
     }
     let y = locked ? 266.0 : 257.0
     if let wildlife { drawIcon(wildlife, CGPoint(x: 32, y: y), 34) }
-    if let localFood { drawIcon(localFood, CGPoint(x: 135, y: y), 27) }
-    caption(creatureName(creature), 53, y - 7, 11.5, .medium, ink)
-    caption(foodName, 151, y - 7, 11.5, .medium, ink)
+    if let localFood { drawIcon(localFood, CGPoint(x: 134, y: y), 27) }
+    caption(creatureName(creature), 50, y - 7, 12, .medium, ink)
+    caption(foodName, 150, y - 7, 12, .medium, ink)
   }
 }
 
 private class MapControl: NSButton {
   override var isFlipped: Bool { true }
+  // Draw the same solid inks inside the popover as in a plain window.
+  override var allowsVibrancy: Bool { false }
   override func resetCursorRects() {
     if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
   }
   override func draw(_ rect: NSRect) {
     guard let page = superview as? MapPage else { return }
     if let image {
-      tile(bounds, 9, rgb(0x082343).withAlphaComponent(isHighlighted ? 0.98 : 0.8))
-      let tint = NSColor.white.withAlphaComponent(isEnabled ? 1 : 0.38)
+      tile(bounds, 9, rgb(0x54789a))
+      tile(bounds.insetBy(dx: 1, dy: 1), 8, rgb(isHighlighted ? 0x185266 : 0x092542))
+      let tint = isEnabled ? NSColor.white : rgb(0x8ba0b4)
       let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .bold).applying(
         .init(hierarchicalColor: tint))
       if let arrow = image.withSymbolConfiguration(config) {
@@ -250,10 +272,10 @@ private class MapControl: NSButton {
       }
     } else {
       let active = rgb(isHighlighted ? 0x4cdabe : 0x7df4db)
-      tile(bounds, 10, isEnabled ? active : page.sub.withAlphaComponent(0.14))
+      tile(bounds, 10, isEnabled ? active : rgb(page.dark ? 0x29394d : 0xe2ebf1))
       headline(
         title, CGRect(x: 1, y: 9, width: bounds.width - 2, height: 19), 13,
-        isEnabled ? rgb(0x113636) : page.sub, .center)
+        isEnabled ? rgb(0x113636) : page.ink, .center)
     }
   }
 }
@@ -261,37 +283,35 @@ private class MapControl: NSButton {
 private final class MapStop: MapControl {
   var name = "", current = false, chosen = false, locked = false
   override func draw(_ rect: NSRect) {
-    let amber = rgb(0xffdc86)
-    let mint = rgb(0x74f1d4)
-    let blue = rgb(0x092542)
-    let fill = current ? mint : chosen || isHighlighted ? amber : blue.withAlphaComponent(0.9)
-    let text: NSColor = chosen || current || isHighlighted ? blue : .white
-    let width = min(
-      bounds.width,
-      ceil(
-        name.size(withAttributes: [
-          .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
-        ]).width)
-        + Double(locked ? 25 : current ? 23 : 15))
-    let left = (bounds.width - width) / 2
-    tile(CGRect(x: left, y: 48, width: width, height: 18), 8, fill)
+    let deep = rgb(0x081e38)
+    let fill = current ? rgb(0x74f1d4) : chosen || isHighlighted ? rgb(0xffdc86) : deep
+    let emphasized = current || chosen || isHighlighted
+    let text: NSColor = emphasized ? deep : .white
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+    let width = ceil(name.size(withAttributes: [.font: font]).width)
+    let mark = locked || current ? 13.0 : 0.0
+    let badgeWidth = min(bounds.width, width + mark + 16)
+    let badge = CGRect(
+      x: floor((bounds.width - badgeWidth) / 2), y: 54, width: badgeWidth, height: 22)
+    let left = floor(badge.midX - (width + mark) / 2)
+    tile(badge, 10, emphasized ? deep : rgb(0x4e7899))
+    tile(badge.insetBy(dx: 1, dy: 1), 9, fill)
     if locked {
-      let x = left + 7
-      tile(CGRect(x: x + 1, y: 52, width: 6, height: 7), 3, text)
-      tile(CGRect(x: x + 2.5, y: 53.5, width: 3, height: 4), 1, fill)
-      tile(CGRect(x: x, y: 56, width: 8, height: 6), 1, text)
+      tile(CGRect(x: left + 1, y: 59, width: 6, height: 7), 3, text)
+      tile(CGRect(x: left + 2.5, y: 60.5, width: 3, height: 4), 1, fill)
+      tile(CGRect(x: left, y: 63, width: 8, height: 6), 1, text)
     } else if current {
-      tile(CGRect(x: left + 7, y: 54, width: 6, height: 6), 3, text)
+      tile(CGRect(x: left, y: 61, width: 8, height: 8), 4, text)
     }
-    caption(name, left + Double(locked ? 19 : current ? 17 : 7), 50, 10.5, .semibold, text)
+    caption(name, left + mark, 57, 12, .semibold, text)
   }
 }
 
 // Cache the chart until a new sea opens. Selection changes only redraw the labels.
 private final class SeaAtlas {
   static let ports: [CGPoint] = [
-    CGPoint(x: 24, y: 95), CGPoint(x: 69, y: 85), CGPoint(x: 116, y: 99), CGPoint(x: 155, y: 72),
-    CGPoint(x: 121, y: 36), CGPoint(x: 73, y: 43), CGPoint(x: 25, y: 33),
+    CGPoint(x: 26, y: 89), CGPoint(x: 69, y: 84), CGPoint(x: 112, y: 91), CGPoint(x: 155, y: 67),
+    CGPoint(x: 112, y: 31), CGPoint(x: 69, y: 37), CGPoint(x: 26, y: 32),
   ]
   private typealias Color = UInt32
   private var pixels = [Color](repeating: 0, count: 180 * 131)
@@ -413,7 +433,7 @@ private final class SeaAtlas {
   }
 
   private func course(_ unlocked: Int) {
-    let bends = [(40, 66), (96, 76), (149, 103), (159, 36), (95, 54), (52, 19)]
+    let bends = [(41, 64), (94, 73), (142, 91), (148, 33), (91, 46), (47, 21)]
     for i in bends.indices {
       let p = Self.ports[i]
       let q = Self.ports[i + 1]

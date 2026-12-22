@@ -1,6 +1,7 @@
 import AppKit
 
 private final class ShopButton: NSButton {
+  override var allowsVibrancy: Bool { false }
   override var isFlipped: Bool { true }
   override func draw(_ dirtyRect: NSRect) {
     (superview as? ShopPage)?.drawButton(self)

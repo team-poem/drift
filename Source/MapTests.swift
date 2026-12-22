@@ -67,6 +67,8 @@
       }
       precondition(swim.journey.catchesToday == 1 && swim.journey.dailyXP == xp + 12)
       precondition(swim.game == 0 && !food.rendered && !food.isChasing && food.scheduled == nil)
+      precondition(swim.lane == 3 && swim.returnStart == 0 && swim.path[3] == swim.positionNow)
+      swim.lane = 0  // A fixed route returns to its lane if focus interrupts the chase.
       swim.startDrop(source: meal.source)
       food.scheduled = meal
       swim.deadline = now() + 60
@@ -140,8 +142,25 @@
       journey.begin()
       growing = true
       journey.rename("Focus")
+      let following = MapPage(self)
+      let browsing = MapPage(self)
+      browsing.preview(6)
       journey.tokens("Codex", 410_000, 19)
+      following.update()
+      browsing.update()
+      precondition(habitat == 1 && following.selected == 1 && !following.travelButton.isEnabled)
+      precondition(browsing.selected == 6 && !browsing.travelButton.isEnabled)
+      let controls = following.subviews.compactMap { $0 as? NSButton }
+      precondition(controls.count == 10)
+      for (i, button) in controls.enumerated() {
+        precondition(!button.allowsVibrancy && following.bounds.contains(button.frame))
+        precondition(!controls.prefix(i).contains { $0.frame.intersects(button.frame) })
+      }
+      precondition(journey.equippedCompanions == [3, 1])
+      journey.setAllCompanions(false)
       verifyNearbyLife()
+      journey.setAllCompanions(true)
+      precondition(travel(to: 0))
       kind = 0
       lookState = growthLook
       precondition(shopUse(.santa) && shopUse(.midnight))
@@ -177,7 +196,8 @@
       prefs.register(defaults: ["size": 100, "alpha": 88, "mode": 1, "pace": 100, "lane": 3])
       lane = 3
       lookState = growthLook
-      precondition(habitat == 1 && journey.furthestRegion >= 3)
+      precondition(habitat == 3 && journey.furthestRegion == 3)
+      precondition(travel(to: 1))
       let panel = Settings(self)
       panel.updatePreview()
       settings = panel
@@ -198,6 +218,11 @@
         journey.rename("Mochi")
         let tabs = DriftTabs(self)
         precondition(MenuPage.map.title == (language == "ko" ? "지도" : "Map"))
+        // Popovers can use a vibrant appearance even when the desktop is in light mode.
+        tabs.appearance = NSAppearance(named: .vibrantLight)
+        tabs.open(.whale)
+        capture(tabs, "\(language)-popover-whale")
+        tabs.back()
         tabs.appearance = NSAppearance(named: .darkAqua)
         for i in 0...6 {
           tabs.select(i)
@@ -272,7 +297,9 @@
         day = Calendar.current.date(byAdding: .day, value: 1, to: day)!
         journey.tokens("Codex", 1_500_000, 0)
       }
-      precondition(journey.furthestRegion == 6 && habitat == 1)
+      precondition(journey.furthestRegion == 6 && habitat == 6)
+      precondition(journey.equippedCompanions == Journey.discoveryOrder)
+      verifyGuideSwimmers()
       var icons = Set<Data>()
       let play = PlayPage(self)
       for region in 0...6 {

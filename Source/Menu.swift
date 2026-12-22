@@ -35,7 +35,7 @@ extension SwiftWhale {
   func setupStatus() {
     status = NSStatusBar.system.statusItem(withLength: 76)
     let b = status.button!
-    b.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    b.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
     b.imagePosition = .imageLeft
     b.toolTip = tr(
       "Drift · Click for system stats or right-click for the full menu",

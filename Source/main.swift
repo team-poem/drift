@@ -30,8 +30,10 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var logbook: Logbook?
   var lookState = WhaleLook()
   var trick = 0, trickStart = 0.0, sparkUntil = 0.0
+  var guideSwimmers = [GuideSwimmer]()
   var companionImage: CGImage?, companionBox = CGRect.zero, companionAt = 0.0
   var companionPose = Swimming(), companionPhase = -1.3
+  var companionPitch = 0.0, companionTime = 0.0, quietPod = false
   var companionFacing = false, song: NSSound?
   var status: NSStatusItem!
   var marks = [NSImage]()
@@ -60,7 +62,9 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var scale = 1.0, base = 1.0, rate = 1.0, speed = 0.0, opacity = 0.88, attenuation = 1.0,
     target = 1.0
   var depth = 0.0, rest = 0.0, phase = 0.0, pitch = 0.0, travel = 0.0, length = 0.0, x = 0.0
-  var kind = 0, skin = 0, companions = 0, lane = 0, game = 0, queued = 0, score = 0
+  static let defaultLane = 3  // Free swim
+  var lane = SwiftWhale.defaultLane
+  var kind = 0, skin = 0, companions = 0, game = 0, queued = 0, score = 0
   var touch = Gesture(), direct = true, holding = false, dragging = false, doubleTap = false,
     quick = false
   var positionNow = CGPoint.zero, pressed = CGPoint.zero, grabbed = CGPoint.zero,

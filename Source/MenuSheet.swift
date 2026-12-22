@@ -70,7 +70,7 @@ final class MenuSheet: DeckPage {
     _ weight: NSFont.Weight = .medium
   ) {
     let cfg = NSImage.SymbolConfiguration(pointSize: size, weight: weight).applying(
-      .init(hierarchicalColor: tint))
+      .init(paletteColors: [tint]))
     guard
       let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
         .withSymbolConfiguration(cfg)
@@ -137,7 +137,12 @@ final class MenuSheet: DeckPage {
       highlight: highlight, enabled: enabled, action)
   }
   func link(_ text: String, _ action: @escaping (MenuSheet) -> Void) {
-    control("link", text, width - 109, 2, 99, 43, .link, action)
+    if onWater {
+      let w = ceil(measure(text, 12)) + 48
+      control("link", text, width - 10 - w, 2, w, 43, .waterLink, symbol: "pencil", action)
+    } else {
+      control("link", text, width - 109, 2, 99, 43, .link, action)
+    }
   }
   func open(_ page: MenuPage) { nav.open(page) }
   func play(_ game: Int) {
@@ -151,7 +156,12 @@ final class MenuSheet: DeckPage {
   override func update() {
     active.removeAll(keepingCapacity: true)
     if route != .home {
-      control("back", nav.previous.title, 5, 2, 102, 43, .back) { $0.nav.back() }
+      let title = nav.previous.title
+      let w = onWater ? ceil(measure(title, 12)) + 48 : 102
+      control(
+        "back", title, onWater ? 10 : 5, 2, w, 43, onWater ? .waterLink : .back,
+        symbol: "chevron.left"
+      ) { $0.nav.back() }
     }
     switch route {
     case .home: homeControls()

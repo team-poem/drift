@@ -19,12 +19,23 @@ extension SwiftWhale {
   }
   func updateBar() {
     guard let b = status?.button else { return }
+    let label = barLabel(font: b.font ?? NSFont.systemFont(ofSize: 12))
+    if abs(status.length - label.length) > 0.5 { status.length = label.length }
+    if b.title != label.title { b.title = label.title }
+    if b.toolTip != label.hint {
+      b.toolTip = label.hint
+      b.setAccessibilityLabel("Drift. " + label.hint)
+    }
+  }
+
+  func barLabel(font: NSFont) -> (title: String, length: Double, hint: String) {
     let t = now()
+    let hasTokens = growing && tokenDisplay != 3 && !usage.isEmpty
     var parts = [String]()
     var width = 31.0
     var hint = ""
     if growing && levelVisible {
-      parts.append("Lv.\(journey.whale.level)")
+      parts.append("Lv. \(journey.whale.level)")
       width += 48
       hint = levelSummary + "\n"
       if let gain = rewards.visible(at: t) {
@@ -64,11 +75,13 @@ extension SwiftWhale {
           parts.append((metric == 2 ? "↓" : "↑") + value)
           width += 100
         default:
-          parts.append(lastCPUValid ? percent : "–")
-          width += 44
+          // A percentage is clear by itself. Label it next to a level or a token count.
+          let labeled = !parts.isEmpty || hasTokens
+          parts.append((labeled ? "CPU " : "") + (lastCPUValid ? percent : "–"))
+          width += labeled ? 68 : 44
         }
       }
-      if growing && tokenDisplay != 3 && !usage.isEmpty {
+      if hasTokens {
         let latest = pulse.latest
         let short = UsagePulse.compact
         if tokenDisplay == 0, levelVisible, let gain = rewards.visible(at: t),
@@ -88,10 +101,10 @@ extension SwiftWhale {
           default: parts.append(short(journey.newToday) + tr(" tok", " 토큰"))
           }
         }
-        width += 105
+        width += 81
       }
     }
-    if growing && tokenDisplay != 3 && !usage.isEmpty {
+    if hasTokens {
       hint += tr("Tokens   ", "토큰   ") + tokenSummary + "\n"
       if let e = pulse.latest {
         let fresh = number(e.fresh)
@@ -111,18 +124,10 @@ extension SwiftWhale {
     }
     if growing { hint += tr("Shop   \(journey.pearls) pearls\n", "상점   진주 \(journey.pearls)개\n") }
     hint += "CPU  \(lastCPUValid ? percent : "–")   ·   " + networkText
-    let title = parts.isEmpty ? "" : " " + parts.joined(separator: "  ")
-    let measured =
-      ceil(
-        (title as NSString).size(withAttributes: [.font: b.font ?? NSFont.systemFont(ofSize: 12)])
-          .width) + 34
-    let length = parts.isEmpty ? 29 : max(width, measured)
-    if abs(status.length - length) > 0.5 { status.length = length }
-    if b.title != title { b.title = title }
-    if b.toolTip != hint {
-      b.toolTip = hint
-      b.setAccessibilityLabel("Drift. " + hint)
-    }
+    let title = parts.isEmpty ? "" : " " + parts.joined(separator: "  ·  ")
+    // Reserve the icon and insets even for a live count wider than the usual slot.
+    let measured = ceil(title.size(withAttributes: [.font: font]).width) + 36
+    return (title, parts.isEmpty ? 29 : max(width, measured), hint)
   }
   @objc func barOptions() {
     let m = barMenu()

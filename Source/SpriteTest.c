@@ -1,5 +1,6 @@
 // Compare the same pose on both sides of the mirror operation in Renderer.
 #include "Whale.h"
+#include "Companion.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -29,6 +30,36 @@ static void checkTurn(int species) {
     printf("Species %d, 720 head-on comparisons, peak outline difference %d pixels\n", species,
            peak);
     assert(peak <= 2);
+}
+
+static void checkBuddyTurn(int index) {
+    Pixel left[BuddyWidth * BuddyHeight], right[BuddyWidth * BuddyHeight];
+    Pixel front[BuddyWidth * BuddyHeight];
+    for (int phase = 0; phase < 4; phase++) {
+        double t = phase * M_PI_2;
+        drawTurningBuddy(left, index, t, -1);
+        drawBuddy(right, index, t);
+        assert(!memcmp(left, right, sizeof left));
+        drawTurningBuddy(right, index, t, 1);
+        for (int y = 0; y < BuddyHeight; y++)
+            for (int x = 0; x < BuddyWidth; x++)
+                assert(left[y * BuddyWidth + x] == right[y * BuddyWidth + BuddyWidth - 1 - x]);
+
+        // The face must stay in place as the heading crosses zero.
+        drawTurningBuddy(front, index, t, 0);
+        assert(memcmp(front, left, sizeof front));
+        drawTurningBuddy(left, index, t, -.000001);
+        drawTurningBuddy(right, index, t, .000001);
+        assert(!memcmp(front, left, sizeof front) && !memcmp(front, right, sizeof front));
+
+        for (int step = -20; step <= 20; step++) {
+            drawTurningBuddy(left, index, t, step / 20.);
+            int area = 0;
+            for (int i = 0; i < BuddyWidth * BuddyHeight; i++)
+                area += (left[i] >> 24) == 255;
+            assert(area > 100);
+        }
+    }
 }
 
 // When the two flippers exchange depth, the nearer one must not suddenly
@@ -113,6 +144,9 @@ static void checkStrokes(void) {
 
 int main(void) {
     checkStrokes();
+    for (int i = 0; i < 7; i++)
+        checkBuddyTurn(i);
+    puts("Checked turns for all seven companions.");
     for (int i = 0; i <= 5; i++) {
         checkTurn(i);
         if (i < 4)

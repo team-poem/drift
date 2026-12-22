@@ -9,11 +9,14 @@ extension MenuSheet {
   var memFraction: Double? {
     memoryUsed().map { $0 / Double(ProcessInfo.processInfo.physicalMemory) }
   }
+  var profileX: Double { width - 90 }
   func homeControls() {
     memory = memFraction
-    control("whale", MenuPage.whale.title, 0, 0, width, 102, .hit, detail: app.levelSummary) {
-      $0.open(.whale)
-    }
+    let name = app.growing ? w.name : speciesName(app.kind)
+    control(
+      "whale", tr("View profile", "프로필 보기"), 0, 0, width, 102, .profile,
+      detail: name + " · " + app.levelSummary, symbol: "chevron.right"
+    ) { $0.open(.whale) }
     let readings = ["CPU  " + cpuText, tr("Memory", "메모리") + "  " + ramText, app.networkText]
     for (i, value) in readings.enumerated() {
       control("metric\(i)", value, 10, 106.5 + 37 * Double(i), 324, 37, .hit) { $0.open(.system) }
@@ -59,25 +62,26 @@ extension MenuSheet {
     reef(102)
     let name = app.growing ? w.name : speciesName(app.kind)
     let lead = 21.0
-    let labelWidth = min(100, measure(name, 21))
-    line(name, 20, 30, 20, .bold, .white, 0, app.growing ? 100 : 155)
+    let labelWidth = 156.0
+    let nameSize = measure(name, 20) <= labelWidth ? 20.0 : 17.0
+    line(name, 20, app.growing ? 24 : 33, nameSize, .bold, .white, 0, labelWidth)
     if app.growing {
-      tile(
-        .init(x: 30 + labelWidth, y: 20, width: 55, height: 20), 10, mint.withAlphaComponent(0.13))
-      line("Lv. \(w.level)", 57 + labelWidth, 30, 11, .bold, mint, 0.5, 53)
+      let level = "Lv. \(w.level)"
+      let badgeWidth = ceil(measure(level, 12)) + 16
+      tile(.init(x: lead, y: 40, width: badgeWidth, height: 20), 10, rgb(0x0c2b46))
+      line(level, lead + badgeWidth / 2, 50, 12, .bold, mint, 0.5, badgeWidth)
       let reward = app.rewards.visible(at: now())
-      line(xp, lead, 54, 12, .medium, .white, 0, 138)
-      levelMeter(.init(x: lead, y: 69, width: 126, height: 5), w, reward)
+      line(xp, lead + badgeWidth + 8, 50, 12, .medium, .white, 0, labelWidth - badgeWidth - 8)
+      levelMeter(.init(x: lead, y: 68, width: labelWidth, height: 5), w, reward)
       if let reward {
         line("+\(reward.amount) XP", lead, 85, 11, .bold, mint, 0, 140)
       } else if w.pending {
         line(tr("Ready to evolve", "진화 가능"), lead, 85, 11, .semibold, mint)
       }
     } else {
-      line(startTitle + "  ›", lead, 60, 13, .semibold, mint)
+      line(tr("Growth off", "성장 꺼짐"), lead, 60, 13, .medium, rgb(0xcbe7f7))
     }
-    drawIcon(whale, CGPoint(x: 243, y: 50), 134)
-    glyph("chevron.right", 320, 50, 12, .white, .bold)
+    drawIcon(whale, CGPoint(x: profileX, y: 34), 111)
     for (i, name) in [
       "CPU", tr("Memory", "메모리"), tr("Network", "네트워크"), tr("Tokens today", "오늘 쓴 토큰"),
     ].enumerated() {

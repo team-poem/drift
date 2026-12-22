@@ -63,8 +63,35 @@ final class Surface: NSView {
   weak var app: SwiftWhale?
   let sprite = CALayer(), water = CALayer(), signature = CALayer(), follower = CALayer()
   let award = CALayer()
+  private(set) var friends = [CALayer]()
+
+  func position(_ item: CALayer, _ world: CGRect, in rect: CGRect, pitch: Double) {
+    item.bounds = CGRect(origin: .zero, size: world.size)
+    item.position = CGPoint(x: world.midX - rect.minX, y: world.midY - rect.minY)
+    item.setAffineTransform(
+      CGAffineTransform(rotationAngle: layer?.isGeometryFlipped == true ? -pitch : pitch))
+  }
+
+  func displayFriends(_ school: [GuideSwimmer], in rect: CGRect, transform: Alignment?) {
+    while friends.count < school.count {
+      let fish = CALayer()
+      fish.magnificationFilter = .nearest
+      fish.minificationFilter = .nearest
+      layer?.insertSublayer(fish, below: sprite)
+      friends.append(fish)
+    }
+    while friends.count > school.count { friends.removeLast().removeFromSuperlayer() }
+    for (i, swimmer) in school.enumerated() {
+      let world = transform.map { mapBox($0, swimmer.frame, true) } ?? swimmer.frame
+      let fish = friends[i]
+      position(fish, world, in: rect, pitch: swimmer.pitch)
+      fish.contents = swimmer.sprite
+    }
+  }
+
   func clearEffects() {
     for effect in [signature, water, follower, award] { effect.contents = nil }
+    for fish in friends { fish.contents = nil }
   }
   override var mouseDownCanMoveWindow: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -98,7 +125,9 @@ func floatingPanel(_ role: OverlayRole) -> NSPanel {
   w.hidesOnDeactivate = false
   w.level = role.level
   w.animationBehavior = .none
-  w.sharingType = .none
+  // Screen and region captures should include the same artwork as the desktop.
+  // Only the temporary display alignment guides are private.
+  w.sharingType = role == .guide ? .none : .readOnly
   w.collectionBehavior =
     role == .guide
     ? [.moveToActiveSpace, .fullScreenNone, .ignoresCycle, .transient]
@@ -128,17 +157,14 @@ extension SwiftWhale {
     }
     return windows[i]
   }
-  func applicationDidFinishLaunching(_ note: Notification) {
+  func registerPreferences(migration: (from: String, to: String)? = nil) {
     let keys = [
       "size", "alpha", "interval", "mode", "number", "animate", "pace", "focus", "direct", "react",
       "species", "skin", "fish", "lane", "paused", "bestScore", "lastScore",
     ]
-    if let id = Bundle.main.bundleIdentifier, id == "com.team-poem.drift",
-      !prefs.bool(forKey: "importedLocalPreferences")
-        && !CommandLine.arguments.contains("--measure")
-    {
-      let old = prefs.persistentDomain(forName: "local.drift.pixelwhale") ?? [:]
-      let existing = prefs.persistentDomain(forName: id) ?? [:]
+    if let migration, !prefs.bool(forKey: "importedLocalPreferences") {
+      let old = prefs.persistentDomain(forName: migration.from) ?? [:]
+      let existing = prefs.persistentDomain(forName: migration.to) ?? [:]
       for (key, value) in old
       where existing[key] == nil
         && (keys.contains(key) || key.hasPrefix("alignment-v1-") || key.hasPrefix("alignment-v2-"))
@@ -148,10 +174,19 @@ extension SwiftWhale {
       prefs.set(true, forKey: "importedLocalPreferences")
     }
     prefs.register(defaults: [
-      "size": 100, "alpha": 88, "interval": 0,
+      "size": 100, "alpha": 88, "interval": 0, "lane": Self.defaultLane,
       "mode": (prefs.object(forKey: "focus") as? Bool == false ? 0 : 1), "number": true,
       "animate": true, "pace": 100, "focus": true, "direct": true, "react": true,
     ])
+  }
+  func applicationDidFinishLaunching(_ note: Notification) {
+    if let id = Bundle.main.bundleIdentifier, id == "com.team-poem.drift",
+      !CommandLine.arguments.contains("--measure")
+    {
+      registerPreferences(migration: ("local.drift.pixelwhale", id))
+    } else {
+      registerPreferences()
+    }
     DriftLanguage.load(prefs)
     growing = prefs.bool(forKey: "growthEnabled")
     partnerIndex = prefs.integer(forKey: "podPartner") - 1
@@ -250,6 +285,7 @@ extension SwiftWhale {
     sprayImage = nil
     signatureImage = nil
     companionImage = nil
+    guideSwimmers.removeAll()
     if trick == 8 { lookState = growthLook }
     trick = 0
     clearTouch()
@@ -298,7 +334,7 @@ extension SwiftWhale {
     skin = int("skin", 0...4)
     companions = int("fish", 0...2)
     lane = int("lane", 0...3)
-    turnAtEdge = prefs.integer(forKey: "interval") == 0
+    turnAtEdge = usesFixedPath && prefs.integer(forKey: "interval") == 0
     watchKeys = prefs.bool(forKey: "focus") && prefs.integer(forKey: "mode") != 0
     dim = prefs.integer(forKey: "mode") == 1
     base = Double(int("size", 75...160)) / 100 * lookState.width / 112
@@ -313,6 +349,7 @@ extension SwiftWhale {
     power: (charging: Bool, level: Int, pluggedIn: Bool)?, lowPower: Bool, reduceMotion: Bool
   ) {
     // Keep the original charging rule outside Growth. Desktop Macs can explore on mains.
+    quietPod = reduceMotion
     let available = !lowPower && !reduceMotion
     school = available && (companions == 1 || (companions == 0 && power?.charging == true))
     habitatEnabled =

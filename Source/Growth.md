@@ -1,6 +1,6 @@
 # Raise a whale in Drift
 
-Click the menu bar whale, then select the swimmer at the top to open **My whale**. Choose **Preview growth stages** to see how your calf will grow. To begin right away, choose **Start growing** on the **My whale** screen, open **Edit**, name your calf, and click **Done**.
+Click the menu bar whale, then choose **View profile** to open **My whale**. Choose **Preview growth stages** to see how your calf will grow. To begin right away, choose **Start growing** on the **My whale** screen, open **Edit**, name your calf, and click **Done**.
 
 You can reach level 100 without AI. Try **My whale → Feed**, then finish a five-minute **Focus** timer. Check **My whale** for your first 25 XP. One more play takes you to level 2. To earn pearls and travel beyond Shallow Waters, [connect a local source](AIUsage.md) so Drift can count new tokens.
 
@@ -80,7 +80,7 @@ Open **Play → Moves**. Each move unlocks once per whale. Only **Whale song** p
 
 ## Explore with your pod
 
-Open **Map** to preview any region. To visit an open one, click its **Travel** button. You can return to any open region for free. Drift remembers your last stop, even after you switch swimmers or quit the app.
+Drift moves your pod to each new region as it opens. In **Map**, click a stop to preview it or choose **Travel** to revisit an open region for free. Drift remembers your choice across restarts and changes of swimmer until you travel again or unlock a new region.
 
 Shallow Waters is open from the start. Each new region requires both the distance and the level shown below. **Distance** adds up across the pod at 1 km per 1,000 new tokens from connected tools. Cached reads don’t count. **Best level** is the highest level any swimmer in the pod has reached. If your best level is 12 at 360 km, Frozen Sea opens when one swimmer reaches level 14.
 
@@ -100,14 +100,18 @@ For example, a new pod earning 100,000 fresh tokens every day with no play, focu
 
 Travel changes the food you see when you feed your swimmer, when food drops from the menu bar, and during Fish Hunt. The local wildlife can swim by when your desktop is quiet. See [how to control nearby wildlife](README.md#control-nearby-wildlife).
 
-### Choose a companion
+### Swim with your companions
 
-The clownfish joins your field guide after the first kilometer. Each later region adds its creature when the region opens. Choose **Map → Guide → Companions** and click **Swim** beside a discovery to bring that companion to any region. Click **Dismiss** to send it away.
+The clownfish joins you after the first kilometer. Each new region brings another friend. All seven can swim with you at once. If you’re upgrading from 0.3.1, the friends you’ve already discovered join you too.
 
-Once any whale reaches level 50, open **My whale → Pod → Manage**, name a calf, choose its species, and click **Adopt**. The calf becomes active. In the same window, switch active whales or use **Swim together** to invite a second whale in place of a field guide companion.
+Friends keep pace with your whale. Watch the clownfish slip under the manta ray, or trigger a signature move in **Play** to see the pod bank and regroup. With Reduce Motion on, friends stay close and skip these extra flourishes.
+
+In **Map → Guide**, click a checked friend to send it away or click **+** to bring it back. The whole pod shares these choices. **Companions → Dismiss all** sends your current friends away. The next friend you discover will still join you automatically.
+
+Once any whale reaches level 50, open **My whale → Pod → Manage**, name a calf, choose its species, and click **Adopt**. The calf becomes active. In the same window, switch active whales or use **Swim together** to invite a second whale to swim alongside your field guide friends.
 
 ## Save a card or pause growth
 
-**My whale → Edit → More → Save PNG…** saves a card locally. Token totals and your 30-day AI mix are optional. Drift keeps progress and usage counts on your Mac, discards chat text, and never posts your card.
+**My whale → Edit → More → Save PNG…** saves a card with your active whale, any second whale, and the friends you’ve invited. Token totals and your 30-day AI mix are optional. Drift keeps progress and usage counts on your Mac, discards chat text, and never posts your card.
 
 Clear **Enable growth** under **My whale → Edit → More** to pause XP and stop monitoring AI tools. Drift restores its standard appearance and keeps your pod and progress. Choose **Resume growth** to bring back your whale and reconnect the tools you selected.

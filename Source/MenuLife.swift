@@ -114,15 +114,30 @@ extension MenuSheet {
         sheet.app.setTimer(minutes: sheet.app.deadline > 0 ? 0 : sheet.nav.minutes)
       }
     case .guide:
-      link(tr("Companions", "친구 관리")) { $0.app.showLog(2) }
+      if app.growing {
+        link(tr("Companions", "친구 관리")) { $0.app.showLog(2) }
+      } else {
+        link(j.hasStarted ? tr("Resume", "성장 재개") : tr("Start", "키우기 시작")) { $0.startGrowth() }
+      }
+      let discovered = j.discoveries
       for (i, k) in Journey.discoveryOrder.enumerated() {
-        let found = j.discoveries.contains(k)
-        let whereFound = found ? regionName(i) : discoveryRequirement(i)
-        row(
-          "friend\(i)", creatureName(k), whereFound, 110 + Double(i) * 32, 32,
-          icon: found ? "checkmark.circle.fill" : "lock.fill", arrow: "",
-          highlight: found && w.companion == k && app.partner < 0
-        ) { $0.app.showLog(2) }
+        let found = discovered.contains(k)
+        let joined = j.equippedCompanions.contains(k)
+        let button = row(
+          "friend\(i)", creatureName(k), found ? regionName(i) : discoveryRequirement(i),
+          115 + Double(i) * 31, 30, icon: found ? "buddy:\(k)" : "lock.fill",
+          arrow: found ? (joined ? "checkmark.circle" : "plus.circle") : "",
+          highlight: joined, enabled: found && app.growing
+        ) { sheet in
+          sheet.j.toggleCompanion(k)
+          sheet.app.refreshJourney()
+        }
+        if found && app.growing {
+          let action = joined ? tr("Dismiss", "동행 해제") : tr("Swim together", "함께 수영")
+          button.toolTip = creatureName(k) + " · " + action
+          button.setAccessibilityLabel(creatureName(k) + ", " + regionName(i) + ", " + action)
+          button.setAccessibilityValue(joined ? 1 : 0)
+        }
       }
     default: break
     }
@@ -130,12 +145,19 @@ extension MenuSheet {
   func drawLife() {
     switch route {
     case .whale:
-      line(app.growing ? w.name : speciesName(app.kind), 20, 62, 21, .bold, .white, 0, 155)
-      line(
+      let subtitle =
         app.growing
-          ? stageName(w.stage) + "  ·  " + regionName(app.habitat) : tr("Growth off", "성장 꺼짐"), 21,
-        85, 12, .medium, rgb(0xcbe7f7), 0, 155)
-      drawIcon(whale, .init(x: 251, y: 72), 138)
+        ? stageName(w.stage) + "  ·  " + regionName(app.habitat) : tr("Growth off", "성장 꺼짐")
+      let wrap = app.growing && measure(subtitle, 12) > 164
+      line(
+        app.growing ? w.name : speciesName(app.kind), 20, wrap ? 56 : 62, 21, .bold, .white, 0, 164)
+      if wrap {
+        line(stageName(w.stage), 21, 76, 12, .medium, rgb(0xd7efff), 0, 164)
+        line(regionName(app.habitat), 21, 92, 12, .medium, rgb(0xd7efff), 0, 164)
+      } else {
+        line(subtitle, 21, 85, 12, .medium, rgb(0xd7efff), 0, 164)
+      }
+      drawIcon(whale, .init(x: 251, y: 74), 126)
       if app.growing {
         line("Lv. \(w.level)", 21, 110, 12, .bold, mint)
         line(xp, 323, 110, 12, .medium, .white, 1)
@@ -175,7 +197,7 @@ extension MenuSheet {
           ? tr("Choose your next calf in Manage.", "관리에서 새끼 고래의 이름과 종류를 골라 보세요.")
           : tr("Reach level 50 with any whale to adopt a calf.", "한 마리라도 레벨 50에 도달하면 입양할 수 있어요."),
         225)
-      hint(tr("Choose a swimming companion in the field guide.", "도감에서 함께 헤엄칠 친구를 고를 수 있어요."), 252)
+      hint(tr("New friends join you as you discover them.", "새로 발견한 친구는 자동으로 함께 헤엄쳐요."), 252)
     case .play:
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 48)
@@ -208,10 +230,20 @@ extension MenuSheet {
         )
       }
     case .guide:
-      line(tr("Best level \(j.bestLevel)", "최고 레벨 \(j.bestLevel)"), 21, 73, 13, .semibold, teal)
+      let joined = j.equippedCompanions.count
+      let count = "\(joined) / \(j.discoveries.count)"
+      let label = app.growing ? tr("Swimming  ", "동행 중  ") : tr("Selected  ", "선택됨  ")
+      line(label + count, 21, 64, 13, .semibold, teal)
       let km = j.distanceKM.formatted(.number.precision(.fractionLength(0...2)))
-      line(tr("\(km) km traveled", "누적 거리 \(km) km"), 323, 73, 13, .semibold, ink, 1)
-      divider(91)
+      line("Lv. \(j.bestLevel)  ·  \(km) km", 323, 64, 12, .semibold, ink, 1, 170)
+      let hint =
+        app.growing
+        ? tr(
+          "New friends join automatically. Click to add or remove.",
+          "새 친구는 자동으로 합류해요. 눌러서 동행을 바꿔 보세요.")
+        : tr("Enable growth to swim with your friends.", "고래 키우기를 켜면 친구들이 함께 헤엄쳐요.")
+      line(hint, 21, 85, 11.5, .medium, sub, 0, 304)
+      divider(97)
     default: break
     }
   }

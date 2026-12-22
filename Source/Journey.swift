@@ -21,6 +21,7 @@ struct WhaleProfile: Codable {
   fileprivate(set) var stage = 0
   fileprivate(set) var route = 0
   fileprivate(set) var bond = 0
+  // Older builds display one companion per whale. Current choices live in Voyage.
   fileprivate(set) var companion = -1
   fileprivate(set) var totalTokens = 0
   fileprivate var hatID: String?
@@ -122,6 +123,8 @@ final class Journey {
   private struct Voyage: Codable {
     var region = 0
     var legacyFrontier = 0
+    // Only explicit dismissals are saved. New discoveries join the whole pod.
+    var dismissedCompanions: Set<Int>?
   }
   private struct Log: Codable {
     var voyage: Voyage?
@@ -138,6 +141,7 @@ final class Journey {
   private let prefs: UserDefaults
   private let clock: () -> Date
   private var log: Log
+  private(set) var equippedCompanions: [Int] = []
   private var cachedMix: (day: Int, usage: [String: Int], color: UInt32)?
   private var day: Int { localDay(clock()) }
   private var current: Day { log.recent[day] ?? Day() }
@@ -164,6 +168,7 @@ final class Journey {
       if let index = log.voyage?.region, !(0...furthestRegion).contains(index) {
         log.voyage?.region = 0
       }
+      refreshCompanions()
       if prune(day) || migrated { save() }
     } else {
       let species = min(5, max(0, prefs.integer(forKey: "species")))
@@ -346,15 +351,36 @@ final class Journey {
     while pod.contains(where: { $0.seed == seed }) { seed = .random(in: 1...UInt32.max) }
     let child = WhaleProfile(
       name: new.isEmpty ? "Calf \(pod.count)" : new,
-      species: species, seed: seed, born: day)
+      species: species, seed: seed, born: day, companion: equippedCompanions.first ?? -1)
     log.pod.append(child)
     log.active = log.pod.count - 1
     save()
   }
+  private func refreshCompanions() {
+    let dismissed = log.voyage?.dismissedCompanions ?? []
+    equippedCompanions = discoveries.filter { !dismissed.contains($0) }
+    for i in log.pod.indices where !equippedCompanions.contains(log.pod[i].companion) {
+      log.pod[i].companion = equippedCompanions.first ?? -1
+    }
+  }
+  private func dismissCompanions(_ ids: Set<Int>) {
+    guard ids != (log.voyage?.dismissedCompanions ?? []) else { return }
+    log.voyage?.dismissedCompanions = ids
+    refreshCompanions()
+    save()
+  }
+  func toggleCompanion(_ index: Int) {
+    guard discoveries.contains(index) else { return }
+    var dismissed = log.voyage?.dismissedCompanions ?? []
+    if !dismissed.insert(index).inserted { dismissed.remove(index) }
+    dismissCompanions(dismissed)
+  }
+  func setAllCompanions(_ enabled: Bool) {
+    dismissCompanions(enabled ? [] : Set(discoveries))
+  }
   func setCompanion(_ index: Int) {
     guard index == -1 || discoveries.contains(index) else { return }
-    log.pod[active].companion = index
-    save()
+    dismissCompanions(Set(discoveries.filter { $0 != index }))
   }
   func setRoute(_ index: Int) {
     guard whale.stage >= 2 && Self.routes.indices.contains(index) else { return }
@@ -385,12 +411,10 @@ final class Journey {
       let source = Self.colors[provider] == nil ? "Other" : provider
       if entry.fresh == 0 { log.workDays += 1 }
       entry.usage[source] = sumCounts(entry.usage[source] ?? 0, fresh)
-      let lifetime = sumCounts(whale.totalTokens, fresh)
-      log.pod[active].totalTokens = lifetime
       cachedMix = nil
     }
     let earned = entry.tokenProgress.xp - priorXP
-    reward(earned, entry: entry, on: key)
+    reward(earned, entry: entry, on: key, fresh: fresh)
   }
   // The caller consumes each automatic drop once. The pod shares the first five bonuses.
   @discardableResult func catchTokenFish() -> Bool {
@@ -427,7 +451,12 @@ final class Journey {
     log.focusCount += 1
     reward(20, entry: entry, on: key)
   }
-  private func reward(_ base: Int, entry: Day, on key: Int) {
+  private func reward(_ base: Int, entry: Day, on key: Int, fresh: Int = 0) {
+    // Compare unlocks before either distance or XP changes. A manual visit to
+    // an earlier region should last until a new region actually opens.
+    let previousRegion = furthestRegion
+    let awaitingFirstCompanion = fresh > 0 && totalTokens < 1_000
+    if fresh > 0 { log.pod[active].totalTokens = sumCounts(whale.totalTokens, fresh) }
     var updated = entry
     var earned = base
     func unlock(_ name: String, when eligible: Bool) {
@@ -444,7 +473,12 @@ final class Journey {
     // A level reached by this very reward can complete the final crossing.
     log.pod[active].xp += earned
     let baseEarned = earned
-    unlock("Seven seas", when: discoveries.count == Self.creatures.count)
+    let unlocked = furthestRegion
+    if unlocked > previousRegion { log.voyage?.region = unlocked }
+    if unlocked > previousRegion || (awaitingFirstCompanion && totalTokens >= 1_000) {
+      refreshCompanions()
+    }
+    unlock("Seven seas", when: unlocked == Self.regions.count - 1)
     log.pod[active].xp += earned - baseEarned
     updated.xp += earned
     if log.recent[key] == nil { prune(key) }
@@ -538,7 +572,8 @@ final class Journey {
       precondition(j.activeRegion == 0 && j.furthestRegion == 0 && !j.travel(to: 1))
       precondition(!j.travel(to: -1) && !j.travel(to: 7))
       j.tokens("Codex", 3_000_000, 0)
-      precondition(j.bestLevel < 14 && j.furthestRegion == 2 && j.activeRegion == 0)
+      precondition(j.bestLevel < 14 && j.furthestRegion == 2 && j.activeRegion == 2)
+      precondition(j.equippedCompanions == [3, 1, 2])
       precondition(j.travel(to: 2) && !j.travel(to: 3) && load().activeRegion == 2)
       for (i, km, level) in [
         (1, 30, 4), (2, 120, 8), (3, 360, 14), (4, 800, 21), (5, 1500, 30), (6, 2500, 40),
@@ -549,17 +584,23 @@ final class Journey {
         j.log.pod[0].xp += 1
         j.log.pod[0].totalTokens -= 1
         precondition(!j.travel(to: i))
-        j.log.pod[0].totalTokens += 1
+        // At today's XP cap, just the last token of distance must trigger travel.
+        precondition(j.travel(to: 0) && j.tokensUntilXP == nil)
+        j.tokens("Codex", 1, 0)
+        precondition(j.activeRegion == i && load().activeRegion == i)
         precondition(j.furthestRegion == i && j.travel(to: 0) && j.travel(to: i))
-        precondition(j.discoveries.count == i + 1)
+        precondition(j.discoveries.count == i + 1 && j.equippedCompanions == j.discoveries)
       }
+      j.toggleCompanion(1)
       j.log.pod[0].xp = WhaleProfile.threshold(50)
       j.adopt("Pip", species: 1)
       precondition(j.bestLevel == 50 && j.whale.level == 1 && j.activeRegion == 6)
+      precondition(j.equippedCompanions == [3, 2, 0, 5, 4, 6])
       precondition(j.travel(to: 1) && load().activeRegion == 1 && load().furthestRegion == 6)
       let cost = j.pearls
       for _ in 0..<3 { precondition(j.use(.snack)) }
       j.select(0)
+      precondition(load().equippedCompanions == [3, 2, 0, 5, 4, 6])
       precondition(!j.use(.snack) && j.pearls == cost - 12 && load().snacksLeft == 0)
       date = Calendar.current.date(byAdding: .day, value: 1, to: date)!
       precondition(load().snacksLeft == 3 && j.use(.snack))
@@ -571,13 +612,73 @@ final class Journey {
       j.save()
       let old = load()
       precondition(old.furthestRegion == 4 && old.activeRegion == 4 && old.whale.companion == 5)
+      precondition(old.equippedCompanions == [3, 1, 2, 0, 5])
       precondition(old.travel(to: 1) && load().activeRegion == 1)
       old.tokens("Codex", 2_000_000, 0)
-      precondition(load().furthestRegion == 4 && !old.travel(to: 5))
+      precondition(load().furthestRegion == 4 && load().activeRegion == 1 && !old.travel(to: 5))
       print("All seven regions, legacy unlocks, locked travel, adoption and daily snacks passed.")
+    }
+    private static func testCompanions() {
+      let suite = "com.team-poem.drift.companions.\(UUID().uuidString)"
+      let prefs = UserDefaults(suiteName: suite)!
+      defer { prefs.removePersistentDomain(forName: suite) }
+      let date = Date()
+      func load() -> Journey { Journey(prefs: prefs, clock: { date }) }
+      let j = load()
+      j.begin()
+      j.tokens("Codex", 999, 1_000_000)
+      j.toggleCompanion(3)
+      precondition(j.equippedCompanions.isEmpty)
+      j.tokens("Codex", 1, 0)
+      precondition(j.activeRegion == 0 && j.equippedCompanions == [3])
+      j.toggleCompanion(3)
+      j.toggleCompanion(1)  // A locked creature cannot be dismissed in advance.
+      precondition(load().equippedCompanions.isEmpty)
+      j.tokens("Codex", 29_000, 0)
+      precondition(j.activeRegion == 1 && load().equippedCompanions == [1])
+      j.toggleCompanion(3)
+      precondition(j.equippedCompanions == [3, 1])
+      j.setAllCompanions(false)
+      precondition(j.travel(to: 0) && load().equippedCompanions.isEmpty)
+      let resumed = load()
+      resumed.tokens("Codex", 1, 0)
+      precondition(resumed.activeRegion == 0 && resumed.equippedCompanions.isEmpty)
+      resumed.tokens("Codex", 970_000, 0)
+      precondition(resumed.activeRegion == 2 && resumed.equippedCompanions == [2])
+      resumed.setAllCompanions(true)
+      precondition(load().equippedCompanions == [3, 1, 2])
+
+      // A 0.3.1 save has a chosen stop and one companion, but no dismissals.
+      resumed.log.voyage = Voyage(region: 0)
+      resumed.log.pod[0].companion = 1
+      resumed.save()
+      let restored = load()
+      precondition(restored.activeRegion == 0 && restored.equippedCompanions == [3, 1, 2])
+      precondition(restored.whale.companion == 1)
+
+      // The final XP can come from any activity, even with auto-evolution off.
+      restored.autoEvolve = false
+      restored.log.pod[0].xp = WhaleProfile.threshold(14) - 1
+      restored.save()
+      let before = prefs.data(forKey: key)!
+      for earn in [
+        { (j: Journey) in j.play() }, { $0.focus() }, { precondition($0.catchTokenFish()) },
+        { precondition($0.completeHunt(5)) }, { precondition($0.use(.snack)) },
+      ] {
+        prefs.set(before, forKey: key)
+        let next = load()
+        precondition(next.activeRegion == 0 && next.equippedCompanions == [3, 1, 2])
+        precondition(next.furthestRegion == 2 && !next.travel(to: 3))
+        earn(next)
+        precondition(next.activeRegion == 3 && next.equippedCompanions == [3, 1, 2, 0])
+        precondition(
+          load().activeRegion == 3 && load().equippedCompanions == next.equippedCompanions)
+      }
+      print("Automatic travel, cumulative companions, dismissals and legacy choices passed.")
     }
     static func selfTest() {
       testVoyage()
+      testCompanions()
       shopTest()
       for level in 2...100 {
         let xp = WhaleProfile.threshold(level)
@@ -624,7 +725,7 @@ final class Journey {
       precondition(journey.dailyXP == 82 && journey.today["Claude Code"] == 9000)
       precondition(journey.discoveries == [3] && journey.nextDiscovery == 30)
       journey.setCompanion(4)
-      precondition(journey.whale.companion == -1)
+      precondition(journey.whale.companion == 3 && journey.equippedCompanions == [3])
       journey.setCompanion(3)
       for _ in 0..<9 {
         journey.play()

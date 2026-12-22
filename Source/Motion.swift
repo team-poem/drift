@@ -2,6 +2,13 @@ import AppKit
 import QuartzCore
 
 extension SwiftWhale {
+  var usesFixedPath: Bool { lane != 3 }
+
+  var swimRestartDelay: TimeInterval {
+    let rest = usesFixedPath ? prefs.double(forKey: "interval") : 0
+    return 0.15 + max(diving == 0 ? 0 : 12, rest)
+  }
+
   // Inspect idle intervals only. No event tap, keystrokes or extra timer.
   func inputIsQuiet(keyIdle: Double) -> Bool {
     guard keyIdle > 3, NSEvent.pressedMouseButtons == 0 else { return false }
@@ -15,7 +22,7 @@ extension SwiftWhale {
   func allowHabitatLife(near: Bool, active: Bool) -> Bool {
     growing && habitatEnabled && inputIdle && !near && !active
       && focus < 1 && deadline == 0 && !paused && !aligning && !bait.isChasing
-      && !locked && !sleeping && diving == 0 && journey.whale.companion < 0 && partner < 0
+      && !locked && !sleeping && diving == 0 && journey.equippedCompanions.isEmpty && partner < 0
   }
 
   func updateActivity(at t: Double, keyIdle: Double, quiet: Bool) {
@@ -73,11 +80,11 @@ extension SwiftWhale {
     }
     if chasing { step = 0 }
     if returnStart != 0 { step *= smooth((t - returnStart) / 0.8) }
-    if lane != 3 && next < 0 && game != 0 {
+    if usesFixedPath && next < 0 && game != 0 {
       step *= smooth((sea.width - x - 45 * base) / (120 * base))
     }
     var rise = 0.0
-    if lane != 3 && !chasing && (next < 0 || entering) {
+    if usesFixedPath && !chasing && (next < 0 || entering) {
       rise = advanceLane(step, dt)
       if entering && x >= sea.width / 2 { entering = false }
     }
@@ -87,7 +94,7 @@ extension SwiftWhale {
     var p = CGPoint(
       x: right ? sea.minX + x : sea.maxX - x,
       y: laneY(displays[screenIndex], Int32(lane), depth) + bob + rise)
-    if lane == 3 && !chasing {
+    if !usesFixedPath && !chasing {
       p = roam(step)
       p.y += bob * 0.46
     } else if !chasing && next >= 0 && !entering {
@@ -202,9 +209,9 @@ extension SwiftWhale {
     if game == 0 && trick == 0 && diving == 0 && !dim && watchKeys && focus > 12 { diving = t }
     let dive = diving == 0 ? 0 : smooth((t - diving) / 0.58)
     if dive >= 1
-      || (lane != 3 && !holding && game == 0 && next < 0 && x > sea.width + 112 * scale * 0.52)
+      || (usesFixedPath && !holding && game == 0 && next < 0 && x > sea.width + 112 * scale * 0.52)
     {
-      restart(0.15 + max(diving == 0 ? 0 : 12, prefs.double(forKey: "interval")))
+      restart(swimRestartDelay)
       return
     }
     #if DRIFT_TEST

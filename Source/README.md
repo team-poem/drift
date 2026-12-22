@@ -1,10 +1,10 @@
 # Drift user guide
 
-After [installing Drift 0.3.1](#updates), click the whale in the menu bar to open the dashboard.
+Once you’ve [installed Drift 0.3.2](#updates), click the whale in the menu bar to open the dashboard.
 
 | On the dashboard | What opens |
 | --- | --- |
-| Swimmer at the top | **My whale** for feeding, appearance, growth, and the shop |
+| **View profile** or the swimmer at the top | **My whale** for feeding, appearance, growth, and the shop |
 | **CPU**, **Memory**, or **Network** | **System** for charts and current readings |
 | **Tokens today** | **Token usage** for a breakdown by AI tool |
 | **Settings** in the bottom row | [Display alignment](#line-up-your-displays), swimming, menu bar options, AI tools, language, and general settings |
@@ -27,7 +27,9 @@ Each species has its own [swimming rhythm](../docs/images/Cruise.gif). The humpb
 
 Watch the pace over several strokes to judge how busy your Mac is. To see the percentage, choose **Settings → Menu bar → System reading → CPU usage**. Turn off **React to CPU and memory** in **Settings → Swimming** to keep the same rhythm and size as the load changes.
 
-In **Settings → Swimming**, choose a **Swim path** and a **Base speed**. In **Free swim**, the whale explores the entire desktop and skips the rest period set under **After crossing**. **While typing** lets the whale keep swimming, fade, or dive out of sight. By default, it fades after about seven seconds of continuous typing. Use **Recall** to bring it back.
+On first launch, your whale explores the entire desktop in **Free swim**. If you’re upgrading, Drift keeps your saved path. In **Settings → Swimming**, choose a **Swim path** and a **Base speed**. Switch to a fixed path to adjust **After crossing**. Drift remembers that rest period when you switch back to Free swim.
+
+**While typing** lets the whale keep swimming, fade, or dive out of sight. By default, it fades after about seven seconds of continuous typing. Use **Recall** to bring it back.
 
 To launch Drift when you sign in, turn on **Settings → General → Open at login**. It’s off by default. If Drift shows **Allow in Settings**, click the row and approve Drift in macOS. Turn off **Open at login** to stop it from opening automatically.
 
@@ -35,15 +37,21 @@ Your swimmer and falling food stay above regular and floating app windows, inclu
 
 Before sharing your screen, click **Hide**. Drift can’t detect every screen sharing app. The menu bar whale stays visible. System monitoring and any AI connections you enabled continue while the desktop whale is hidden. Click **Show** to bring it back.
 
+## Take a screenshot
+
+Drift allows the whale, its companions, and falling food to appear in screenshots. Capture the whole screen or select the area around them. A capture of just one app window can leave out Drift’s separate windows. For a picture of your pod without the desktop, [save a profile card](Growth.md#save-a-card-or-pause-growth).
+
 ## Visit a region
+
+When your pod meets both requirements for a new region, Drift takes you there automatically. You can travel back at any time. Your choice lasts until you travel again or unlock another region.
 
 1. Open **Map**. If growth is off, click **Start** or **Resume**.
 2. Click a stop or use the left and right arrows to preview its food and wildlife. You can inspect all seven regions without leaving your current one. Compare an [open region](../docs/images/Map-open-ko.png) and a [locked region](../docs/images/Map-locked-ko.png).
-3. Choose an open stop, such as Coral Reef, and click **Travel**. The button changes to **You’re here**. Travel is free, and Drift remembers your last stop when you reopen the app.
+3. Choose an unlocked stop other than your current one and click **Travel**. The button changes to **You’re here**. Travel is free, and Drift remembers your last stop when you reopen the app.
 
 If a stop says **Locked**, check the level and distance bars below its name. Drift uses the highest level in your pod and the combined distance of all its swimmers. Your pod travels 1 km for every 1,000 new tokens from [connected tools](AIUsage.md). You keep any regions you reached before the level requirements took effect. See [the seven regions and their unlock conditions](Growth.md#explore-with-your-pod).
 
-Try **My whale → Feed** after traveling. The food changes with the region, as do menu bar drops and Fish Hunt targets. In **Play**, the **Drop shrimp** button becomes **Drop seaweed** when you travel from Shallow Waters to Coral Reef. Your swimmer stays in the same spot on your desktop and keeps its outfit, chosen companion, and markings from **Evolution**.
+Try **My whale → Feed** after traveling. The food changes with the region, as do menu bar drops and Fish Hunt targets. In **Play**, the **Drop shrimp** button becomes **Drop seaweed** when you travel from Shallow Waters to Coral Reef. Your swimmer stays in the same spot on your desktop and keeps its outfit, companions, and markings from **Evolution**.
 
 ### Control nearby wildlife
 
@@ -51,7 +59,7 @@ Open **Settings → Swimming → Nearby life** and choose **While charging**, **
 
 Even with **Always**, local wildlife hides while you type, click, scroll, or move the pointer. It also stays hidden when your pointer is near the swimmer, a focus timer is running, or macOS has Reduce Motion or Low Power Mode on.
 
-If a field guide companion or another whale is already swimming with you, local wildlife stays out of view. To send a field guide companion away, open **Map → Guide → Companions** and click **Dismiss** next to its name.
+When you discover a friend, it joins your pod automatically. In [**Map → Guide**](../docs/images/Guide.png), click a friend to add or remove it. You can swim with all seven at once. **Companions** lets you invite or dismiss the whole group. Local wildlife stays out of view while any companion or second whale is with you.
 
 ## If the whale ignores a gesture
 
@@ -142,15 +150,15 @@ To put on an item you own, select it and click **Wear** or **Apply**. Click **Re
 
 ## Updates
 
-Install [Drift 0.3.1](https://github.com/team-poem/drift/releases/download/v0.3.1/Drift-0.3.1.zip) manually. The signed Sparkle feed is still pending, so in-app checks may fail.
+Install [Drift 0.3.2](https://github.com/team-poem/drift/releases/download/v0.3.2/Drift-0.3.2.zip) manually. The signed Sparkle feed is still pending, so in-app checks may fail.
 
-To verify the download, save [Drift-0.3.1.zip.sha256](https://github.com/team-poem/drift/releases/download/v0.3.1/Drift-0.3.1.zip.sha256) in the same folder as the ZIP. Open Terminal in that folder and run the following command.
+To verify the download, save [Drift-0.3.2.zip.sha256](https://github.com/team-poem/drift/releases/download/v0.3.2/Drift-0.3.2.zip.sha256) in the same folder as the ZIP. Open Terminal in that folder and run the following command.
 
 ```sh
-shasum -a 256 -c Drift-0.3.1.zip.sha256
+shasum -a 256 -c Drift-0.3.2.zip.sha256
 ```
 
-If the result is `Drift-0.3.1.zip: OK`, quit Drift, unzip the download, and move **Drift.app** to Applications. Replace the previous copy if you’re upgrading. Reopen Drift and check **Settings → General → About Drift** for **0.3.1**. The [About screen](../docs/images/About.png) also links to GitHub and opens the copy of the Apache License included with the app. In Korean, choose [설정 → 일반 → Drift 소개](../docs/images/About-ko.png).
+If the result is `Drift-0.3.2.zip: OK`, quit Drift, unzip the download, and move **Drift.app** to Applications. Replace the previous copy if you’re upgrading. Reopen Drift and check **Settings → General → About Drift** for **0.3.2**. The [About screen](../docs/images/About.png) also links to GitHub and opens the copy of the Apache License included with the app. In Korean, choose [설정 → 일반 → Drift 소개](../docs/images/About-ko.png).
 
 Once the signed feed is available, Drift can check GitHub Releases daily while running. To check manually, right-click the menu bar whale and choose **Check for Updates…**. Turn off **Check automatically** in **Settings → General** to check only when you choose.
 
@@ -173,7 +181,7 @@ Run these commands from the repository root in a macOS desktop session with Xcod
 
 ### Check the menu, map, and display alignment offscreen
 
-Run the test build with `--verify-map` to render the menus in English and Korean without showing windows. The test uses temporary preferences and synthetic usage data. It exercises navigation, shop previews, focus timers, language changes with an unsaved name, and travel to all seven regions. It checks that locked stops stay locked, earlier progress carries over, and each region has its own food.
+Run the test build with `--verify-map` to render the menus in English and Korean without showing windows. The test uses temporary preferences and synthetic usage data. It exercises navigation, shop previews, focus timers, language changes with an unsaved name, and travel to all seven regions. It checks that locked stops stay locked, earlier progress carries over, and each region has its own food. It also checks automatic travel, swim path preferences, saved companion choices, and turns at the edge of the desktop. The animation tests compare two pods moving at different speeds and check how all seven friends regroup after each species’ signature move. Inspect `test-friends.png` for the desktop layers and `test-friends-card.png` for the exported card.
 
 The tests simulate typing and pointer movement to check that nearby wildlife hides while food that’s already falling stays visible. Each of the six swimmers chases food across five simulated displays in both directions. Each catch should award XP once.
 
@@ -190,7 +198,7 @@ On success, the test prints `Map preview, travel, persistence, seven foods, both
 
 ### Check window stacking
 
-In a macOS login session, run the test executable with `--verify-overlays`. It briefly orders transparent, nonactivating panels and reads their levels from WindowServer. Both swimmer panels should appear above a floating panel, with the food above both swimmers. The test also checks that changing the usable screen area keeps the swim active.
+In a macOS login session, run the test executable with `--verify-overlays`. It briefly orders transparent, nonactivating panels and reads their levels from WindowServer. Both swimmer panels should appear above a floating panel, with the food above both swimmers. The test also checks that WindowServer reports read access for both swimmers and the food, and that changing the usable screen area keeps the swim active. To check the final image on an unlocked Mac, start a food drop in **Play** and take a full-screen screenshot during the chase.
 
 ### Check the desktop app and rendering
 

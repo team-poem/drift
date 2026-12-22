@@ -32,6 +32,11 @@ extension MenuSheet {
   private func onOff(_ on: Bool) -> String { on ? tr("On", "켬") : tr("Off", "끔") }
   private func settingRow(_ key: String, _ y: Double) {
     guard let choice = Settings.choices.first(where: { $0.key == key }) else { return }
+    if key == "interval" && !app.usesFixedPath {
+      row(key, local(choice.title), Settings.freeSwimNote, y, 34, arrow: "", enabled: false) { _ in
+      }
+      return
+    }
     var labels = choice.values.map(local)
     var tags = choice.tags
     let value = key == "species" ? app.kind : app.prefs.integer(forKey: key)

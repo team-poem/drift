@@ -10,6 +10,8 @@ extension SwiftWhale {
 }
 final class Settings: NSObject, NSWindowDelegate {
   unowned let app: SwiftWhale
+  static var freeSwimNote: String { tr("Off in Free swim", "자유 유영 중에는 적용 안 함") }
+  private let crossingNote = NSTextField(labelWithString: Settings.freeSwimNote)
   static let choices: [(title: String, key: String, values: [String], tags: [Int])] = [
     ("Species", "species", species, Array(species.indices)),
     ("Color", "skin", ["Natural", "Jade", "Lilac", "Coral", "Glacier"], [0, 1, 2, 3, 4]),
@@ -83,7 +85,12 @@ final class Settings: NSObject, NSWindowDelegate {
       if key == "species" { speciesPicker = popup }
       if key == "skin" { colorPicker = popup }
       popup.identifier = NSUserInterfaceItemIdentifier(key)
-      popup.selectItem(withTag: key == "species" ? app.kind : app.prefs.integer(forKey: key))
+      if key == "interval" {
+        crossingNote.frame = CGRect(x: 214, y: y + 2, width: 245, height: 20)
+        crossingNote.textColor = .secondaryLabelColor
+        root.addSubview(crossingNote)
+      }
+      syncPopup(popup, key: key)
       popup.target = self
       popup.action = #selector(change)
       root.addSubview(popup)
@@ -216,11 +223,19 @@ final class Settings: NSObject, NSWindowDelegate {
     let value = (c as? NSPopUpButton)?.selectedItem?.tag ?? c.state.rawValue
     app.changeSetting(key, value)
   }
+  private func syncPopup(_ popup: NSPopUpButton, key: String) {
+    if key == "interval" {
+      popup.isEnabled = app.usesFixedPath
+      popup.isHidden = !app.usesFixedPath
+      crossingNote.isHidden = app.usesFixedPath
+    }
+    popup.selectItem(withTag: key == "species" ? app.kind : app.prefs.integer(forKey: key))
+  }
   func syncChoices() {
     for case let b as NSButton in window.contentView!.subviews {
       guard let key = b.identifier?.rawValue else { continue }
       if let popup = b as? NSPopUpButton {
-        popup.selectItem(withTag: app.prefs.integer(forKey: key))
+        syncPopup(popup, key: key)
       } else if ["animate", "react", "number"].contains(key) {
         b.state = app.prefs.bool(forKey: key) ? .on : .off
       }

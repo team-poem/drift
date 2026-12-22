@@ -136,18 +136,21 @@ extension SwiftWhale {
       box = box.union(badge)
     }
     if sprayImage != nil { box = box.union(sprayRect) }
-    if companionImage != nil { box = box.union(companionBox) }
+    if companionImage != nil { box = box.union(swimmerBounds(companionBox, companionPitch)) }
+    for friend in guideSwimmers { box = box.union(swimmerBounds(friend.frame, friend.pitch)) }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     let transform = projection(at: CGPoint(x: image.midX, y: image.midY))
-    let preview = aligning && displayLinks.indices.contains(selectedLink)
+    let preview =
+      aligning && displayLinks.indices.contains(selectedLink)
       ? displayLinks[selectedLink] : nil
     for i in 0..<countScreens {
       let calibrated = transform?.side == Int32(i)
       let alignment = transform ?? Alignment()
       let content = calibrated ? mapBox(alignment, box, true) : box
-      let visible = (preview == nil || preview?.other(i) != nil)
+      let visible =
+        (preview == nil || preview?.other(i) != nil)
         && physical[i].frame.intersects(content)
       guard let window = panel(at: i, create: visible) else { continue }
       if !visible {
@@ -181,7 +184,7 @@ extension SwiftWhale {
           window.setFrameOrigin(rect.origin)
         }
       }
-      guard let view = window.contentView as? Surface, let root = view.layer else { continue }
+      guard let view = window.contentView as? Surface, view.layer != nil else { continue }
       let sprite = view.sprite
       let water = view.water
       view.signature.contents = signatureImage
@@ -198,22 +201,23 @@ extension SwiftWhale {
         view.award.frame = r.offsetBy(dx: -rect.minX, dy: -rect.minY)
         view.award.opacity = awardOpacity
       }
-      sprite.bounds = CGRect(origin: .zero, size: body.size)
-      sprite.position = CGPoint(x: body.midX - rect.minX, y: body.midY - rect.minY)
-      sprite.setAffineTransform(
-        CGAffineTransform(rotationAngle: root.isGeometryFlipped ? -pitch : pitch))
+      view.position(sprite, body, in: rect, pitch: pitch)
       sprite.contents = spriteImage
       water.contents = sprayImage
       if sprayImage != nil {
         let mist = calibrated ? mapBox(alignment, sprayRect, true) : sprayRect
         water.frame = mist.offsetBy(dx: -rect.minX, dy: -rect.minY)
       }
+      view.displayFriends(guideSwimmers, in: rect, transform: calibrated ? alignment : nil)
       view.follower.contents = companionImage
       if companionImage != nil {
         let world = calibrated ? mapBox(alignment, companionBox, true) : companionBox
-        view.follower.frame = world.offsetBy(dx: -rect.minX, dy: -rect.minY)
+        view.position(view.follower, world, in: rect, pitch: companionPitch)
       }
       if abs(window.alphaValue - alpha) > 0.001 { window.alphaValue = alpha }
+      #if DRIFT_TEST
+        if bait.offscreen { continue }
+      #endif
       if !window.isVisible { window.orderFrontRegardless() }
       panel = window
     }

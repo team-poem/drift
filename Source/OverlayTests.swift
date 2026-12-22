@@ -21,6 +21,7 @@
         .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle,
       ]
       for window in [first, second, meal] {
+        precondition(window.sharingType == .readOnly)
         precondition(window.collectionBehavior.contains(flags))
         precondition(!window.collectionBehavior.contains(.moveToActiveSpace))
         precondition(!window.collectionBehavior.contains(.fullScreenNone))
@@ -47,6 +48,9 @@
           guard let own = list?.first, let n = own[kCGWindowLayer as String] as? NSNumber else {
             preconditionFailure("No layer for test panel")
           }
+          if w !== guide {
+            precondition((own[kCGWindowSharingState as String] as? NSNumber)?.intValue == 1)
+          }
           return n.intValue
         }
         guard !layout.isEmpty else { preconditionFailure("A macOS login session is required.") }
@@ -68,7 +72,7 @@
         change(Notification(name: NSApplication.didChangeScreenParametersNotification))
         precondition(swimming && physical[0].safe == layout[0].visibleFrame)
       }
-      print("Overlay levels, Space behavior, and click-through passed.")
+      print("Overlay levels, capture sharing, Space behavior, and click-through passed.")
     }
   }
 #endif

@@ -117,12 +117,19 @@ final class DriftTabs: NSView {
 }
 
 final class MenuControl: NSButton {
-  enum Style { case hit, row, button, primary, accent, footer, link, back, segment }
+  enum Style {
+    case hit, profile, waterLink, row, button, primary, accent, footer, link, back, segment
+  }
+  // The custom art owns both sides of each color pair, even inside a vibrant popover.
+  override var allowsVibrancy: Bool { false }
   var style: Style = .hit
   var detail = "", symbol = "", trailing = "", emphasized = false
   var onTap: ((MenuSheet) -> Void)?
   var tracking: NSTrackingArea?
   private var hovering = false
+  private static let guideIcons = Dictionary(
+    uniqueKeysWithValues: Journey.creatures.indices.map { ("buddy:\($0)", buddyIcon($0)) }
+  )
   override var isFlipped: Bool { true }
   override func resetCursorRects() {
     if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
@@ -142,6 +149,29 @@ final class MenuControl: NSButton {
     hovering = false
     needsDisplay = true
   }
+  // The full banner stays clickable. Give its action and the reef navigation
+  // their own solid backgrounds so bright rays cannot obscure the labels.
+  private func drawWaterButton(_ sheet: MenuSheet) {
+    let profile = style == .profile
+    let h = profile ? 24.0 : 26.0
+    let w = profile ? ceil(sheet.measure(title, 12)) + 40 : bounds.width - 8
+    let center =
+      profile
+      ? CGPoint(x: sheet.profileX, y: 73)
+      : CGPoint(x: bounds.midX, y: bounds.midY)
+    let rect = CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
+    let active = hovering || isHighlighted
+    let ink = rgb(0x102f45)
+    let bg =
+      profile
+      ? (isHighlighted ? rgb(0x56d6be) : hovering ? .white : sheet.mint)
+      : (active ? rgb(0x225173) : rgb(0x0c2b46))
+    let fg = profile ? ink : NSColor.white
+    tile(rect, h / 2, bg)
+    let iconX = profile ? rect.maxX - 14 : rect.minX + 14
+    sheet.glyph(symbol, iconX, center.y, symbol == "pencil" ? 12 : 10, fg, .bold)
+    sheet.line(title, center.x + (profile ? -7 : 7), center.y, 12, .semibold, fg, 0.5, w - 32)
+  }
   override func draw(_ dirtyRect: NSRect) {
     guard let sheet = superview as? MenuSheet else { return }
     let w = bounds.width
@@ -149,17 +179,17 @@ final class MenuControl: NSButton {
     let text = sheet.ink
     let sub = sheet.sub
     let mint = sheet.teal
-    let onWater = sheet.onWater
-    let linkColor = onWater ? rgb(0x86ffec) : mint
     let accent = rgb(sheet.dark ? 0x284055 : 0xdce8f2)
     switch style {
     case .hit: break
+    case .profile, .waterLink:
+      drawWaterButton(sheet)
+      return
     case .back:
-      let color: NSColor = onWater ? .white : mint
-      sheet.glyph("chevron.left", 16, y, 12, color, .bold)
-      sheet.line(title, 27, y, 12, .medium, color, 0, w - 29)
+      sheet.glyph("chevron.left", 16, y, 12, mint, .bold)
+      sheet.line(title, 27, y, 12, .medium, mint, 0, w - 29)
     case .link:
-      sheet.line(title, w - 11, y, 12, .semibold, isEnabled ? linkColor : sub, 1, w - 13)
+      sheet.line(title, w - 11, y, 12, .semibold, isEnabled ? mint : sub, 1, w - 13)
     case .footer:
       sheet.glyph(symbol, w / 2, 19, 15, emphasized ? mint : text)
       sheet.line(title, w / 2, 39, 11, .medium, emphasized ? mint : text, 0.5, w - 3)
@@ -181,12 +211,16 @@ final class MenuControl: NSButton {
       let lead: Double = symbol.isEmpty ? 9 : 40
       if symbol == "food" {
         drawIcon(sheet.food, CGPoint(x: 19, y: y), 28)
+      } else if symbol.hasPrefix("buddy:"), let icon = Self.guideIcons[symbol] {
+        drawIcon(icon, CGPoint(x: 19, y: y), 33)
       } else if !symbol.isEmpty {
         sheet.glyph(
           symbol, 19, y, 14, emphasized ? mint : symbol == "heart.fill" ? rgb(0xf3829a) : sub)
       }
       if !trailing.isEmpty {
-        sheet.glyph(trailing, w - 13, y, 10, trailing == "chevron.right" ? sub : mint, .semibold)
+        let iconSize: Double = symbol.hasPrefix("buddy:") ? 15 : 10
+        sheet.glyph(
+          trailing, w - 13, y, iconSize, trailing == "chevron.right" ? sub : mint, .semibold)
       }
       let end = w - (trailing.isEmpty ? 9 : 30)
       let nameWidth = min(

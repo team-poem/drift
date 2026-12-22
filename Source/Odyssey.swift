@@ -311,9 +311,24 @@ final class WhaleCard: NSView {
     caption("Drift", 28, 22, 21, .bold, .white)
     caption(String(format: "#DW-%08X", w.seed), 452, 30, 12, .semibold, rgb(0xbde9ef), true)
     let appearance = WhaleLook(w, mode: 0, accent: tools ? app.lookState.accent : 0)
+    let friends = j.equippedCompanions
+    let partner = app.partner
+    let paired = j.pod.indices.contains(partner)
+    let y = friends.isEmpty ? 151.0 : 124.0
+    let width = min(paired ? 250 : 310, appearance.width * 2.3)
     drawIcon(
-      appearance.icon(skin: app.skin, kind: w.species), CGPoint(x: 240, y: 151),
-      min(310, appearance.width * 2.3))
+      appearance.icon(skin: app.skin, kind: w.species), CGPoint(x: paired ? 164 : 240, y: y), width)
+    if paired {
+      let other = j.pod[partner]
+      let look = WhaleLook(other, mode: 0, accent: 0)
+      drawIcon(
+        look.icon(skin: app.skin, kind: other.species), CGPoint(x: 363, y: y - 5),
+        min(144, look.width * 1.55))
+    }
+    for (i, id) in friends.enumerated() {
+      let offset = Double(i) - Double(friends.count - 1) * 0.5
+      drawIcon(buddyIcon(id), CGPoint(x: 240 + 54 * offset, y: 207 + 4 * sin(1.4 * offset)), 44)
+    }
     headline(w.name, CGRect(x: 24, y: 232, width: 432, height: 48), 34, .white, .center)
     headline(
       "Lv. \(w.level)  ·  \(stageName(w.stage))  ·  \(seaName(w.route)) \(speciesName(w.species))",

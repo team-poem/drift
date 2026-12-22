@@ -46,6 +46,7 @@
       precondition(app.displayLinks.map(\.offset) == offsets)
       precondition(app.displayLinks.map(\.ratio) == ratios.map { $0 / 100 })
       precondition(Set(keys).count == 4 && app.displays.map(\.frame) == cycle.map(\.frame))
+      app.lane = 0  // Check a fixed lane before exercising the free swim gate below.
       app.depth = 64
       for link in app.displayLinks {
         let atEdge =

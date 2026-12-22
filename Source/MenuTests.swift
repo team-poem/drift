@@ -3,7 +3,143 @@
   import Sparkle
 
   extension SwiftWhale {
+    // Run the menu bar formatter and actual profile controls without creating a status item.
+    private func testProfileNavigation() {
+      let app = SwiftWhale()
+      let old = DriftLanguage.korean
+      defer {
+        DriftLanguage.setKorean(old, prefs: app.prefs)
+        app.prefs.removePersistentDomain(forName: app.testDomain)
+      }
+      app.kind = 4
+      app.history = [(now(), 0.21)]
+      app.lastCPUValid = true
+      let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+      precondition(app.barLabel(font: font).title == " 21%")
+      let tabs = DriftTabs(app)
+      for growing in [false, true] {
+        app.growing = growing
+        if growing {
+          app.journey.begin()
+          app.journey.tokens("Codex", 507_000, 0)
+          app.usage["Codex"] = AIUsage(home: app.testHome, environment: [:])
+        }
+        for korean in [false, true] {
+          DriftLanguage.setKorean(korean, prefs: app.prefs)
+          if growing {
+            app.journey.rename(tr("WhalesOverTheWideOceans", "산호초에서 수영하는 신나는 고래 한 마리"))
+            let bar = app.barLabel(font: font)
+            let fields = bar.title.components(separatedBy: "  ·  ")
+            precondition(
+              fields == [
+                " Lv. \(app.journey.whale.level)", "CPU 21%", tr("507K tok", "507K 토큰"),
+              ])
+            precondition(bar.length >= bar.title.size(withAttributes: [.font: font]).width + 36)
+          }
+          for mode in [NSAppearance.Name.aqua, .darkAqua, .vibrantLight, .vibrantDark] {
+            tabs.appearance = NSAppearance(named: mode)
+            tabs.select(0)
+            let home = tabs.page as! MenuSheet
+            let profile = home.controls["whale"]!
+            precondition(profile.style == .profile && profile.title == tr("View profile", "프로필 보기"))
+            precondition(profile.detail.contains(growing ? app.journey.whale.name : speciesName(4)))
+            for point in [
+              CGPoint(x: 24, y: 27), CGPoint(x: home.profileX, y: 36),
+              CGPoint(x: home.profileX, y: 73),
+            ] {
+              precondition(home.hitTest(point) === profile)
+            }
+            precondition(profile.sendAction(profile.action, to: profile.target))
+            precondition(tabs.current == .whale)
+            let page = tabs.page as! MenuSheet
+            let edit = page.controls["link"]!
+            let back = page.controls["back"]!
+            for b in [edit, back] {
+              precondition(
+                b.style == .waterLink && !b.allowsVibrancy && page.bounds.contains(b.frame))
+              precondition(b.frame.width >= page.measure(b.title, 12) + 40)
+            }
+            precondition(edit.title == tr("Edit", "편집") && edit.symbol == "pencil")
+            precondition(edit.sendAction(edit.action, to: edit.target) && tabs.current == .edit)
+            tabs.back()
+            tabs.back()
+          }
+        }
+      }
+      print(
+        "Profile and Edit buttons passed in both languages and appearances, with and without growth."
+      )
+    }
+
+    private func testSwimPathPreferences() {
+      func check(current: Int? = nil, legacy: Int? = nil, imported: Bool = false, saved: Int?) {
+        let app = SwiftWhale()
+        let old = app.testDomain + ".legacy"
+        defer {
+          app.prefs.removePersistentDomain(forName: old)
+          app.prefs.removePersistentDomain(forName: app.testDomain)
+        }
+        if let current { app.prefs.set(current, forKey: "lane") }
+        if let legacy { app.prefs.setPersistentDomain(["lane": legacy], forName: old) }
+        if imported { app.prefs.set(true, forKey: "importedLocalPreferences") }
+        app.registerPreferences(migration: (old, app.testDomain))
+        app.configure()
+        let expected = saved ?? 3
+        precondition(app.lane == expected)
+        let stored = app.prefs.persistentDomain(forName: app.testDomain)?["lane"] as? Int
+        precondition(stored == saved)
+
+        let tabs = DriftTabs(app)
+        let label = local(["Bottom", "Near the bottom", "Top", "Free swim"][expected])
+        tabs.open(.settings)
+        precondition((tabs.page as! MenuSheet).controls["motion"]?.detail == label)
+        tabs.open(.motion)
+        precondition((tabs.page as! MenuSheet).controls["lane"]?.detail == label)
+      }
+      check(saved: nil)
+      check(legacy: 0, imported: true, saved: nil)
+      for lane in 0...3 {
+        check(legacy: lane, saved: lane)
+        check(current: lane, legacy: (lane + 1) % 4, saved: lane)
+      }
+    }
+
+    private func testCrossingRest() {
+      let app = SwiftWhale()
+      defer { app.prefs.removePersistentDomain(forName: app.testDomain) }
+      app.paused = true
+      app.prefs.set(600, forKey: "interval")
+      app.registerPreferences()
+      app.configure()
+      let panel = Settings(app)
+      app.settings = panel
+      let views = panel.window.contentView!.subviews
+      let picker = views.first { $0.identifier?.rawValue == "interval" } as! NSPopUpButton
+      let note = views.compactMap { $0 as? NSTextField }.first {
+        $0.stringValue == Settings.freeSwimNote
+      }!
+      let tabs = DriftTabs(app)
+      tabs.open(.motion)
+      let row = (tabs.page as! MenuSheet).controls["interval"]!
+      for lane in [3, 0, 3, 2] {
+        if app.lane != lane { app.changeSetting("lane", lane) }
+        tabs.update()
+        let fixed = lane != 3
+        precondition(
+          picker.isEnabled == fixed && picker.isHidden != fixed && note.isHidden == fixed)
+        precondition(
+          picker.selectedItem?.tag == 600 && app.prefs.integer(forKey: "interval") == 600)
+        precondition(row.isEnabled == fixed)
+        precondition(row.detail == (fixed ? local("Rest for 10 minutes") : Settings.freeSwimNote))
+        app.diving = 1
+        precondition(app.swimRestartDelay == (fixed ? 600.15 : 12.15))
+      }
+    }
+
     func testMenuActions() {
+      testSwimPathPreferences()
+      testCrossingRest()
+      testProfileNavigation()
       let app = SwiftWhale()
       let old = DriftLanguage.korean
       defer {
@@ -17,6 +153,7 @@
         return Display(frame: f, safe: f)
       }
       app.physical = app.displays
+      app.lane = 0
       app.loadAlignment()
       app.applyAlignment(12, 100)
       app.saveLinks()

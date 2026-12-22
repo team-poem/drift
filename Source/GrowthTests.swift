@@ -109,7 +109,8 @@
       journey.setCompanion(1)
       applyProfile()
       frame(nil)
-      precondition(companionImage != nil && companionImage!.width == BuddyWidth)
+      precondition(companionImage == nil && guideSwimmers.map(\.id) == [1])
+      precondition(guideSwimmers[0].sprite.width == BuddyWidth)
       log.show(2)
       capture(log.window.contentView!, "guide")
       for n in 1...learnedMoves.count where n != 7 {
@@ -136,7 +137,8 @@
       begin()
       precondition(game == 0 && journey.dailyXP == playingXP)
       enableGrowth(false)
-      precondition(lookState.width == 112 && companionImage == nil && usage.isEmpty)
+      precondition(
+        lookState.width == 112 && companionImage == nil && guideSwimmers.isEmpty && usage.isEmpty)
       journey = Journey(prefs: prefs, clock: { date })
       enableGrowth(true)
       precondition(journey.pod.count == 2 && journey.whale.name == "Lumi" && lookState.stage == 5)

@@ -171,8 +171,9 @@ final class Logbook: NSObject, NSWindowDelegate {
   }
   var key: String {
     let w = j.whale
+    let guide = page == 2 ? "\(j.activeRegion)-\(j.equippedCompanions)" : ""
     return
-      "\(j.active)-\(w.level)-\(w.stage)-\(w.route)-\(w.species)-\(j.discoveries.count)-\(j.achievements.count)-\(app.growing)-\(page == 2 ? j.activeRegion : 0)"
+      "\(j.active)-\(w.level)-\(w.stage)-\(w.route)-\(w.species)-\(j.discoveries.count)-\(j.achievements.count)-\(app.growing)-\(guide)"
   }
   func refresh() {
     if !scene.demo {
@@ -351,10 +352,14 @@ final class Logbook: NSObject, NSWindowDelegate {
       text(local(j.region), 24, 355, 300, 16, true)
       distance = text(distanceText, 255, 355, 256, 12)
       distance?.alignment = .right
+      let allJoined = j.equippedCompanions.count == j.discoveries.count
       text(
-        tr(
-          "Your whole pod explores together. Pick a friend to swim beside you.",
-          "무리 전체가 함께 탐험해요. 옆에서 같이 헤엄칠 친구를 골라 보세요."), 24, 329, 490, 12)
+        tr("New friends join the whole pod automatically.", "새로 발견한 친구는 무리에 자동으로 합류해요."), 24, 322,
+        352, 12)
+      button(
+        allJoined ? tr("Dismiss all", "모두 해제") : tr("Invite all", "모두 함께 수영"),
+        390, 316, 128, #selector(toggleAllCompanions)
+      ).isEnabled = !j.discoveries.isEmpty
       for (i, index) in Journey.discoveryOrder.enumerated() {
         let y = 284.0 - 34 * Double(i)
         let found = j.discoveries.contains(index)
@@ -366,8 +371,8 @@ final class Logbook: NSObject, NSWindowDelegate {
         text(regionName(i), 214, y, 172, 12)
         if found {
           button(
-            w.companion == index && app.partner < 0
-              ? tr("Dismiss", "함께 수영 끝내기") : tr("Swim", "함께 수영"), 390, y - 7, 128,
+            j.equippedCompanions.contains(index)
+              ? tr("Dismiss", "동행 해제") : tr("Swim", "함께 수영"), 390, y - 7, 128,
             #selector(companion), index)
         } else {
           text(discoveryRequirement(i), 375, y, 139, 12).alignment = .right
@@ -391,22 +396,19 @@ final class Logbook: NSObject, NSWindowDelegate {
             + speciesName($0.element.species)
         }, j.active, 20, 279, 500, #selector(selectWhale))
       text(tr("Swim together", "함께 수영"), 24, 239, 140)
-      var labels = [tr("Swim alone", "혼자 수영")]
+      var labels = [tr("No second whale", "다른 고래 없이 수영")]
       var ids = [-1]
       for (i, p) in j.pod.enumerated() where i != j.active {
         labels.append(p.name + " · " + speciesName(p.species))
         ids.append(i)
-      }
-      if w.companion >= 0 && app.partner < 0 {
-        labels[0] = creatureName(w.companion) + tr(" · Field guide", " · 도감")
       }
       let follower = popup(
         labels, ids.firstIndex(of: app.partner) ?? 0, 171, 235, 348, #selector(partner))
       for (i, id) in ids.enumerated() { follower.item(at: i)?.tag = id }
       text(
         tr(
-          "A pod member takes the place of your field guide companion.",
-          "무리에서 고래를 고르면 도감 친구 대신 그 고래가 따라와요."), 24, 205, 490, 12)
+          "Your second whale swims alongside your field guide friends.",
+          "무리에서 고른 고래와 도감 친구들이 함께 헤엄쳐요."), 24, 205, 490, 12)
       divider(180)
       text(tr("Adopt a calf", "새끼 고래 입양"), 24, 140, 400, 16, true)
       text(
@@ -520,7 +522,6 @@ final class Logbook: NSObject, NSWindowDelegate {
   }
   @objc func partner(_ p: NSPopUpButton) {
     app.partner = p.selectedItem?.tag ?? -1
-    if app.partner >= 0 { j.setCompanion(-1) }
     app.companionImage = nil
   }
   @objc func adopt() {
@@ -531,11 +532,12 @@ final class Logbook: NSObject, NSWindowDelegate {
     build()
   }
   @objc func companion(_ b: NSButton) {
-    let dismiss = app.partner < 0 && j.whale.companion == b.tag
-    app.partner = -1
-    j.setCompanion(dismiss ? -1 : b.tag)
-    app.companionImage = nil
-    build()
+    j.toggleCompanion(b.tag)
+    app.refreshJourney()
+  }
+  @objc func toggleAllCompanions() {
+    j.setAllCompanions(j.equippedCompanions.count < j.discoveries.count)
+    app.refreshJourney()
   }
   @objc func sizeMode(_ p: NSPopUpButton) {
     app.prefs.set(p.indexOfSelectedItem, forKey: "growthMode")
