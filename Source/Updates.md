@@ -30,7 +30,7 @@ The script verifies both Sparkle signatures. To check a copy of the release file
 
 Use the tag `v<version>` and attach the original ZIP and `appcast.xml` to the same GitHub release. Include `SHA256SUMS` for anyone who wants to check the downloads. Keep the filenames unchanged. Repacking the ZIP or editing the feed invalidates its signature.
 
-Make the release the latest only when both assets are available. The feed URL follows the latest release, while the ZIP URL names a specific version. A new latest release without `appcast.xml` breaks update checks.
+GitHub’s Latest label controls where Drift looks for `appcast.xml`. Drift 0.3.0 is available as a manual download while its signed feed is pending. Once the feed is live, attach both the ZIP and the signed feed before marking future releases as Latest to keep update checks working.
 
 ### Add a feed to the 0.3.0 manual download
 
@@ -41,4 +41,4 @@ Keep the original release build in `Drift.app`. Download both files from [v0.3.0
   DRIFT_RELEASE_ZIP=build/manual/Drift-0.3.0.zip sh Source/release.sh
 ```
 
-The script compares the extracted app with the original build before requesting Keychain access. It signs the existing ZIP without repacking it. Confirm that its SHA-256 matches the published file, then attach only `appcast.xml` and `SHA256SUMS` to v0.3.0. Keep the existing ZIP and checksum in place. After promoting the release to Latest, verify the public downloads against `SHA256SUMS` and remove the temporary manual-install notice.
+The script compares the extracted app with the original build before requesting Keychain access. It signs the existing ZIP without repacking it. Confirm that its SHA-256 matches the published file, then attach only `appcast.xml` and `SHA256SUMS` to v0.3.0. Keep the existing ZIP and checksum in place. Verify the public downloads against `SHA256SUMS` and check that the [latest feed URL](https://github.com/team-poem/drift/releases/latest/download/appcast.xml) serves the signed file. Then remove the temporary manual-install notice.
