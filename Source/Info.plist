@@ -10,7 +10,7 @@
 <key>SUFeedURL</key><string>https://github.com/team-poem/drift/releases/latest/download/appcast.xml</string>
 <key>SUPublicEDKey</key><string>e0Xl8doNLgviZWswxCw2JcdhBHfQWztyykh9aHxfQkw=</string>
 <key>SUEnableAutomaticChecks</key><true/>
-<key>SUScheduledCheckInterval</key><integer>21600</integer>
+<key>SUScheduledCheckInterval</key><integer>3600</integer>
 <key>SUAutomaticallyUpdate</key><false/>
 <key>SUAllowsAutomaticUpdates</key><false/>
 <key>SUAllowsPackageUpdates</key><false/>

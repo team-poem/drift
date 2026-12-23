@@ -19,6 +19,7 @@ extension SwiftWhale {
   }
   func updateBar() {
     guard let b = status?.button else { return }
+    if marksShowUpdate != (updates.noticeVersion != nil) { buildMarks() }
     let label = barLabel(font: b.font ?? NSFont.systemFont(ofSize: 12))
     if abs(status.length - label.length) > 0.5 { status.length = label.length }
     if b.title != label.title { b.title = label.title }
@@ -115,8 +116,6 @@ extension SwiftWhale {
       }
     }
     if let version = updates.noticeVersion {
-      parts.append("↑")
-      width += 17
       if updates.manualVersion != nil {
         hint = tr("Drift \(version) available on GitHub\n", "GitHub에 Drift \(version) 출시\n") + hint
       } else {

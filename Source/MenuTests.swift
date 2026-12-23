@@ -329,7 +329,18 @@
       var choices = [SPUUserUpdateChoice]()
       let u = app.updates
       precondition(u.responds(to: NSSelectorFromString("updater:mayPerformUpdateCheck:error:")))
-      u.changed = { [weak tabs] in tabs?.update() }
+      let start = Date()
+      u.simulateCheck(at: start, enabled: false)
+      precondition(!u.dashboardCheckDue(at: start.addingTimeInterval(3601)))
+      u.simulateCheck(at: start, enabled: true)
+      precondition(!u.dashboardCheckDue(at: start.addingTimeInterval(599)))
+      precondition(u.dashboardCheckDue(at: start.addingTimeInterval(600)))
+      app.buildMarks()
+      let plain = app.marks[0].tiffRepresentation!
+      u.changed = { [weak tabs, weak app] in
+        app?.buildMarks()
+        tabs?.update()
+      }
       func parseRelease(
         _ tag: String, extraAsset: String = "", draft: Bool = false,
         prerelease: Bool = false, state: String = "uploaded"
@@ -355,9 +366,12 @@
       let manualButton = (tabs.page as! MenuSheet).controls["install"]!
       precondition(u.available == nil && u.manualVersion == "0.3.10")
       precondition(manualButton.title.contains("GitHub"))
-      precondition(app.barLabel(font: .systemFont(ofSize: 12)).title.contains("↑"))
+      precondition(app.marksShowUpdate && app.marks[0].tiffRepresentation! != plain)
+      precondition(!u.dashboardCheckDue(at: start.addingTimeInterval(7200)))
       click("later")
       precondition(u.noticeVersion == nil && !u.showInOverview)
+      precondition(!app.marksShowUpdate && app.marks[0].tiffRepresentation! == plain)
+      precondition(!u.dashboardCheckDue(at: start.addingTimeInterval(601)))
       u.showReady { choices.append($0) }
       precondition(choices == [.dismiss])
       u.exampleOffer { choices.append($0) }
@@ -366,7 +380,8 @@
       precondition(install.title.contains(u.available!) && install.style == .primary)
       precondition(overview.bounds.contains(install.frame) && install.isEnabled)
       precondition(!install.frame.intersects(overview.controls["later"]!.frame))
-      precondition(app.barLabel(font: .systemFont(ofSize: 12)).title.contains("↑"))
+      precondition(app.marksShowUpdate && app.marks[0].tiffRepresentation! != plain)
+      precondition(!u.dashboardCheckDue(at: start.addingTimeInterval(7200)))
       precondition(popover.contentSize.height == 383)
       click("later")
       precondition(u.available == nil && overview.controls["install"] == nil)

@@ -37,6 +37,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var companionFacing = false, song: NSSound?
   var status: NSStatusItem!
   var marks = [NSImage]()
+  var marksShowUpdate = false
   var panel: NSPanel?
   var windows = [NSPanel?]()
   var timer: Timer?, meter: Timer?

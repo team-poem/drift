@@ -41,6 +41,23 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
   private var expiry: Timer?
   private var requestedInstall = false
   private var checkingFeed = false
+  private var lastAttempt: Date?
+  private var deferredUntil: Date?
+
+  func dashboardCheckDue(at date: Date) -> Bool {
+    guard automatic, !busy, !checkingFeed, !requestedInstall, !failedInstall,
+      noticeVersion == nil, lookup == nil, date >= (deferredUntil ?? .distantPast)
+    else { return false }
+    return date.timeIntervalSince(lastAttempt ?? .distantPast) >= 600
+  }
+
+  func dashboardOpened() {
+    let date = Date()
+    guard started, dashboardCheckDue(at: date), updater.canCheckForUpdates else { return }
+    // Reserve the check before Sparkle calls back, even on rapid reopen.
+    lastAttempt = date
+    updater.checkForUpdatesInBackground()
+  }
   private var lookup: Task<Void, Never>?
   private(set) var manualVersion: String?
   var noticeVersion: String? { available ?? manualVersion }
@@ -74,9 +91,11 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
       try updater.start()
       started = true
       automatic = updater.automaticallyChecksForUpdates
-      // Start one background check here, then leave scheduling to Sparkle.
-      // Opening a popover never initiates a download or resets that schedule.
-      if checkOnLaunch && automatic { updater.checkForUpdatesInBackground() }
+      // Sparkle owns the hourly schedule. The dashboard only requests metadata.
+      if checkOnLaunch && automatic {
+        lastAttempt = Date()
+        updater.checkForUpdatesInBackground()
+      }
     } catch {
       fail(error)
     }
@@ -119,6 +138,8 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     available = nil
   }
   func later() {
+    // Reopening the dashboard must not immediately undo Later.
+    deferredUntil = Date().addingTimeInterval(3600)
     if failedInstall {
       failedInstall = false
       changed?()
@@ -199,6 +220,7 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     lookup?.cancel()
     lookup = nil
     manualVersion = nil
+    lastAttempt = Date()
     checkingFeed = true
     failedInstall = false
     display(tr("Checking…", "확인 중…"), busy: true)
@@ -307,6 +329,10 @@ final class DriftUpdates: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     if busy && lookup == nil { display(tr("Check again when you’re ready.", "원할 때 다시 확인하세요.")) }
   }
   #if DRIFT_TEST
+    func simulateCheck(at date: Date, enabled: Bool) {
+      automatic = enabled
+      lastAttempt = date
+    }
     func exampleManualRelease(_ tag: String) { showPublishedVersion(tag) }
     func exampleOffer(_ reply: @escaping (SPUUserUpdateChoice) -> Void) {
       offer("0.3.3", reply: reply)

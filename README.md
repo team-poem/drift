@@ -86,7 +86,7 @@ With **Free swim**, your whale follows the display layout on your computer. Open
 
 Unzip the download and move **Drift.app** to **Applications**. Replace the old copy if you’re upgrading. The app has an ad hoc signature and Apple hasn’t notarized it. If macOS blocks it, you can [build from source](#build-from-source).
 
-If 0.3.2 can’t find this version, use the ZIP. In 0.3.3, **↑** in the menu bar points to an update. Choose **Update & Relaunch** for a signed update or **View on GitHub** for a manual download. [How updates work on macOS](Source/README.md#updates)
+If 0.3.2 can’t find this version, use the ZIP. A dot on the menu bar whale means an update is available. Older versions show **↑**. Choose **Update & Relaunch** for a signed update or **View on GitHub** for a manual download. [How updates work on macOS](Source/README.md#updates)
 
 ### Windows
 
@@ -98,7 +98,7 @@ Open a terminal in the extracted folder and run `./drift --show`. To install or 
 
 ### Updates on Windows and Linux
 
-Drift checks for new versions at launch and every six hours by default. Choose **Update & Relaunch** to install a signed update or **View on GitHub** to download a newer version manually. If you can’t see the tray icon, launch Drift again to reopen the dashboard.
+By default, Drift checks for updates at launch and every hour. Opening the dashboard triggers another check if the last one was at least 10 minutes ago. A dot on the tray icon means an update is available. Choose **Update & Relaunch** to install a signed update or **View on GitHub** to download a newer version manually. If you can’t see the tray icon, launch Drift again to reopen the dashboard.
 
 ## Privacy
 

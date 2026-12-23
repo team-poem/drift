@@ -178,6 +178,7 @@ struct Swim {
     double showXP = 0;
     Surface body, food;
     Image icon;
+    bool updateBadge = false;
     bool focused = false, charging = true, reduced = false, idle = true, typing = false;
     bool dirty = false, resultHunt = false, preview = false;
     int game = 0, score = 0, trick = 0, alignEdge = -1;
@@ -234,6 +235,13 @@ struct Swim {
     void effects(const State &s, const Pose &pose, double angle, int sign, bool foreground);
     void shoal(const State &s, double heading, double tilt, double dt);
 };
+enum class CheckReason { Hourly, Dashboard };
+inline bool updateDue(CheckReason reason, double elapsed, bool automatic, bool busy, bool offered) {
+    if (!automatic || busy) return false;
+    if (reason == CheckReason::Dashboard) return !offered && elapsed >= 600;
+    return elapsed >= 3600;
+}
+
 struct App::Impl {
     fs::path folder;
     Host &host;
@@ -272,6 +280,11 @@ struct App::Impl {
     Impl(fs::path path, fs::path home, bool korean, Host &owner);
     void messageFor(std::string msg);
     void save();
+    void checkIfDue(CheckReason reason) {
+        if (updateDue(reason, lastCheck, s.automatic, request.valid() || staging.valid(), swim.updateBadge))
+            check();
+    }
+    void refreshUpdateBadge();
     void check();
     void step(double dt);
     void act(int id);

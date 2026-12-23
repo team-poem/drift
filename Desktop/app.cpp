@@ -10,7 +10,7 @@ App::Impl::Impl(fs::path path, fs::path home, bool korean, Host &owner)
     checkDay();
     usage.enable(s.grow ? s.sources : 0);
     swim.makeIcon(s);
-    lastCheck = 21600;
+    lastCheck = 3600;
 }
 void App::Impl::checkDay() {
     int previous = s.today.date;
@@ -27,6 +27,12 @@ void App::Impl::messageFor(std::string msg) {
     message = std::move(msg);
     msgTime = 3;
 }
+void App::Impl::refreshUpdateBadge() {
+    bool visible = !latest.empty() && latest != "error" && !staging.valid();
+    if (visible == swim.updateBadge) return;
+    swim.updateBadge = visible;
+    swim.makeIcon(s);
+}
 void App::Impl::check() {
     if (host.testMode() || request.valid() || staging.valid()) return;
     lastCheck = 0;
@@ -35,6 +41,7 @@ void App::Impl::check() {
     } catch (...) {
         checked = true;
         latest = "error";
+        refreshUpdateBadge();
     }
 }
 void App::Impl::step(double dt) {
@@ -46,6 +53,7 @@ void App::Impl::step(double dt) {
             quit = false;
         }
         installError = !quit;
+        refreshUpdateBadge();
         if (quit) {
             save();
             return;
@@ -87,10 +95,11 @@ void App::Impl::step(double dt) {
                 offer = {"error", {}};
             }
             latest = offer.version;
+            refreshUpdateBadge();
             installError = false;
             checked = true;
         }
-        if (s.automatic && lastCheck >= 21600) check();
+        checkIfDue(CheckReason::Hourly);
     }
     if (timer > 0) {
         timer -= dt;
@@ -193,6 +202,7 @@ void App::Impl::act(int id) {
             show(Page::Update);
             try {
                 staging = std::async(std::launch::async, stageUpdate, offer);
+                refreshUpdateBadge();
             } catch (...) {
                 installError = true;
             }
@@ -568,6 +578,7 @@ void App::drag(int x, int y) {
     p->swim.dragTo(x, y);
 }
 void App::overview() {
+    p->checkIfDue(CheckReason::Dashboard);
     p->close = false;
     p->show(Page::Home);
 }

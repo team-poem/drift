@@ -374,6 +374,10 @@ void Swim::makeIcon(const State &s) {
     pose.power = 1;
     paint(s, raw, mask, pose, phase, 0, s.displayStage(), -1);
     blit(icon, raw, 112, 60, 16, 16, .305);
+    if (updateBadge) {
+        block(icon, 21, 0, 11, 11, 0x102338, 5);
+        block(icon, 23, 2, 7, 7, 0x72f2d9, 3);
+    }
 }
 void Swim::animate(State &s, Stats stat, double elapsed) {
     if (screens.empty()) setup({});

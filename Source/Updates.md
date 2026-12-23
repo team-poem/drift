@@ -32,7 +32,7 @@ The script verifies both Sparkle signatures. To check a copy of the release file
 
 Use the tag `v<version>` and attach the original ZIP and `appcast.xml` to the same GitHub release. Include `SHA256SUMS` for anyone who wants to check the downloads. Keep the filenames unchanged. Repacking the ZIP or editing the feed invalidates its signature.
 
-GitHub’s Latest label controls where Drift looks for `appcast.xml`. Attach the ZIP and signed feed before marking the release as Latest. Starting with 0.3.3, Drift checks at launch and then every six hours by default. If the feed download fails, Drift looks up the latest release on GitHub. A newer stable release with a ZIP and no feed gets a **View on GitHub** button. Only an offer that Sparkle verifies can show **Update & Relaunch**.
+GitHub’s Latest label controls where Drift looks for `appcast.xml`. Attach the ZIP and signed feed before marking the release as Latest. By default, Drift checks for updates at launch and every hour. Opening the dashboard triggers another check if the last one was at least 10 minutes ago. If the feed download fails, Drift looks up the latest release on GitHub. A newer stable release with a ZIP and no feed gets a **View on GitHub** button. Only an offer that Sparkle verifies can show **Update & Relaunch**.
 
 ### Add a feed to the 0.3.3 manual download
 

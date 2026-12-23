@@ -348,6 +348,24 @@ void swim() {
     assert(errors == 0);
 }
 void updates() {
+    for (auto reason : {CheckReason::Hourly, CheckReason::Dashboard}) {
+        int interval = reason == CheckReason::Hourly ? 3600 : 600;
+        assert(!updateDue(reason, interval - 1, true, false, false));
+        assert(updateDue(reason, interval, true, false, false));
+        assert(!updateDue(reason, interval, false, false, false));
+        assert(!updateDue(reason, interval, true, true, false));
+    }
+    assert(!updateDue(CheckReason::Dashboard, 601, true, false, true));
+    Swim swimmer;
+    State profile;
+    swimmer.makeIcon(profile);
+    auto plain = swimmer.icon.pixels;
+    swimmer.updateBadge = true;
+    swimmer.makeIcon(profile);
+    assert(swimmer.icon.pixels != plain);
+    swimmer.updateBadge = false;
+    swimmer.makeIcon(profile);
+    assert(swimmer.icon.pixels == plain);
     auto release = [](std::string tag, std::string platform) {
         return std::string("{\"tag_name\":\"v") + tag +
                "\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"state\":\"uploaded\",\"name\":"

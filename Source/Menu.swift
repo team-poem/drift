@@ -46,11 +46,27 @@ extension SwiftWhale {
   }
   func buildMarks() {
     marks.removeAll(keepingCapacity: true)
+    let badge = updates.noticeVersion != nil
+    marksShowUpdate = badge
     let animal = kind
     let shark = animal >= 4
     for i in 0..<12 {
       let dy = 2.6 * sin(Double(i) * Double.pi / 6)
       let icon = NSImage(size: CGSize(width: 24, height: 18), flipped: true) { _ in
+        // Keep the badge in the template so it follows menu bar contrast.
+        defer {
+          if badge {
+            let dot = CGRect(x: 0, y: 0, width: 4.5, height: 4.5)
+            if let ctx = NSGraphicsContext.current?.cgContext {
+              ctx.saveGState()
+              ctx.setBlendMode(.clear)
+              ctx.fillEllipse(in: dot.insetBy(dx: -1.15, dy: -1.15))
+              ctx.restoreGState()
+            }
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+          }
+        }
         let p = NSBezierPath()
         p.move(to: CGPoint(x: 1, y: 10))
         func curve(_ x: Double, _ y: Double, _ a: Double, _ b: Double, _ c: Double, _ d: Double) {
@@ -365,6 +381,7 @@ extension SwiftWhale {
   @objc func openShop() { presentDashboard(5) }
   func presentDashboard(_ page: Int) {
     guard let button = status.button else { return }
+    if page == 0 { updates.dashboardOpened() }
     let p = NSPopover()
     let vc = NSViewController()
     let tabs = DriftTabs(self)

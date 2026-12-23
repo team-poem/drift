@@ -151,9 +151,9 @@ To put on an item you own, select it and click **Wear** or **Apply**. Click **Re
 
 ## Updates
 
-Drift 0.3.5 checks for updates when it opens and every six hours while it’s running. To check on demand, open **Settings → General → Updates** or right-click the menu bar whale and choose **Check for Updates…**. Turn off **Check automatically** in **Settings → General** to switch to manual checks.
+By default, Drift checks for updates at launch and every hour. Opening the dashboard triggers another check if the last one was at least 10 minutes ago. To check on demand, open **Settings → General → Updates** or right-click the menu bar whale and choose **Check for Updates…**. Turn off **Check automatically** in **Settings → General** to switch to manual checks.
 
-When **↑** appears in the menu bar, click your whale. The button at the bottom of the dashboard tells you how to get the new version.
+When a dot appears on the menu bar whale, click it. The button at the bottom of the dashboard tells you how to get the new version.
 
 - **Update & Relaunch** downloads a signed update, installs it, and reopens Drift. Restarting ends a running focus timer. Choose **Later** to keep working.
 - **View on GitHub** opens the release page in your browser. If Drift can’t download the update feed, it checks GitHub’s latest public release. When the ZIP is available but the feed is missing, Drift can show the new version without offering to install it.

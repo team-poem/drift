@@ -86,7 +86,7 @@ Pass the tool (`cursor`, `opencode`, `copilot`, or `other`), a unique request ID
 
 ## Updates and platform differences
 
-Drift checks GitHub Releases at launch and every six hours by default. Choose **Settings → Updates** to check manually or turn off automatic checks.
+By default, Drift checks for updates at launch and every hour. Opening the dashboard triggers another check if the last one was at least 10 minutes ago. A dot on the tray icon means an update is available. Choose **Settings → Updates** to check manually or turn off automatic checks.
 
 When a newer version has a signed download for your platform, click **Update & Relaunch** on the dashboard. Drift checks the signature, tests the executable, replaces the current copy and reopens the dashboard. Restarting ends a focus timer. The app must have permission to replace its files.
 
