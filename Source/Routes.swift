@@ -195,6 +195,7 @@ extension SwiftWhale {
     gateStage = 0
     localLegs = 0
     roamAngle = 0
+    turnDrift = 0
     next = -1
     entering = false
   }
@@ -269,7 +270,28 @@ extension SwiftWhale {
     if pathU >= 1 { planLeg() }
     var p = onCurve(pathU)
     let cruise = speed * 1.12
-    var dist = dt * cruise * (1 - 0.38 * swimmingPose.bank)
+    // A new leg can double back at a screen edge. Hold its horizontal
+    // distance until the body catches up, keeping vertical runs continuous.
+    let tangent = onCurve(min(1, pathU + 0.01))
+    let tx = tangent.x - p.x, ty = tangent.y - p.y
+    let projection = tx * swimmingPose.heading / max(0.001, hypot(tx, ty))
+    let reversing = projection < 0 && abs(tx) > max(0.001, abs(ty) * 0.04)
+    // Keep incoming momentum until the nose reaches the front view.
+    // Repay that distance on exit instead of adding it to the path speed.
+    let heading = swimmingPose.heading
+    let step = dt * cruise
+    var advance = reversing ? 0 : 1 - 0.52 * swimmingPose.bank
+    if reversing && gateStage != 2 {
+      let room = heading > 0 ? sea.maxX - p.x : p.x - sea.minX
+      let radius = max(0, min(36 * scale, room - 56 * scale))
+      let coast = smooth((radius - abs(turnDrift)) / max(1, radius))
+      turnDrift += heading * step * coast
+    } else if turnDrift != 0 && step > 0 {
+      let unwind = min(abs(turnDrift), step * abs(heading) * 0.74)
+      turnDrift += turnDrift > 0 ? -unwind : unwind
+      advance *= 1 - unwind / step
+    }
+    var dist = dt * cruise * advance
     for _ in 0..<12 {
       if dist <= 0 || pathU >= 1 { break }
       let du = min(0.01, 1 - pathU)
@@ -290,11 +312,16 @@ extension SwiftWhale {
       let future = min(0.985, pathU + du)
       let a = onCurve(future)
       let b = onCurve(future + 0.015)
-      if abs(b.x - a.x) > max(0.1, abs(b.y - a.y) * 0.04) { right = b.x > a.x }
+      if reversing {
+        right = tx > 0
+      } else if abs(b.x - a.x) > max(0.1, abs(b.y - a.y) * 0.04) {
+        right = b.x > a.x
+      }
     }
     let angle = limit(atan2(dy, abs(dx)) * 0.8, -0.8, 0.8)
     roamAngle += (angle - roamAngle) * min(1, dt * 5)
     pitch = (right ? 1.0 : -1.0) * roamAngle
+    p.x += turnDrift
     return p
   }
 }

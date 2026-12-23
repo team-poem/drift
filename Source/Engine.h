@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import "Whale.h"
+#import "Steering.h"
 #import "Companion.h"
 static double smooth(double t) {
     t = fmin(1, fmax(0, t));

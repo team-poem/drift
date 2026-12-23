@@ -23,13 +23,13 @@ final class LifeScene: NSView {
     state.stage = stage
     state.route = route
     state.seed = w.seed
-    let title = demo ? stageName(stage) : w.name
+    let title = demo ? stageName(stage, kind) : w.name
     caption(
       demo
         ? tr(
           "PREVIEW   /   LV. \(Journey.milestones[stage])",
           "미리보기   /   Lv. \(Journey.milestones[stage])")
-        : "LV. \(w.level)   /   " + stageName(w.stage).uppercased(), 24, 19, 11, .bold,
+        : "LV. \(w.level)   /   " + stageName(w.stage, w.species).uppercased(), 24, 19, 11, .bold,
       rgb(0x80eeda))
     headline(title, CGRect(x: 22, y: 38, width: 258, height: 36), 26, .white)
     caption(
@@ -322,13 +322,13 @@ final class Logbook: NSObject, NSWindowDelegate {
       let subtitle =
         w.pending
         ? tr(
-          "Your next stage is \(stageName(w.nextStage)).", "다음 진화 단계 · \(stageName(w.nextStage))")
+          "Your next stage is \(stageName(w.nextStage, w.species)).", "다음 진화 단계 · \(stageName(w.nextStage, w.species))")
         : w.stage == 5
-          ? tr("Your whale has reached Leviathan.", "고래가 리바이어던으로 진화했어요.")
+          ? tr("Final stage · \(stageName(5, w.species))", "최종 진화 · \(stageName(5, w.species))")
           : tr(
             "Next stage at level \(Journey.milestones[w.nextStage])  ·  ",
             "다음 진화는 레벨 \(Journey.milestones[w.nextStage])  ·  ")
-            + stageName(w.nextStage)
+            + stageName(w.nextStage, w.species)
       text(subtitle, 24, 92, 480, 14, true)
       text(
         tr(
@@ -343,7 +343,7 @@ final class Logbook: NSObject, NSWindowDelegate {
         let ready = w.pending && previewStage == w.nextStage
         let b = button(
           ready
-            ? tr("Evolve into \(stageName(w.nextStage))", "\(stageName(w.nextStage)) 단계로 진화")
+            ? tr("Evolve into \(stageName(w.nextStage, w.species))", "\(stageName(w.nextStage, w.species)) 단계로 진화")
             : tr("Apply theme", "테마 적용"), 289, 18, 230,
           #selector(evolve))
         b.isEnabled = ready || (w.stage >= 2 && previewStage == w.stage && previewRoute != w.route)

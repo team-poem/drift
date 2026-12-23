@@ -2,10 +2,8 @@ int previewStage = 0, previewTheme = 0, podSelection = 0, adoptSpecies = 0;
 std::string adoptName;
 Page beforeXP = Page::GrowthDetails;
 Page beforeEvolution = Page::Profile, beforePod = Page::Profile, beforeBadges = Page::GrowthDetails;
-std::string stageLabel(int i) const {
-    static const char *en[] = {"Calf", "Juvenile", "Adult", "Elder", "Mythic", "Leviathan"};
-    static const char *ko[] = {"새끼", "유년기", "성체", "엘더", "신화", "리바이어던"};
-    return t(en[i], ko[i]);
+std::string stageLabel(int i, int kind = -1) const {
+    return growth_title(kind < 0 ? s.kind : kind, i, s.ko);
 }
 std::string themeLabel(int i) const {
     static const char *en[] = {"Ocean", "Abyss", "Arctic", "Coral", "Cosmic", "Spectral"};

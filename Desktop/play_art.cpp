@@ -175,6 +175,11 @@ void Swim::effects(const State &s, const Pose &pose, double angle, int sign, boo
                 art.fish(47 - 21 * i - 9 * std::cos(2 * trickTime), -27 + 5 * std::sin(age * 5 + i),
                          age + i, i % 2 == 0);
         if (move < 0 || !big) return;
+        if (!reduced && u > 0 && u < 1) {
+            Color trail[224 * 160] = {};
+            wake(trail, k, u, pose.pitch);
+            blit(im, trail, 224, 160, im.w / 2, im.h / 2, scale, 0, sign > 0);
+        }
         if (k == 0) splash(move - .41, -23, 36 + 24 * std::max(0., pose.lift), .64);
         if (k == 1) {
             splash(move - .13, -21, 30 + 30 * std::max(0., pose.lift), .52);
@@ -311,7 +316,7 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt) {
     auto follow = [&](int id, Point aim, double lag, double angle) -> Follower & {
         auto &f = followers[id];
         double dx = aim.x - f.offset.x, dy = aim.y - f.offset.y;
-        double fraction = std::min(1 - std::exp(-dt * 10), dt * std::max(74., 121 * scale) /
+        double fraction = std::min(1 - std::exp(-dt / (.065 + lag * .21)), dt * std::max(74., 121 * scale) /
                                                                std::max(.001, std::hypot(dx, dy)));
         if (!f.visible) fraction = 1;
         f.offset.x += dx * fraction;
@@ -379,21 +384,37 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt) {
         double size = widths[id] = unit * g.size;
         auto action = echo(*this, s.kind, g.lag * .48);
         double bearing = g.bearing + .44 * heading + (family ? g.opening : 0);
-        double reach = g.radius, lean = std::clamp(-tilt, -.4, .4);
+        auto &swimmer = followers[id];
+        double slope = .60 * std::tanh(-tilt / .60);
+        swimmer.glide += (slope - swimmer.glide) *
+                         (swimmer.visible ? 1 - std::exp(-dt / (.055 + g.lag * .62)) : 1);
+        double reach = g.radius, lean = swimmer.glide;
         double nod = 0;
         if (!reduced) {
-            double wave = std::sin(t * (.74 + id * .07));
-            bearing += .18 * wave + action.arc * heading + .44 * lean;
-            reach += .12 * std::cos(1.17 * t) + action.spread;
-            nod = -(action.tilt + .16 * std::cos(1.17 * t)) * heading - .56 * lean;
+            auto path = companion_path(id, t, age * g.beat + id);
+            bearing += path.arc + action.arc * heading + .71 * lean;
+            reach += path.reach + action.spread;
+            nod = -(action.tilt + path.tilt) * heading - .83 * lean;
             if (id == 2 || id == 3) {
                 double pass = .5 + .5 * std::cos(age * .58);
                 bearing += (id == 3 ? -1.04 : .51) * pass;
                 reach += (id == 3 ? -.14 : .38) * std::sin(pi * pass);
             }
         }
+        if (!reduced) {
+            double outside = std::cos(g.bearing) * (turnGoal ? 1 : -1) * std::sin(pi * movement::sweep(yaw));
+            double surge = game || foodTime >= 0 ? std::tanh(std::hypot(pursuit.x, pursuit.y) / 275) : 0;
+            swimmer.wake += (surge - swimmer.wake) * (1 - std::exp(-dt / (g.lag + .08)));
+            bearing += .24 * outside + swimmer.wake * .17 * std::sin(bearing) * heading;
+            reach += .08 * outside - .05 * swimmer.wake;
+        }
         double rx = 48 * scale + .78 * unit, ry = 20 * scale + .82 * unit;
         Point p{rx * std::cos(bearing) * reach - 4 * scale * heading, -ry * std::sin(bearing) * reach};
+        if (!reduced && swimmer.visible) {
+            double rise = std::tanh((p.y - swimmer.offset.y) / (.22 * ry));
+            swimmer.rise += (rise - swimmer.rise) * (1 - std::exp(-dt * 10));
+            nod += .24 * swimmer.rise * heading;
+        }
         auto separate = [&](int other) {
             auto q = followers[other].offset;
             double dx = p.x - q.x, dy = p.y - q.y;
@@ -417,7 +438,7 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt) {
         p.y = std::clamp(p.y, -cy + .55 * size, cy - .55 * size);
         auto &f = follow(id, p, g.lag, id == 0 ? .36 * nod : nod);
         Color raw[40 * 28];
-        companion(raw, id, age * g.beat + id + action.tilt, -std::cos(pi * movement::sweep(f.yaw)));
+        companion(raw, id, age * g.beat + id + action.tilt + (reduced ? 0 : .65 * f.wake), -std::cos(pi * movement::sweep(f.yaw)));
         blit(im, raw, 40, 28, cx + int(f.offset.x), cy + int(f.offset.y), size / 40, f.pitch);
     }
 }

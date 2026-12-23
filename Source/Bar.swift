@@ -14,7 +14,7 @@ extension SwiftWhale {
     }
     let w = journey.whale
     let progress = w.level == 100 ? tr("Max level", "최고 레벨") : "\(w.levelXP)/\(w.nextXP) XP"
-    return "Lv. \(w.level)   ·   \(stageName(w.stage))   ·   " + progress
+    return "Lv. \(w.level)   ·   \(stageName(w.stage, w.species))   ·   " + progress
       + (w.pending ? tr("   ·   Ready to evolve", "   ·   진화 가능") : "")
   }
   func updateBar() {

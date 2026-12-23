@@ -325,16 +325,21 @@ extension SwiftWhale {
       target.x = limit(m.x, sea.minX + 20 * scale, sea.maxX - 20 * scale)
       target.y = limit(m.y, sea.minY + my, sea.maxY - my)
     }
-    if abs(target.x - p.x) > mx { right = target.x > p.x }
+    if abs(target.x - p.x) > (route == nil ? mx : 2) { right = target.x > p.x }
     let nose = swimmingPose.heading * (game == 3 ? 36 : kind >= 4 ? 46 : 43) * scale
     if route == nil { target.x = limit(target.x - nose, sea.minX + mx, sea.maxX - mx) }
     let dx = target.x - p.x
     let dy = target.y - p.y
-    let approach = game == 5 ? smooth(age / 0.52) : 1
     let top = game == 5 ? (dest == screenIndex ? Bait.approachSpeed : 545.0) : 640
-    let step = approach * min(dt * 5, dt * top / max(1, hypot(dx, dy)))
-    p.x += dx * step
-    p.y += dy * step
+    let heading = swimmingPose.heading
+    let room = heading > 0 ? sea.maxX - p.x : p.x - sea.minX
+    let bend = tanh(dy / (60 * scale) + (sea.midY - p.y) / sea.height)
+    let v = chaseStroke(
+      pursuit.x, pursuit.y, dx, dy, heading, right ? 1 : -1, swimmingPose.bank,
+      room - mx, bend, scale, top, game == 5 ? smooth(age / 0.48) : 1, dt)
+    pursuit = CGPoint(x: v.x, y: v.y)
+    p.x += v.x * dt
+    p.y += v.y * dt
     if dest != screenIndex && displays[dest].frame.contains(p) {
       screenIndex = dest
       sea = displays[dest].safe

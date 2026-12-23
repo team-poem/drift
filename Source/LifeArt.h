@@ -1,10 +1,28 @@
 #pragma once
 
+static const char *growthTitle(int kind, int stage, int korean) {
+    static const char *const names[][6] = {
+        {"Hum", "Melody", "Singer", "Chorus", "Anthem", "Ocean Song"},
+        {"Ink", "Patch", "Saddle", "Scout", "Leader", "Eclipse"},
+        {"Click", "Pulse", "Diver", "Echo", "Sonar", "Deep Echo"},
+        {"Flake", "Frost", "Pearl", "Ice Bell", "Moonbow", "Aurora"},
+        {"Pup", "Grayback", "Cutter", "Hunter", "Silver Fang", "Riptide"},
+        {"Speck", "Freckle", "Dapple", "Stardust", "Nebula", "Galaxy"},
+        {"콧노래", "가락", "노래꾼", "바다 합창", "큰 울림", "대양의 노래"},
+        {"먹물", "흰점", "은빛 안장", "정찰꾼", "우두머리", "일식"},
+        {"딸깍이", "맥박", "잠수꾼", "반향", "음파", "심해의 메아리"},
+        {"눈송이", "서리", "진주", "얼음종", "달무리", "오로라"},
+        {"아기 상어", "잿빛 등", "칼날", "사냥꾼", "은빛 송곳니", "급류"},
+        {"깨알", "주근깨", "얼룩", "별가루", "성운", "은하수"},
+    };
+    return names[(korean ? 6 : 0) + kind][stage];
+}
+
 // Stage and route are the indices used by Drift's growth settings. Marks follow
 // the projected rib cage instead of staying fixed on the 112 by 60 canvas.
 typedef struct {
     Pixel ink, deep, blue, mid, light, ice, mark;
-    int stage, route, count;
+    int stage, route;
     unsigned seed;
     double youth, age;
 } LifeArt;
@@ -30,10 +48,7 @@ static LifeArt lifeArt(const Pixel *base, int stage, int route, unsigned seed, P
     Pixel c[6];
     for (int i = 0; i < 6; ++i)
         c[i] = route ? whaleMix(base[i], palettes[route][i], stage >= 4 ? 86 : 73) : base[i];
-    const int spots[] = {1, 2, 4, 6, 7, 8};
-    int count = stage == 2 && !accent && !route ? 0 : spots[stage];
-    if (stage == 0 && !accent)
-        count = 0;
+
     Pixel mark = accent ? whaleMix(accent, 0xffffff, 18) : c[5];
     // Mix all seed bits so neighboring adoption IDs don't share a pattern.
     seed ^= seed >> 16;
@@ -48,7 +63,6 @@ static LifeArt lifeArt(const Pixel *base, int stage, int route, unsigned seed, P
                      mark,
                      stage,
                      route,
-                     count,
                      seed,
                      stage == 0   ? 1.
                      : stage == 1 ? .43
@@ -68,169 +82,182 @@ static void lifeEye(Pixel *a, int x, int y, LifeArt art) {
     dot(a, x + r - 2, y + r - 2, art.ice);
 }
 
+// Project each species' markings onto the current body columns. The sea and
+// adoption seed affect the colors and spacing, not the animal's identity.
 static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank, double head,
                       double end, const int *tops, const int *bottoms) {
-    int prevX = -1, prevY = 0;
-    for (int i = 0; i < art.count; ++i) {
-        unsigned code = (art.seed >> (4 * i)) & 15;
-        double rib = (kind == 0 || kind == 3 ? 30 : 38) + 5.6 * i + (code & 3);
-        int x = round(head + (rib < 33 ? (rib - 33) * side : (rib - 33) * (end - head) / 57.));
-        if (x < 0 || x >= W || bottoms[x] <= tops[x] + 5 || x - prevX < 3)
-            continue;
-        double height = bottoms[x] - tops[x];
-        int y = tops[x] + round(height * (.28 + .065 * (code >> 2) - .19 * bank));
-        int radius = (art.stage < 2 ? 0 : art.stage < 3 ? 1 : 2);
-        radius = (int)fmin(radius, floor(side * 2.7));
-        if (y <= tops[x] + radius || y >= bottoms[x] - radius)
-            continue;
-        Pixel tint = art.mark, glow = whaleMix(art.mid, tint, 50);
-        if (radius && prevX >= 0 && (art.route == 4 || art.route == 5)) {
-            for (int dx = 1; dx < x - prevX; ++dx) {
-                int yy = prevY + round((double)(y - prevY) * dx / (x - prevX));
-                if (art.route == 5)
-                    yy -= (dx == 2 || dx == 3);
-                if (yy > tops[prevX + dx] && yy < bottoms[prevX + dx])
-                    dot(a, prevX + dx, yy, art.light);
-            }
-        }
-        prevX = x;
-        prevY = y;
-        if (kind == 3) {
-            dot(a, x - 1, y, art.mid);
-            dot(a, x, y + 1, art.mid);
-        }
-        if (radius >= 1) {
-            dot(a, x - 1, y, glow);
-            dot(a, x, y - 1, tint);
-            dot(a, x, y + 1, glow);
-            dot(a, x + 1, y, tint);
-        }
-        if (radius >= 2 && (i % 2 == 0 || art.stage == 5)) {
-            switch (art.route) {
-            case 1: // Abyssal photophores.
-                dot(a, x - 1, y - 1, art.ice);
-                dot(a, x + 1, y - 1, tint);
-                dot(a, x + 1, y + 1, tint);
-                dot(a, x - 1, y + 1, art.light);
+    if (art.stage == 2 && !art.seed && !art.route) return;
+    if (side < .14 || end <= head) return;
+    const Pixel tones[] = {0x82ecff, 0xffd17c, 0xff966c, 0x7892ff, 0xc8edff, 0xffce60};
+    int stage = art.stage;
+    Pixel bright = whaleMix(tones[kind], art.mark, art.route ? 60 : 22);
+    Pixel dim = whaleMix(art.deep, bright, 53);
+    double seed = (art.seed & 7) * .27;
+    double span = end - head;
+    // A calf has just a hint of its adult markings.
+    bright = whaleMix(art.mid, bright, 35 + 13 * stage);
+    for (int x = 0; x < W; x++) {
+        double u = (x - head) / span;
+        if (u < -.07 || u > .14 + stage * .135 || bottoms[x] - tops[x] < 6) continue;
+        double h = bottoms[x] - tops[x];
+        double v = .32 - bank * .18;
+        double rib = 57 * u;
+        int count = 1 + (stage >= 3) + (stage == 5);
+        for (int j = 0; j < count; j++) {
+            double y = v;
+            Pixel c = j == 0 ? bright : dim;
+            switch (kind) {
+            case 0: // Lines of song over the shoulder, with a broken harmony.
+                y += .095 * sin(.29 * rib + seed - j * .64) + .107 * j;
+                if (j == 1 && fmod(rib + 8, 9) < 3) continue;
                 break;
-            case 2: // Ice crystals.
-                dot(a, x - 1, y - 1, art.ice);
-                dot(a, x + 1, y + 1, art.ice);
-                dot(a, x - 2, y - 2, tint);
-                dot(a, x + 2, y + 2, tint);
-                break;
-            case 3: // Forking coral.
-                dot(a, x - 1, y - 1, tint);
-                dot(a, x - 2, y - 1, art.ice);
-                dot(a, x + 1, y - 1, tint);
-                dot(a, x + 1, y - 2, art.ice);
-                dot(a, x, y + 2, glow);
-                break;
-            case 5:
-                dot(a, x + 1, y - 1, art.ice);
-                dot(a, x + 2, y - 2, tint);
-                dot(a, x - 2, y + 1, glow);
-                break;
-            default:
-                dot(a, x, y - 2, art.ice);
-                dot(a, x, y + 2, tint);
-                dot(a, x + 2, y, glow);
-                dot(a, x - 2, y, glow);
+            case 1: { // A pale saddle opens into nested crescents.
+                double r = (rib - 7 - .8 * stage - j * 6) / (5 + stage);
+                if (fabs(r) > 1) continue;
+                y += .15 - .29 * sqrt(1 - r * r) + .066 * j;
+                c = j == 0 ? art.ice : bright;
                 break;
             }
+            case 2: { // Broken rings like sucker scars.
+                double r = (fmod(rib + 6 + seed, 13) - 6) / (2.1 + .34 * stage);
+                if (fabs(r) > 1 || (j == 2 && r > .36)) continue;
+                y += (j == 1 ? -.12 : .12) * sqrt(1 - r * r) + (j == 2 ? .076 : 0);
+                break;
+            }
+            case 3: // Folded ribbons of polar light.
+                y += .12 * sin(.21 * rib + seed + .75 * j) + .09 * j;
+                c = j == 1 ? 0x48cfc8 : j == 2 ? 0xc6a6ff : bright;
+                break;
+            case 4: { // Swept, silver chevrons behind the gills.
+                double r = rib - 4 - 9 * j;
+                if (r < 0 || r > 6) continue;
+                y += .17 - .051 * r;
+                c = j == 1 ? art.ice : bright;
+                break;
+            }
+            default: // Rows of stars, with larger gold centers on the back.
+                if (fmod(rib + seed + 4 + 3 * j, 8) > 1.65) continue;
+                y += .146 * j - .11;
+                c = j == 1 ? art.ice : bright;
+            }
+            int row = tops[x] + round(y * h);
+            if (row <= tops[x] || row >= bottoms[x] - 1) continue;
+            dot(a, x, row, c);
+            if (stage >= 4 && !j && h > 12 && kind != 2)
+                dot(a, x, row + 1, kind == 5 ? c : dim);
         }
-        dot(a, x, y, radius >= 2 ? (art.route == 1 ? art.deep : 0xfff6d6) : tint);
     }
 }
 
-// Constellations, fronds and lanterns follow the animal through a turn.
-// Draw behind the torso so the attachment points stay covered on a roll.
-static void lifeCrest(Pixel *a, LifeArt art, double head, double side, double t, double bank) {
-    int giant = art.stage == 5;
-    int teeth = giant ? 5 : 3;
-    double phase = .4 * t + (art.seed & 255) * .02454;
-    double y = 18 - bank * 3;
-    if (art.route == 4) {
-        // An arc of stars over the blowhole.
-        for (int i = -teeth / 2; i <= teeth / 2; ++i) {
-            int x = round(head + (9 * i - 9) * side);
-            int h = round(y - side * (8 + 3 * giant - 2 * abs(i) + sin(phase + i)));
-            int r = round(side * (i == 0 ? 2 + giant : 1));
-            for (int j = -r; j <= r; j++) {
-                dot(a, x + j, h, art.mark);
-                dot(a, x, h + j, art.ice);
+// Project attachments with the dorsal plane. Roots stay under the body and
+// the upper edge folds out of sight during a roll or head-on turn.
+static void mantle(Pixel *a, LifeArt art, int kind, double head, double side, double tilt,
+                   double offset, double phase) {
+    if (art.stage < 2 || side < .08) return;
+    double growth[] = {0, 0, .23, .51, .78, 1};
+    double g = growth[art.stage], lift = g * tilt * side;
+    double root = 30 + offset - 10 * tilt;
+    double sway = sin(phase * .53);
+    const Pixel hues[] = {0x59eeff, 0xffbf47, 0xff723e, 0x68ffe4, 0x80dfff, 0xffd367};
+    Pixel hue = whaleMix(hues[kind], art.mark, art.route ? 38 : 8);
+    Pixel gleam = whaleMix(hue, 0xffffff, 62), shade = whaleMix(art.deep, hue, 39);
+#define crest(color, ...) do { \
+    Pt pts[] = {__VA_ARGS__}; \
+    int count = sizeof(pts) / sizeof(*pts); \
+    for (int n = 0; n < count; n++) { \
+        pts[n].x = head + pts[n].x * side; \
+        pts[n].y = root - pts[n].y * lift; \
+    } \
+    polygon(a, color, pts, count); \
+} while (0)
+    if (kind == 0) {
+        // Long, ribbed sails echo the humpback's white pectoral fins.
+        for (int i = art.stage - 2; i >= 0; --i) {
+            double x = 2 + 10 * i, h = 17 - 3 * i, tip = x + 13 + g * 8;
+            double y = h + 1.6 * sin(.52 * phase - i);
+            crest(art.deep, {x - 5,-6}, {x + 1,h - 4}, {x + 8,y}, {tip,y - 1},
+                  {x + 11,y - 6}, {x + 8,-7});
+            crest(shade, {x - 3,-4}, {x + 2,h - 4}, {x + 8,y - 1},
+                  {tip - 2,y - 1}, {x + 9,y - 6}, {x + 6,-4});
+            crest(hue, {x - 3,0}, {x + 1,h - 4}, {x + 8,y}, {tip,y - 1},
+                  {x + 7,y - 3}, {x + 3,h - 5});
+            crest(gleam, {x,0}, {x + 6,h - 4}, {x + 11,y - 2}, {x + 7,h - 6});
+        }
+    } else if (kind == 1) {
+        // Gold rim around a single hooked black dorsal. Leave the notch open.
+        double tip = 21 + 15 * g;
+        crest(art.ink, {3,-4}, {10,11}, {17,17}, {26,19}, {tip,17},
+              {23,11}, {22,6}, {29,0}, {39,0}, {29,-5});
+        crest(hue, {4,0}, {10,11}, {17,17}, {26,19}, {tip,17},
+              {21,16}, {13,11});
+        crest(gleam, {11,12}, {18,17}, {26,19}, {18,15});
+        if (art.stage >= 4) {
+            crest(hue, {tip,17}, {23,11}, {22,6}, {29,0}, {39,0}, {27,-2},
+                  {19,5}, {19,10}, {24,15});
+            if (art.stage == 5)
+                crest(gleam, {27,8}, {30,12}, {33,8}, {30,5});
+        }
+    } else if (kind == 2) {
+        // Terraced basalt vents. Each new chimney exposes another hot fissure.
+        for (int i = 0; i < art.stage - 1; i++) {
+            double x = 2 + i * 10, h = 16 - 3 * i + (i == 1 ? 5 : 0);
+            crest(art.ink, {x - 3,-5}, {x,h - 2}, {x + 6,h}, {x + 9,h - 2}, {x + 13,-6});
+            crest(art.blue, {x - 2,-2}, {x + 1,h - 2}, {x + 6,h - 1}, {x + 5,1});
+            crest(hue, {x,h - 2}, {x + 6,h}, {x + 9,h - 2}, {x + 4,h - 4});
+            crest(gleam, {x + 1,h - 2}, {x + 6,h - 1}, {x + 4,h - 3});
+            crest(hue, {x + 4,h - 3}, {x + 6,8}, {x + 3,5}, {x + 4,0},
+                  {x + 2,6}, {x + 4,9});
+        }
+    } else if (kind == 3) {
+        // A flowing aurora, with a separate phase along each trailing hem.
+        for (int j = 0; j < (art.stage == 5 ? 3 : art.stage >= 4 ? 2 : 1); j++) {
+            int length = (int)((26 + 39 * g - 7 * j) * side);
+            Pixel tint = j == 0 ? hue : j == 1 ? 0xa595ff : 0xffb6f2;
+            for (int i = 0; i <= length; ++i) {
+                double u = i / (double)length;
+                double y = (14 - 4 * j + 3 * sin(8 * u - phase * .53 - j * .62)) *
+                           betweenB(u, 0, .34) - 3 * u - 8 * (1 - betweenB(u, 0, .28));
+                int x = round(head + i);
+                for (int r = 0; r < 5; r++)
+                    dot(a, x, round(root - (y - r * (1 - u)) * lift),
+                        r ? whaleMix(tint, art.blue, 12 * r) : gleam);
             }
-            dot(a, x, h, 0xfffac7);
-            if (r && i < teeth / 2)
-                dot(a, x + 4, h + 1, art.light);
         }
-        if (giant) {
-            int cx = round(head + 3 * side);
-            int cy = round(y - 12 * side);
-            for (int j = -4; j <= 4; j++)
-                for (int i = -4; i <= 4; i++)
-                    if (i * i + j * j <= 17 && (i - 2) * (i - 2) + (j + 1) * (j + 1) > 12)
-                        dot(a, cx + i, cy + j, j > 2 ? art.mark : 0xffedc3);
+    } else if (kind == 4) {
+        // Serrated ice blades grow backwards from the primary fin.
+        for (int i = 0; i < art.stage - 1; ++i) {
+            double x = 19 + i * 8, tip = x + 15 - i, h = 18 - i * 3.8;
+            crest(art.ink, {x - 6,-3}, {x + 2,h - 7}, {tip,h}, {x + 7,1}, {x + 10,-6});
+            crest(shade, {x - 4,-2}, {x + 2,h - 6}, {tip - 1,h - 1}, {x + 5,-3});
+            crest(gleam, {x - 6,-3}, {x + 2,h - 7}, {tip,h}, {x + 4,h - 6});
+            crest(hue, {x,0}, {tip - 2,h - 3}, {x + 6,2});
         }
-        return;
-    }
-    if (art.route == 1) {
-        // A luminous lure tilts with the approaching wave.
-        double shift = sin(phase) * 2;
-        for (int i = 0; i <= giant; i++) {
-            double base = head + (i * 6 - 6) * side;
-            double dx = (i ? 10 : -15) * side;
-            double height = (i ? 9 : 12 + giant) * side;
-            for (int j = 0; j <= 32; j++) {
-                double u = j / 32.;
-                double ex = base + dx * u + shift * u * side;
-                double ey = y + 4 - 4 * u * (1 - u) * (height + 4) - u * 8 * side;
-                dot(a, round(ex), round(ey), art.light);
+    } else {
+        // The whale shark's spotted back carries a ringed sun.
+        double cx = head + 2 * side, cy = root - (10 + sway) * lift;
+        int r = round(8 * fabs(lift));
+        for (int y = -r; y <= r; ++y)
+            for (int x = -r; x <= r; ++x) {
+                int d = x*x + y*y;
+                if (d <= r*r) dot(a, round(cx) + x, round(cy) + y,
+                    d > (r-1)*(r-1) ? gleam : x + y < -3 ? 0xffed93 : y > 2 ? 0xcb6338 : hue);
             }
-            int x = round(base + dx + shift * side), h = round(y + 4 - 8 * side);
-            int r = round((i ? 2 : 3) * side);
-            for (int j = -r; j <= r; ++j)
-                for (int k = -r; k <= r; ++k)
-                    if (k * k + j * j <= r * r)
-                        dot(a, x + k, h + j, k * k + j * j <= 2 ? art.ice : art.light);
-            dot(a, x - 1, h - 1, 0xffffff);
+        if (art.stage >= 3) {
+            for (int i = 0; i < 120; i++) {
+                double angle = i * M_PI / 60;
+                double dx = cos(angle) * 21 * g;
+                double dy = sin(angle) * 4 - .25 * dx;
+                if (i > 60 && hypot(dx, dy) < 8) continue;
+                dot(a, round(cx + dx * side), round(cy + lift * dy), i < 60 ? gleam : hue);
+            }
         }
-        return;
-    }
-    for (int i = 0; i < teeth; i++) {
-        int stem = i - teeth / 2;
-        double root = head + (8 * stem - 6) * side;
-        double height = (11 + 3 * giant - 3 * abs(stem)) * side;
-        double sway = sin(phase + i * .62) * 1.5;
-        double tipX = root + (4 + stem + sway) * side, tipY = y - height;
-        if (art.route == 3) {
-            poly(art.ink, {root - 3, y + 4}, {tipX - 1, tipY}, {tipX + 2, tipY}, {root + 3, y + 5});
-            poly(art.mid, {root - 2, y + 3}, {tipX, tipY}, {tipX + 1, tipY}, {root + 2, y + 4});
-            poly(art.light, {root, y - 2}, {root - 4 * side, tipY + 2}, {root - 2 * side, tipY + 1},
-                 {root + 1, y - 4});
-            dot(a, round(tipX), round(tipY), art.ice);
-        } else if (art.route == 2) {
-            poly(art.ink, {root - 5, y + 4}, {tipX, tipY - 1}, {tipX + 1, tipY}, {root + 3, y + 5});
-            poly(art.mid, {root - 4, y + 4}, {tipX, tipY}, {root + 2, y + 3});
-            poly(art.ice, {root - 3, y + 3}, {tipX, tipY}, {root - 1, y + 4});
-            if (side > .4)
-                dot(a, round(tipX), round(tipY), art.mark);
-        } else if (art.route == 5) {
-            double end = tipX + (15 + 3 * stem) * side;
-            double high = tipY + sway * side;
-            poly(art.mid, {root - 4, y + 5}, {tipX - 4, high + 2}, {end - 6, high + 3}, {end, high},
-                 {end - 6, high + 5}, {tipX + 1, high + 5}, {root + 3, y + 5});
-            poly(art.light, {root - 3, y + 4}, {tipX - 3, high + 2}, {end - 6, high + 3},
-                 {tipX, high + 4});
-            dot(a, round(end + 2 * side), round(high), art.ice);
-        } else {
-            // Wave crests reach back toward the dorsal fin.
-            double curl = tipX + 4 * side;
-            poly(art.ink, {root - 6, y + 5}, {root - 3, tipY + 3}, {tipX, tipY}, {curl, tipY + 1},
-                 {tipX + 1, tipY + 4}, {root + 4, y + 6});
-            poly(art.mid, {root - 5, y + 4}, {root - 2, tipY + 3}, {tipX, tipY + 1},
-                 {curl - 1, tipY + 1}, {tipX - 1, tipY + 4}, {root + 3, y + 6});
-            poly(art.ice, {root - 3, tipY + 5}, {tipX, tipY}, {curl, tipY + 1}, {tipX, tipY + 2});
+        if (art.stage == 5) {
+            for (int j = 0; j < 4; ++j) {
+                double x = 29 + j * 7, y = 11 - 2 * j + 2 * sin(phase * .62 - j);
+                crest(hue, {x - 3,y}, {x,y + 4}, {x + 3,y}, {x,y - 4});
+                crest(gleam, {x - 1,y}, {x,y + 2}, {x + 1,y}, {x,y - 2});
+            }
         }
     }
+#undef crest
 }

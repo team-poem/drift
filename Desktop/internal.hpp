@@ -166,7 +166,8 @@ struct Swim {
     std::vector<Rect> screens;
     std::vector<Crossing> links;
     int screen = 0, from = -1, next = -1;
-    Point pos, goal;
+    Point pos, goal, pursuit{};
+    double turnGoal = 1;
     std::mt19937 random{std::random_device{}()};
     bool crossing = false;
     double age = 0, phase = 0, yaw = 1, pitch = 0, load = 0, velocity = 34, hold = 0;
@@ -213,7 +214,7 @@ struct Swim {
     touch::Gesture gesture{};
     struct Follower {
         Point offset;
-        double yaw = 0, pitch = 0;
+        double yaw = 0, pitch = 0, glide = 0, wake = 0, rise = 0;
         bool visible = false;
     };
     std::array<Follower, 8> followers{};

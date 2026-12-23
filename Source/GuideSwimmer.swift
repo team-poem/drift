@@ -82,6 +82,9 @@ struct GuideSwimmer {
   private(set) var yaw: Double
   private var lastTime: Double
   private var nextBeat: Double
+  private var glide = 0.0
+  private var wake = 0.0
+  private var localRise = 0.0
   private var lastHeading: Double
   private var offset = CGPoint.zero
   private var blend = 1.0
@@ -117,30 +120,6 @@ struct GuideSwimmer {
     sprite = buddySprite(id, phase: t * Self.gaits[id].beat + Double(id), heading: pose.heading)
   }
 
-  // Small local paths, in fractions of the body's radii. A stroke translates
-  // into a different motion for a bell, a pair of wings, or a tail.
-  private func path(_ t: Double, _ phase: Double) -> (arc: Double, reach: Double, tilt: Double) {
-    switch id {
-    case 0:  // Rise on a bell contraction, then sink slowly.
-      return (-0.12 * sin(phase) + 0.10 * cos(t), 0.08 * sin(0.92 * t), 0.09 * cos(t))
-    case 1:
-      let paddle = sin(phase) + 0.26 * sin(2 * phase)
-      return (0.15 * sin(0.86 * t) + 0.04 * paddle, 0.09 * cos(1.27 * t), 0.11 * paddle)
-    case 2:
-      return (0.27 * sin(0.74 * t), 0.16 * cos(1.17 * t), 0.16 * sin(1.17 * t))
-    case 3:
-      let dart = pow(0.5 + 0.5 * sin(1.56 * t), 4)
-      return (0.15 * sin(1.12 * t) - 0.21 * dart, 0.16 * dart, 0.16 * cos(2.1 * t))
-    case 4:
-      let jet = pow(0.5 + 0.5 * cos(1.37 * t), 3)
-      return (0.22 * jet - 0.11 * sin(0.89 * t), -0.16 * jet, -0.17 * sin(1.37 * t))
-    case 5:
-      return (0.20 * cos(0.79 * t), 0.13 * sin(1.21 * t), 0.13 * cos(1.21 * t))
-    default:
-      return (0.16 * cos(1.13 * t), 0.12 * sin(1.13 * t), 0.15 * sin(1.13 * t))
-    }
-  }
-
   mutating func swim(
     with whale: SwiftWhale, body: CGRect, at t: Double, move: SchoolMove, family: Bool
   ) {
@@ -148,7 +127,7 @@ struct GuideSwimmer {
     let dt = t - lastTime
     let reset = frame.isEmpty || dt < 0 || dt > 0.45
     lastTime = t
-    blend = reset ? 1 : 1 - exp(-dt * 10)
+    blend = reset ? 1 : 1 - exp(-dt / (0.065 + gait.lag * 0.21))
     // The limit is local to the pod. It never delays a screen crossing or
     // a leap. A large correction after a near miss can span several frames.
     stride = reset ? .infinity : dt * max(74, body.width * 1.08)
@@ -159,7 +138,7 @@ struct GuideSwimmer {
     let bank = sin(angle)
     let phase = t * gait.beat + Double(id)
     let motion = whale.quietPod ? 0.0 : 1.0
-    let local = path(t + Double(id) * 2.3, phase)
+    let local = buddyPath(Int32(id), t + Double(id) * 2.3, phase)
     let action = move.response(after: gait.lag * 0.48)
     let scale = limit(body.width * 0.25, 19, 32)
     let size = scale * gait.size
@@ -170,8 +149,17 @@ struct GuideSwimmer {
     // Leave a wider opening below the belly for a second whale or calf.
     var bearing = gait.bearing
     if family { bearing += [0.0, -0.36, 0.0, 0.0, 0.36, 0.65, 0.45][id] }
-    let lean = limit(whale.pitch, -0.40, 0.40)
-    bearing += 0.44 * heading + motion * (local.arc + action.arc * heading + 0.44 * lean)
+    // Bank the formation around the leader. Each swimmer enters the slope
+    // at its own pace without delaying the shared displacement.
+    let slope = 0.60 * tanh(whale.pitch / 0.60)
+    glide += (slope - glide) * (reset ? 1 : 1 - exp(-dt / (0.055 + gait.lag * 0.62)))
+    // The outer swimmers swing wider, the inside swimmers cut the corner.
+    // Follow the vertical tangent of each local path as well as the leader.
+    let outside = cos(gait.bearing) * pose.slip
+    let lean = glide
+    let surge = whale.chasing ? tanh(hypot(whale.pursuit.x, whale.pursuit.y) / 275) : 0
+    wake += (surge - wake) * (reset ? 1 : 1 - exp(-dt / (gait.lag + 0.08)))
+    bearing += 0.44 * heading + motion * (local.arc + action.arc * heading + 0.71 * lean)
     var reach = gait.radius + motion * (local.reach + action.spread)
     // The clownfish cuts in underneath the ray, then falls back. The two
     // arcs share a clock so they take different depths when they pass.
@@ -181,10 +169,14 @@ struct GuideSwimmer {
       let opening = sin(.pi * pass)
       reach += (id == 3 ? -0.14 : 0.38) * opening
     }
+    bearing += motion * (0.24 * bank * outside + wake * 0.17 * sin(bearing) * heading)
+    reach += motion * (0.08 * bank * outside - 0.05 * wake)
     let goal = CGPoint(
       x: rx * cos(bearing) * reach - 0.04 * body.width * heading,
       y: ry * sin(bearing) * reach + motion * bank * 0.12 * ry * sin(gait.bearing))
-    let nod = (local.tilt + action.tilt) * heading + 0.56 * lean
+    let rise = reset ? 0 : tanh((goal.y - offset.y) / (0.22 * ry))
+    localRise += (rise - localRise) * blend
+    let nod = (local.tilt + action.tilt + 0.24 * localRise) * heading + 0.83 * lean
     let tilt = id == 0 ? nod * 0.36 : nod
     pitch += (motion * (tilt + bank * pose.slip * 0.17) - pitch) * blend
     frame = CGRect(
@@ -193,9 +185,9 @@ struct GuideSwimmer {
 
     let turning = abs(heading - lastHeading) > 0.035
     if t >= nextBeat || turning || dt < 0 {
-      nextBeat = t + (whale.quietPod ? 0.20 : 0.10)
+      nextBeat = t + (whale.quietPod ? 0.20 : (abs(glide) > 0.08 || whale.game != 0 ? 0.015 : 0.032))
       lastHeading = heading
-      sprite = buddySprite(id, phase: phase + motion * action.tilt, heading: heading)
+      sprite = buddySprite(id, phase: phase + motion * (action.tilt + wake * 0.65), heading: heading)
     }
   }
 

@@ -148,7 +148,7 @@ final class WhalePage: NSView {
       region: app.growing ? app.habitat : nil)
     caption(
       app.growing
-        ? "LV. \(w.level)   /   " + stageName(w.stage).uppercased() : tr("WHALE ODYSSEY", "고래의 여정"),
+        ? "LV. \(w.level)   /   " + stageName(w.stage, w.species).uppercased() : tr("WHALE ODYSSEY", "고래의 여정"),
       20, 19,
       11, .bold, rgb(0x8df2df))
     headline(
@@ -214,12 +214,12 @@ final class WhalePage: NSView {
         12, .semibold, accent, true)
       caption(
         w.pending
-          ? tr("Ready for ", "다음 진화   ·   ") + stageName(w.nextStage)
+          ? tr("Ready for ", "다음 진화   ·   ") + stageName(w.nextStage, w.species)
           : w.stage == 5
             ? tr("All stages unlocked", "모든 성장 단계 달성")
             : tr(
-              "Next stage   ·   \(stageName(w.nextStage)) at level \(Journey.milestones[w.nextStage])",
-              "다음 진화   ·   레벨 \(Journey.milestones[w.nextStage]) \(stageName(w.nextStage))"),
+              "Next stage   ·   \(stageName(w.nextStage, w.species)) at level \(Journey.milestones[w.nextStage])",
+              "다음 진화   ·   레벨 \(Journey.milestones[w.nextStage]) \(stageName(w.nextStage, w.species))"),
         27, 200, 12, .medium, sub)
       let next = app.moveList.first { $0.level > w.level }
       caption(
@@ -331,7 +331,7 @@ final class WhaleCard: NSView {
     }
     headline(w.name, CGRect(x: 24, y: 232, width: 432, height: 48), 34, .white, .center)
     headline(
-      "Lv. \(w.level)  ·  \(stageName(w.stage))  ·  \(seaName(w.route)) \(speciesName(w.species))",
+      "Lv. \(w.level)  ·  \(stageName(w.stage, w.species))  ·  \(seaName(w.route)) \(speciesName(w.species))",
       CGRect(x: 10, y: 280, width: 460, height: 32), 16, rgb(0x87f2df), .center)
     tile(CGRect(x: 28, y: 332, width: 424, height: 1), 0, NSColor.white.withAlphaComponent(0.32))
     headline(

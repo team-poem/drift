@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "../Source/Steering.h"
 namespace drift {
 namespace movement {
 double range(double x, double a, double b) {
@@ -22,92 +23,42 @@ double duration(int k, bool big) {
 }
 double action(Pose &p, double time, int k, bool big, int sign) {
     if (time >= duration(k, big)) return 0;
-    if ((!big && k < 4) || !k) {
-        leap_pose(&p, time, big, sign);
-        return big ? 164 : 109;
+    if (big || k < 4) {
+        leap_pose(&p, k, time, big, sign);
+        constexpr double heights[] = {164, 108, -135, 84, 152, 76};
+        return big ? heights[k] : 109;
     }
     if (k == 4) {
-        double launch = big ? .56 : .34, flight = big ? 1.13 : .76;
+        double launch = .34, flight = .76;
         double u = (time - launch) / flight, q = unit(time / launch);
         double v = std::max(0., u - 1.);
         p.lift = u < 0   ? 4 * launch / flight * q * q * (q - 1)
                  : u > 1 ? -4 * v * std::exp(-13 * v) * (1 - range(v, .28, .58))
                          : 4 * u * (1 - u);
         p.weight = range(u, -launch / flight, 0) - range(u, 1, 1.44);
-        p.pitch = std::atan((big ? 3.55 : 1.94) * (1 - 2 * u)) * p.weight -
-                  (big ? .22 : .11) * pulse(u, -.44, -.31, -.15) + .16 * pulse(u, 1.33, 1.50, 1.72);
-        p.roll = (big ? .40 : .07) * pulse(u, .05, .53, .96);
-        p.flex = -(big ? .62 : .18) * pulse(u, .05, .52, .90);
+        p.pitch = std::atan(1.94 * (1 - 2 * u)) * p.weight -
+                  .11 * pulse(u, -.44, -.31, -.15) + .16 * pulse(u, 1.33, 1.50, 1.72);
+        p.roll = .07 * pulse(u, .05, .53, .96);
+        p.flex = -.18 * pulse(u, .05, .52, .90);
         p.sweep = -.30 * p.weight;
         p.kick = pulse(u, -.41, -.08, .17) - .45 * pulse(u, .98, 1.16, 1.52);
         p.impact = time - launch - flight;
         p.drive = range(u, -launch / flight, .02) - range(u, .94, 1.6);
         p.entry = u;
-        return big ? 152 : 74;
+        return 74;
     }
     double u = time / duration(k, big);
-    if (!big) {
-        double drift = pulse(u, 0, .53, 1), tip = pulse(u, 0, .23, .51) - pulse(u, .5, .73, 1);
-        p.lift = drift;
-        p.pitch = .34 * tip;
-        p.roll = sign * .33 * tip;
-        p.flex = .2 * tip;
-        p.sweep = .59 * drift;
-        p.kick = .16 * tip;
-        p.weight = .36 * drift;
-        p.drive = .79 * drift;
-        p.entry = u;
-        return 28;
-    }
-    p.weight = range(u, 0, .22) - range(u, .69, 1);
+    double drift = pulse(u, 0, .53, 1), tip = pulse(u, 0, .23, .51) - pulse(u, .5, .73, 1);
+    p.lift = drift;
+    p.pitch = .34 * tip;
+    p.roll = sign * .33 * tip;
+    p.flex = .2 * tip;
+    p.sweep = .59 * drift;
+    p.kick = .16 * tip;
+    p.weight = .36 * drift;
+    p.drive = .79 * drift;
     p.entry = u;
-    if (k == 1) {
-        double up = pulse(u, .02, .19, .37), coil = pulse(u, .25, .43, .59),
-               slap = pulse(u, .45, .60, .82);
-        p.lift = pulse(u, .07, .34, .67) - .12 * pulse(u, .59, .71, .84);
-        p.pitch = 1.25 * up - .72 * coil + .88 * slap - .24 * pulse(u, .73, .84, 1);
-        p.roll = sign * (.52 * up - .74 * coil + .46 * slap);
-        p.sweep = .75 * up - .85 * coil + .48 * slap;
-        p.flex = .70 * up - .94 * coil + .93 * pulse(u, .49, .59, .74);
-        p.kick = up - .84 * coil + 1.2 * slap;
-        p.drive = range(u, .06, .35) - range(u, .63, .94);
-        return 108;
-    }
-    if (k == 2) {
-        double arch = pulse(u, 0, .23, .54), plunge = pulse(u, .26, .57, 1);
-        p.lift = plunge - .56 * arch;
-        p.pitch = .74 * pulse(u, 0, .12, .24) - 1.49 * pulse(u, .19, .39, .57) + pulse(u, .55, .74, 1);
-        p.roll = sign * (.42 * arch - .62 * plunge);
-        p.flex =
-            .76 * pulse(u, 0, .16, .30) - .94 * pulse(u, .23, .37, .52) + .74 * pulse(u, .42, .59, .81);
-        p.sweep = -.68 * arch + .68 * plunge;
-        p.kick = -.62 * arch + .78 * plunge;
-        p.drive = range(u, 0, .21) - range(u, .57, .95);
-        return -135;
-    }
-    if (k == 3) {
-        double turn = 2 * pi * sweep(unit((u - .12) / .68)), first = pulse(u, .03, .42, .72),
-               second = pulse(u, .67, .82, 1);
-        p.lift = first + .29 * second;
-        p.pitch = .84 * pulse(u, 0, .20, .42) - .74 * pulse(u, .41, .56, .72) + .36 * second;
-        p.roll = sign * turn;
-        p.sweep = .41 * (1 - std::cos(turn)) - .31 * second;
-        p.flex = .46 * std::sin(turn + .78) * p.weight;
-        p.kick = .71 * pulse(u, .03, .15, .31) + .5 * second;
-        p.drive = first + .46 * second;
-        return 84;
-    }
-    double up = pulse(u, .07, .41, .76), down = pulse(u, .61, .79, 1);
-    double turn = pulse(u, .02, .22, .42) - pulse(u, .41, .61, .79), curl = pulse(u, .77, .89, 1);
-    p.lift = up - .38 * down;
-    p.pitch = .70 * turn + .37 * curl;
-    p.roll = sign * (.59 * turn - .28 * down);
-    p.flex = .61 * turn - .28 * curl;
-    p.sweep = .83 * up - .79 * down;
-    p.kick = .51 * turn;
-    p.weight = .51 * up + .31 * down;
-    p.drive = .92 * up + .51 * down;
-    return 76;
+    return 28;
 }
 } // namespace movement
 using namespace movement;
@@ -522,9 +473,10 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     load += ((s.react ? unit(stat.cpu) : 0) - load) * smooth;
     double dx = aim.x - pos.x;
     double turnDistance = chasing && !crossing ? 56 * scale : 2;
-    double desired = dx > turnDistance ? 1 : dx < -turnDistance ? 0 : (yaw >= .5 ? 1 : 0);
+    if (std::abs(dx) > turnDistance) turnGoal = dx > 0 ? 1 : 0;
+    double desired = turnGoal;
     constexpr double turnTime[] = {1.9, 1.65, 2.08, 1.60, 1.72, 2.16};
-    double change = dt / (chasing ? .68 : turnTime[k]);
+    double change = dt / (chasing ? .87 + .12 * (turnTime[k] - 1.6) : turnTime[k]);
     if (move < 0 || (yaw > 0 && yaw < 1)) yaw += std::clamp(desired - yaw, -change, change);
     double angle = pi * sweep(yaw);
     angle += .052 * std::sin(2 * angle);
@@ -577,11 +529,16 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
         stride *= mix(1., speed * scale / std::max(1., velocity), pose.drive);
     }
     if (chasing) {
-        double top = foodTime < 0 ? 640 : crossing ? 545 : 285;
-        double weight =
-            std::min(5 * dt, dt * top / distance) * (foodTime < 0 ? 1 : ease(foodTime / .52));
-        pos.x += dx * weight;
-        pos.y += dy * weight;
+        double top = foodTime < 0 ? 640 : crossing ? 545 : 385;
+        double room = heading > 0 ? r.x + r.w - pos.x : pos.x - r.x;
+        double bend = std::tanh(dy / (60 * scale) + (r.y + r.h * .5 - pos.y) / r.h);
+        auto v = chaseStroke(pursuit.x, pursuit.y, dx, dy, heading, desired ? 1 : -1, bank,
+                             room - 56 * scale, bend, scale, top,
+                             foodTime < 0 ? 1 : ease(foodTime / .48), dt);
+        pursuit = {v.x, v.y};
+        pos.x += v.x * dt;
+        pos.y += v.y * dt;
+        phase += dt * 3.7 * std::tanh(std::hypot(v.x, v.y) / 300);
     } else if (hold <= 0) {
         double step = std::min(distance, velocity * dt * stride);
         double horizontal = heading * std::abs(dx / distance) * step;
@@ -595,9 +552,9 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     pose.front = bank;
     pose.slip = bank * (desired > .5 ? 1 : -1) * (yaw > .5 ? -1 : 1);
     pose.power = 1 - (coast + .25 * bank) * (1 - pose.weight);
-    pose.curl = .22 * pitch;
+    pose.curl = .22 * pitch + bank * (k >= 4 ? .43 : .31) * heading * (desired ? 1 : -1) * (1 - pose.weight);
     pose.fin =
-        (.36 * pitch + (k >= 4 ? .10 : .35) * std::sin(phase - 1.6) + .22 * bank) * (1 - pose.weight);
+        (.36 * pitch + (k >= 4 ? .10 : .35) * std::sin(phase - 1.6) + .62 * bank) * (1 - pose.weight);
     pose.nod = k == 3 ? std::sin(age * .91) * (1 - pose.weight) : 0;
     double trim = chasing ? 0 : .05 * std::cos(age * .46) - .03 * std::sin(phase);
     double tilt = -heading * ((pitch + trim) * (1 - pose.weight) + pose.pitch);

@@ -42,7 +42,7 @@ extension MenuSheet {
       let level = Journey.milestones[w.nextStage]
       row(
         "evolution", w.pending ? tr("Evolve", "진화하기") : tr("Evolution", "진화"),
-        stageName(w.nextStage) + "  ·  Lv. \(level)", 244, 36, icon: "water.waves",
+        stageName(w.nextStage, w.species) + "  ·  Lv. \(level)", 244, 36, icon: "water.waves",
         highlight: w.pending
       ) { $0.app.showLog(1) }
       control("journalButton", MenuPage.journal.title, 17, 279, 149, 37, .button, symbol: "book") {
@@ -147,12 +147,12 @@ extension MenuSheet {
     case .whale:
       let subtitle =
         app.growing
-        ? stageName(w.stage) + "  ·  " + regionName(app.habitat) : tr("Growth off", "성장 꺼짐")
+        ? stageName(w.stage, w.species) + "  ·  " + regionName(app.habitat) : tr("Growth off", "성장 꺼짐")
       let wrap = app.growing && measure(subtitle, 12) > 164
       line(
         app.growing ? w.name : speciesName(app.kind), 20, wrap ? 56 : 62, 21, .bold, .white, 0, 164)
       if wrap {
-        line(stageName(w.stage), 21, 76, 12, .medium, rgb(0xd7efff), 0, 164)
+        line(stageName(w.stage, w.species), 21, 76, 12, .medium, rgb(0xd7efff), 0, 164)
         line(regionName(app.habitat), 21, 92, 12, .medium, rgb(0xd7efff), 0, 164)
       } else {
         line(subtitle, 21, 85, 12, .medium, rgb(0xd7efff), 0, 164)

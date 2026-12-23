@@ -199,10 +199,12 @@ struct Swimming {
     case 5: paddle = 0.125 * sin(phase - 0.90)
     default: paddle = 0.43 * stroke * sin(phase - 1.92) - 0.27 * coast
     }
-    let fin = 0.48 * slope + paddle + 0.23 * bank
+    // The inside fin catches water before the tail stock swings through.
+    let bend = bank * (kind >= 4 ? 0.43 : 0.31)
+    let fin = 0.48 * slope + paddle + 0.62 * bank
     return SwimStyle(
       front: bank, slip: slip * bank * (facingRight ? -1 : 1),
-      power: 1 + (stroke - 1) * free, curl: curl * free, fin: fin * free,
+      power: 1 + (stroke - 1) * free, curl: (curl + bend * heading * slip) * free, fin: fin * free,
       nod: nod * free)
   }
 }

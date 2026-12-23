@@ -49,13 +49,20 @@ Click **Feed · 4 pearls** to spend four pearls and give the active swimmer 15 X
 
 ## Choose a theme and a size
 
-| Calf | Juvenile | Adult | Elder | Mythic | Leviathan |
-| --- | --- | --- | --- | --- | --- |
-| Level 1 | 5 | 20 | 50 | 75 | 100 |
+Each species has its own markings and stage names. Your level and XP stay the same when you switch species.
 
-At the default size, your calf starts at 68 points wide. It beats its tail more often and takes shorter jumps. A fully grown Leviathan spans 168 points and glides with slower strokes.
+| Species | Lv. 1 | 5 | 20 | 50 | 75 | 100 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Humpback | Hum | Melody | Singer | Chorus | Anthem | Ocean Song |
+| Orca | Ink | Patch | Saddle | Scout | Leader | Eclipse |
+| Sperm whale | Click | Pulse | Diver | Echo | Sonar | Deep Echo |
+| Beluga | Flake | Frost | Pearl | Ice Bell | Moonbow | Aurora |
+| Great white | Pup | Grayback | Cutter | Hunter | Silver Fang | Riptide |
+| Whale shark | Speck | Freckle | Dapple | Stardust | Nebula | Galaxy |
 
-At level 20, choose **My whale → Growth → Evolve**, pick one of six themes, and click **Evolve into Adult**. This choice sets your whale’s markings. It can keep its Cosmic markings while visiting Coral Reef, for example. To change the markings later, open **My whale → Growth → Evolution**, choose **Current stage** and a new theme, then click **Apply theme**.
+At the default size, your calf starts at 68 points wide. It beats its tail more often and takes shorter jumps. A level 100 swimmer spans 168 points and glides with slower strokes.
+
+At level 20, choose **My whale → Growth → Evolve**, pick one of six themes, and click **Evolve into** followed by the stage name. This choice sets your whale’s markings. It can keep its Cosmic markings while visiting Coral Reef, for example. To change the markings later, open **My whale → Growth → Evolution**, choose **Current stage** and a new theme, then click **Apply theme**.
 
 To evolve on your own schedule, turn off **Auto-evolve** under **My whale → Edit**. You’ll keep earning XP while you wait. Under **Edit → More**, **Skip level-up and evolution effects** turns off sparkles and the celebratory move.
 

@@ -210,6 +210,7 @@ extension SwiftWhale {
     bait.chaseLimit = max(14, elapsed + distance / Bait.approachSpeed + 4)
   }
   func startChase() {
+    pursuit = CGPoint(x: speed * swimmingPose.heading, y: speed * sin(swimmingPose.inclination))
     chaseLink = transferToChase()
     screenIndex = screen(at: positionNow)
     sea = displays[screenIndex].safe
@@ -255,7 +256,7 @@ extension SwiftWhale {
     let u = limit(elapsed / 1.65, 0, 1)
     var alpha = smooth(elapsed / 0.18)
     if game == 5 {
-      let v = u * u * (2.45 - 1.45 * u)
+      let v = smooth(u)
       let arc = 22 * sin(.pi * u) * sin(.pi * u * 2)
       bait.point.x = bait.origin.x + (bait.destination.x - bait.origin.x) * smooth(u) + arc
       bait.point.y = bait.origin.y + (bait.destination.y - bait.origin.y) * v
@@ -265,8 +266,9 @@ extension SwiftWhale {
       bait.point = bait.destination
     }
     let drift = game == 6 ? t - bait.spawnTime : max(0, elapsed - 1.65)
-    bait.point.x += 14 * sin(drift * 1.6)
-    bait.point.y += 6 * sin(drift * 3)
+    let bob = game == 6 ? 1 : smooth(drift / 0.32)
+    bait.point.x += 14 * bob * sin(drift * 1.6)
+    bait.point.y += 6 * bob * sin(drift * 3)
     bait.draw(at: bait.point, time: elapsed, fade: alpha)
   }
   func mouth(_ p: CGPoint) -> CGPoint {

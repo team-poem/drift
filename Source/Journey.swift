@@ -54,7 +54,7 @@ struct WhaleProfile: Codable {
     let current = level
     return current == 100 ? nextXP : xp - Self.threshold(current)
   }
-  var nextStage: Int { min(Journey.stages.count - 1, stage + 1) }
+  var nextStage: Int { min(Journey.milestones.count - 1, stage + 1) }
   var pending: Bool {
     stage < nextStage && xp >= Self.threshold(Journey.milestones[nextStage])
   }
@@ -66,7 +66,6 @@ final class Journey {
   static let tokensPerPearl = 1_000
   static let catchXP = 12
   static let fullBonusCatches = 5
-  static let stages = ["Calf", "Juvenile", "Adult", "Elder", "Mythic", "Leviathan"]
   static let milestones = [1, 5, 20, 50, 75, 100]
   static let routes = ["Ocean", "Abyss", "Arctic", "Coral", "Cosmic", "Spectral"]
   static let creatures = [
@@ -153,7 +152,7 @@ final class Journey {
       let saved = try? PropertyListDecoder().decode(Log.self, from: data),
       saved.pod.indices.contains(saved.active),
       saved.pod.allSatisfy({ w in
-        (0...5).contains(w.species) && Self.stages.indices.contains(w.stage)
+        (0...5).contains(w.species) && Self.milestones.indices.contains(w.stage)
           && Self.routes.indices.contains(w.route) && w.xp >= 0 && w.totalTokens >= 0
           && (w.companion == -1 || Self.creatures.indices.contains(w.companion))
       })

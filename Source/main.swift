@@ -47,6 +47,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var displayLinks = [DisplayLink](), selectedLink = 0
   var sea = CGRect.zero, pass = Passage(), alignment = Alignment()
   var path = Array(repeating: CGPoint.zero, count: 4), gateDelta = CGPoint.zero
+  var turnDrift = 0.0
   var pathU = 1.0, roamAngle = 0.0, gateStage = 0, localLegs = 0, destination = -1
   var aligning = false, hasAlignment = false, guideY = 0.0, range = 0.0
   var calibration: Calibration?, settings: Settings?, popover: NSPopover?
@@ -74,6 +75,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var playStart = 0.0, clickDue = 0.0, hoverUntil = 0.0, loveUntil = 0.0, returnStart = 0.0,
     returnDuration = 1.0
   var look = 0.0, turnSign = 1.0, jumpHeight = 0.0, impactPoint = CGPoint.zero, impactSet = false
+  var pursuit = CGPoint.zero
   var lastCatch = CGPoint.zero, resultUntil = 0.0, chaseX = 0.0, chaseY = 0.0, heartUntil = 0.0
   var deadline = 0.0, finished = 0.0, focusMinutes = 25
   var sprayImage: CGImage?, sprayRect = CGRect.zero, spriteImage: CGImage?
@@ -96,16 +98,17 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     RunLoop.main.add(t, forMode: .common)
     return t
   }
-  var needsHighCadence: Bool { game == 2 || game == 4 || trick == 3 || swimmingPose.turning }
+  var needsHighCadence: Bool { game != 0 || trick != 0 || swimmingPose.turning || returnStart != 0
+      || abs(swimmingPose.slope) > (highCadence ? 0.12 : 0.22) }
   @objc func setCadence(_ fast: Bool) {
     highCadence = needsHighCadence
     let low =
       ProcessInfo.processInfo.isLowPowerModeEnabled
       || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let fps: Double = highCadence ? (low ? 30 : 60) : fast ? (low ? 18 : 30) : (low ? 10 : 18)
+    let fps: Double = highCadence ? (low ? 30 : 60) : fast ? (low ? 18 : 45) : (low ? 10 : 30)
     if timer?.isValid == true && timer?.timeInterval == 1 / fps { return }
     timer?.invalidate()
-    timer = repeating(1 / fps, #selector(frame(_:)), tolerance: 0.003)
+    timer = repeating(1 / fps, #selector(frame(_:)), tolerance: highCadence ? 0.0005 : 0.002)
   }
   @objc func monitor() {
     meter?.invalidate()

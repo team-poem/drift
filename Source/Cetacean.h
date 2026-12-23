@@ -140,7 +140,8 @@ static void whaleFlipper(Pixel *a, LifeArt art, int kind, int sign, double side,
                          double head, double radius, double beat, Breach pose, SwimStyle swim) {
     const double reach[] = {36, 16, 13, 14};
     const double span[] = {43, 32, 29, 29};
-    double scale = 1 - .31 * art.youth + .09 * art.age;
+    const double growth[] = {.26, .08, .12, .04};
+    double scale = 1 - .31 * art.youth + (.09 + (growth[kind] - .09) * side) * art.age;
     double sweep = pose.sweep * 4 + swim.fin * (kind == 0 ? -4 : 4);
     double bank = sign * (sin(pose.roll) * side + .38 * swim.slip);
     double tilt = cos(pose.roll);
@@ -385,8 +386,7 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
                 dot(a, col, y, c);
         }
     }
-    if (art.count)
-        lifeSpots(a, art, kind, side, bank, head, tail, tops, bottoms);
+    lifeSpots(a, art, kind, side, bank, head, tail, tops, bottoms);
     if (kind == 0 && tilt > .6) {
         for (int i = 0; i < 4; i++) {
             int x = round(head - (25 - 4 * i) * side);

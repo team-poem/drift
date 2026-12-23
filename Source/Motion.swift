@@ -71,6 +71,7 @@ extension SwiftWhale {
       dt * ageTempo(lookState.stage) * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2)
       * sqrt(rate)
       * (1 - 0.62 * look)
+    if game == 5 { phase += dt * 3.7 * tanh(hypot(pursuit.x, pursuit.y) / 300) }
     let thrust = game == 0 && trick == 0 ? swimmingPose.propulsion(phase) : 1
     speed += (desired() * thrust - speed) * min(1, dt * 3)
     if game == 1 { step *= 1 - 0.78 * smooth(elapsed / 0.25) * smooth((3 - elapsed) / 0.35) }
@@ -97,6 +98,10 @@ extension SwiftWhale {
     if !usesFixedPath && !chasing {
       p = roam(step)
       p.y += bob * 0.46
+      if gateStage != 2 {
+        let room = tanh((sea.midY - p.y) / 120 + 0.72)
+        p.y += 26 * scale * room * swimmingPose.bank * swimmingPose.bank
+      }
     } else if !chasing && next >= 0 && !entering {
       p = swim(step, bob: bob)
     }

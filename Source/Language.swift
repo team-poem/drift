@@ -24,7 +24,9 @@ enum DriftLanguage {
 func speciesName(_ index: Int) -> String { local(species[index]) }
 func regionName(_ index: Int) -> String { local(Journey.regions[index]) }
 func creatureName(_ index: Int) -> String { local(Journey.creatures[index]) }
-func stageName(_ index: Int) -> String { local(Journey.stages[index]) }
+func stageName(_ index: Int, _ kind: Int) -> String {
+  String(cString: growthTitle(Int32(kind), Int32(index), DriftLanguage.korean ? 1 : 0))
+}
 func seaName(_ index: Int) -> String { local(Journey.routes[index]) }
 func local(_ value: String) -> String {
   guard DriftLanguage.korean else { return value }
@@ -41,7 +43,6 @@ private let koreanNames: [String: String] = [
   "Humpback": "혹등고래", "Orca": "범고래", "Sperm whale": "향유고래", "Beluga": "벨루가",
   "Great white": "백상아리", "Whale shark": "고래상어",
   "Calf": "새끼", "Juvenile": "유년기", "Adult": "성체", "Elder": "엘더", "Mythic": "신화",
-  "Leviathan": "리바이어던",
   "Ocean": "대양", "Abyss": "심연", "Arctic": "북극", "Coral": "산호", "Cosmic": "우주", "Spectral": "유령",
   "Shallow Waters": "얕은 바다", "Coral Reef": "산호초", "Open Ocean": "대양", "Frozen Sea": "얼어붙은 바다",
   "Midnight Zone": "심해", "Hydrothermal Vents": "열수 분출구", "Astral Ocean": "별빛 바다",

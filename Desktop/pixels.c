@@ -2,8 +2,11 @@
 #include "../Source/Whale.h"
 #include "../Source/Companion.h"
 
-void leap_pose(Pose *p, double time, int high, int sign) {
-    Breach b = breachPose(time, high, sign);
+const char *growth_title(int kind, int stage, int korean) {
+    return growthTitle(kind, stage, korean);
+}
+void leap_pose(Pose *p, int kind, double time, int high, int sign) {
+    Breach b = high ? signatureB(kind, time, sign) : breachPose(time, 0, sign);
     p->lift = b.lift;
     p->pitch = b.pitch;
     p->roll = b.roll;
@@ -15,8 +18,15 @@ void leap_pose(Pose *p, double time, int high, int sign) {
     p->drive = b.drive;
     p->entry = b.entry;
 }
+LocalPath companion_path(int id, double time, double phase) {
+    BuddyPath p = buddyPath(id, time, phase);
+    return (LocalPath){p.arc, p.reach, p.tilt};
+}
 void companion(Pixel *image, int index, double phase, double heading) {
     drawTurningBuddy(image, index, phase, heading);
+}
+void wake(Pixel *image, int kind, double u, double pitch) {
+    signatureWake(image, kind, u, pitch);
 }
 void spray(Pixel *image, double impact, int big) {
     splash(image, impact, big);

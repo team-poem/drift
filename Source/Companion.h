@@ -2,6 +2,38 @@
 // Include after Whale.h. The guide uses the left profile. Swimmers can turn towards the viewer.
 enum { BuddyWidth = 40, BuddyHeight = 28 };
 
+typedef struct { double arc, reach, tilt; } BuddyPath;
+
+// Paths are local to the school. The leader always supplies the translation.
+static BuddyPath buddyPath(int id, double t, double phase) {
+    switch (id) {
+    case 0: {  // Rise on a bell contraction, then sink slowly.
+        return (BuddyPath){-0.12 * sin(phase) + 0.10 * cos(t), 0.08 * sin(0.92 * t), 0.09 * cos(t)};
+    }
+    case 1: {
+        double paddle = sin(phase) + 0.26 * sin(2 * phase);
+        return (BuddyPath){0.15 * sin(0.86 * t) + 0.04 * paddle, 0.09 * cos(1.27 * t), 0.11 * paddle};
+    }
+    case 2: {
+        return (BuddyPath){0.27 * sin(0.74 * t), 0.16 * cos(1.17 * t), 0.16 * sin(1.17 * t)};
+    }
+    case 3: {
+        double dart = pow(0.5 + 0.5 * sin(1.56 * t), 4);
+        return (BuddyPath){0.15 * sin(1.12 * t) - 0.21 * dart, 0.16 * dart, 0.16 * cos(2.1 * t)};
+    }
+    case 4: {
+        double jet = pow(0.5 + 0.5 * cos(1.37 * t), 3);
+        return (BuddyPath){0.22 * jet - 0.11 * sin(0.89 * t), -0.16 * jet, -0.17 * sin(1.37 * t)};
+    }
+    case 5: {
+        return (BuddyPath){0.20 * cos(0.79 * t), 0.13 * sin(1.21 * t), 0.13 * cos(1.21 * t)};
+    }
+    default: {
+        return (BuddyPath){0.16 * cos(1.13 * t), 0.12 * sin(1.13 * t), 0.15 * sin(1.13 * t)};
+    }
+    }
+}
+
 static void buddyDot(Pixel *p, int x, int y, Pixel color) {
     if (x >= 0 && y >= 0 && x < BuddyWidth && y < BuddyHeight)
         p[y * BuddyWidth + x] = 0xff000000 | color;

@@ -97,6 +97,7 @@ bool Swim::startGame(State &s, int id) {
     sleeping = hold = keyTime = 0;
     score = 0;
     game = id;
+    pursuit = {velocity * (yaw > .5 ? 1 : -1), -velocity * std::sin(pitch)};
     remaining = 20;
     if (id == 6) spawnPrey(pos);
     notify(s.play());
@@ -221,6 +222,7 @@ void Swim::playStep(State &s, double dt) {
         double shift = (origin.x > mid ? -1 : 1) * std::min(300., .28 * r.w) * (.42 + .58 * roll());
         double size = std::max(1., scale);
         landing = inset({origin.x + shift, r.y + (.47 + .28 * roll()) * r.h}, r, 120 * size, 70 * size);
+        pursuit = {velocity * (yaw > .5 ? 1 : -1), -velocity * std::sin(pitch)};
         foodTime = 0;
         dt = std::min(dt, .1); // queued during the preceding frame, starts now
         Rect here = screens[screen];
@@ -237,7 +239,7 @@ void Swim::playStep(State &s, double dt) {
         }
         double u = unit(foodTime / 1.65);
         foodX = mix(origin.x, landing.x, ease(u)) + 22 * std::sin(pi * u) * std::sin(2 * pi * u);
-        foodY = mix(origin.y, landing.y, u * u * (2.45 - 1.45 * u));
+        foodY = mix(origin.y, landing.y, ease(u));
         preyAge = std::max(0., foodTime - 1.65);
     } else if (game == 6) {
         preyAge += dt;
@@ -245,8 +247,9 @@ void Swim::playStep(State &s, double dt) {
         foodY = landing.y;
     } else
         return;
-    foodX += 14 * std::sin(preyAge * 1.6);
-    foodY += 6 * std::sin(preyAge * 3);
+    double bob = game == 6 ? 1 : ease(preyAge / .32);
+    foodX += 14 * bob * std::sin(preyAge * 1.6);
+    foodY += 6 * bob * std::sin(preyAge * 3);
     paintPrey(food, s.grow ? s.region : 0, age, game == 6, foodTime >= 0 && bonus);
     food.visible = true;
     food.x = int(std::round(foodX)) - food.image.w / 2;

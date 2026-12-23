@@ -54,7 +54,7 @@ func actionSplash(_ kind: Int, _ signature: Bool) -> Bool {
 }
 
 // Blend changes of speed into path traversal, so the animal never teleports
-// when its move ends. The orca slows down to pivot over its tail.
+// when its move ends. The orca slows down to anchor its chest.
 func actionStride(
   _ kind: Int, _ pose: Breach, _ signature: Bool, _ speed: Double, _ base: Double
 ) -> Double {
@@ -74,112 +74,44 @@ func actionStride(
 func actionPose(_ kind: Int, _ elapsed: Double, _ sign: Double, _ signature: Bool) -> Breach {
   if signature { return signaturePose(kind, elapsed, sign) }
   switch kind {
-  case 4: return sharkLeap(elapsed, high: false)
-  case 5: return sweepPose(elapsed, sign: sign, full: false)
+  case 4: return sharkLeap(elapsed)
+  case 5: return sweepPose(elapsed, sign: sign)
   default: return breachPose(elapsed, 0, 1)
   }
 }
 
 func signaturePose(_ kind: Int, _ elapsed: Double, _ sign: Double) -> Breach {
-  let u = min(1, max(0, elapsed / signatureDuration(kind)))
-  let bank = sign < 0 ? -1.0 : 1.0
-  var pose = Breach()
-  pose.entry = u
-  pose.impact = -1
-  switch kind {
-  case 1:
-    // The shoulders crest first. Hold the flukes high, then whip them down
-    // through the surface as the chest rebounds.
-    let launch = pulseB(u, 0.02, 0.19, 0.37)
-    let coil = pulseB(u, 0.25, 0.43, 0.59)
-    let slap = pulseB(u, 0.45, 0.60, 0.82)
-    let settle = pulseB(u, 0.73, 0.84, 1)
-    pose.weight = betweenB(u, 0, 0.21) - betweenB(u, 0.70, 1)
-    pose.drive = betweenB(u, 0.06, 0.35) - betweenB(u, 0.63, 0.94)
-    pose.lift =
-      pulseB(u, 0.07, 0.34, 0.67) - 0.085 * pulseB(u, 0, 0.08, 0.16)
-      - 0.12 * pulseB(u, 0.59, 0.71, 0.84) + 0.048 * settle
-    pose.pitch = 1.25 * launch - 0.72 * coil + 0.88 * slap - 0.24 * settle
-    pose.roll = bank * (0.52 * launch - 0.74 * coil + 0.46 * slap)
-    pose.sweep = 0.75 * launch - 0.85 * coil + 0.48 * slap
-    pose.flex = 0.70 * launch - 0.94 * coil + 0.93 * pulseB(u, 0.49, 0.59, 0.74) - 0.28 * settle
-    pose.kick = pulseB(u, 0.03, 0.14, 0.28) - 0.84 * coil + 1.2 * pulseB(u, 0.50, 0.60, 0.77)
-  case 2:
-    // Arch the back before lifting the flukes. A long, shallow recovery follows
-    // the steep downward stroke. The controller applies the sign of the dive.
-    let arch = pulseB(u, 0, 0.23, 0.54)
-    let plunge = pulseB(u, 0.26, 0.57, 1)
-    pose.weight = betweenB(u, 0, 0.22) - betweenB(u, 0.64, 1)
-    pose.drive = betweenB(u, 0, 0.21) - betweenB(u, 0.57, 0.95)
-    pose.lift = plunge - 0.56 * arch
-    pose.pitch =
-      -0.74 * pulseB(u, 0, 0.12, 0.24) + 1.49 * pulseB(u, 0.19, 0.39, 0.57)
-      - 1.00 * pulseB(u, 0.55, 0.74, 1)
-    pose.roll = bank * (0.42 * arch - 0.62 * plunge)
-    pose.flex =
-      0.76 * pulseB(u, 0, 0.16, 0.30) - 0.94 * pulseB(u, 0.23, 0.37, 0.52)
-      + 0.74 * pulseB(u, 0.42, 0.59, 0.81)
-    pose.sweep = -0.68 * arch + 0.68 * plunge
-    pose.kick = -0.62 * arch + 0.78 * pulseB(u, 0.40, 0.52, 0.75)
-  case 3:
-    // A slight second rise follows the roll as the far flipper comes back into view.
-    let turn = 2 * Double.pi * Swimming.sweep((u - 0.12) / 0.68)
-    let first = pulseB(u, 0.03, 0.42, 0.72)
-    let second = pulseB(u, 0.67, 0.82, 1)
-    pose.weight = betweenB(u, 0, 0.23) - betweenB(u, 0.73, 1)
-    pose.drive = first + 0.46 * second
-    pose.lift = first + 0.29 * second
-    pose.pitch =
-      0.84 * pulseB(u, 0, 0.20, 0.42) - 0.74 * pulseB(u, 0.41, 0.56, 0.72)
-      + 0.36 * pulseB(u, 0.68, 0.76, 0.83) - 0.32 * pulseB(u, 0.80, 0.90, 1)
-    pose.roll = bank * turn
-    pose.sweep = 0.41 * (1 - cos(turn)) - 0.31 * second
-    pose.flex = 0.46 * sin(turn + 0.78) * pose.weight
-    pose.kick = 0.71 * pulseB(u, 0.03, 0.15, 0.31) + 0.5 * second
-  case 4: return sharkLeap(elapsed, high: true)
-  case 5: return sweepPose(elapsed, sign: sign, full: true)
-  default: return breachPose(elapsed, 1, sign)
-  }
+  var pose = signatureB(Int32(kind), elapsed, sign)
+  // Motion applies the signed jump height to both lift and pitch.
+  if kind == 2 { pose.pitch = -pose.pitch }
   return pose
 }
 
 // Reuse the whale's continuous takeoff and landing curves with a shorter flight,
 // a straighter spine and a nose angle that follows the tangent of the arc.
-private func sharkLeap(_ elapsed: Double, high: Bool) -> Breach {
-  let launch = high ? 0.56 : 0.34
-  let flight = high ? 1.13 : 0.76
+private func sharkLeap(_ elapsed: Double) -> Breach {
+  let launch = 0.34
+  let flight = 0.76
   let u = (elapsed - launch) / flight
   let water = betweenB(u, -launch / flight, 0) - betweenB(u, 1, 1.44)
   let lift = flightLift(u, launch / flight)
-  let amplitude = high ? 3.55 : 1.94
+  let amplitude = 1.94
   let nose = atan(amplitude * (1 - 2 * u)) * water
   return Breach(
     lift: lift,
-    pitch: nose - (high ? 0.22 : 0.11) * pulseB(u, -0.44, -0.31, -0.15)
+    pitch: nose - 0.11 * pulseB(u, -0.44, -0.31, -0.15)
       + 0.16 * pulseB(u, 1.33, 1.50, 1.72),
-    roll: (high ? 0.40 : 0.07) * pulseB(u, 0.05, 0.53, 0.96),
-    flex: -(high ? 0.62 : 0.18) * pulseB(u, 0.05, 0.52, 0.90),
+    roll: 0.07 * pulseB(u, 0.05, 0.53, 0.96),
+    flex: -0.18 * pulseB(u, 0.05, 0.52, 0.90),
     sweep: -0.3 * water,
     kick: pulseB(u, -0.41, -0.08, 0.17) - 0.45 * pulseB(u, 0.98, 1.16, 1.52),
     weight: water, impact: elapsed - launch - flight,
     drive: betweenB(u, -launch / flight, 0.02) - betweenB(u, 0.94, 1.6), entry: u)
 }
 
-private func sweepPose(_ elapsed: Double, sign: Double, full: Bool) -> Breach {
-  let u = min(1, max(0, elapsed / actionDuration(5, full)))
+private func sweepPose(_ elapsed: Double, sign: Double) -> Breach {
+  let u = min(1, max(0, elapsed / actionDuration(5, false)))
   let bank = sign < 0 ? -1.0 : 1.0
-  if full {
-    let up = pulseB(u, 0.07, 0.41, 0.76)
-    let down = pulseB(u, 0.61, 0.79, 1)
-    let turn = pulseB(u, 0.02, 0.22, 0.42) - pulseB(u, 0.41, 0.61, 0.79)
-    let curl = pulseB(u, 0.77, 0.89, 1)
-    return Breach(
-      lift: up - 0.38 * down, pitch: 0.70 * turn + 0.37 * curl,
-      roll: bank * (0.59 * turn - 0.28 * down),
-      flex: 0.61 * turn - 0.28 * curl, sweep: 0.83 * up - 0.79 * down,
-      kick: 0.51 * turn, weight: 0.51 * up + 0.31 * down,
-      impact: -1, drive: 0.92 * up + 0.51 * down, entry: u)
-  }
   let drift = pulseB(u, 0, 0.53, 1)
   let tip = pulseB(u, 0, 0.23, 0.51) - pulseB(u, 0.50, 0.73, 1)
   return Breach(
@@ -283,7 +215,8 @@ func signatureEffects(_ pixels: UnsafeMutablePointer<Pixel>, _ kind: Int, _ elap
     }
     let coil = signaturePose(1, 1.42, 1)
     let slap = signaturePose(1, 1.98, 1)
-    precondition(coil.pitch < -0.60 && slap.pitch > 0.80 && slap.kick > 1)
+    precondition(coil.pitch < -0.58 && slap.pitch > 0.28 && slap.pitch < 0.40 && slap.kick > 1)
+    precondition(coil.flex < -1 && slap.flex > 0.9)
     precondition(signatureHeight(2) < 0 && signaturePose(2, 1.65, 1).pitch > 1.40)
     precondition(
       sin(signaturePose(3, 1.18, 1).roll) > 0.7 && sin(signaturePose(3, 2.24, 1).roll) < -0.7)

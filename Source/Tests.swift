@@ -99,7 +99,107 @@
       print("Six cruising rhythms passed at low, normal and high CPU loads.")
     }
 
+    // Sample the same run at both power settings. The mouth should coast
+    // into the target without a final position snap or a rebound.
+    private func testApproach() {
+      let swim = SwiftWhale()
+      let rect = CGRect(x: 0, y: 0, width: 1280, height: 720)
+      swim.displays = [Display(frame: rect, safe: rect)]
+      swim.sea = rect
+      swim.game = 5
+      swim.kind = 1
+      swim.right = true
+      swim.swimmingPose = Swimming(right: true)
+      swim.speed = 36
+      precondition(swim.needsHighCadence)
+      let target = CGPoint(x: 944, y: 490)
+      var arrivals = [Double]()
+      for fps in [30, 60] {
+        swim.positionNow = CGPoint(x: 192, y: 180)
+        swim.startChase()
+        let dt = 1 / Double(fps)
+        var peak = 0.0
+        var last = swim.pursuit
+        var arrived = false
+        for i in 1...(fps * 5) {
+          let age = Double(i) * dt
+          swim.follow(target, age: age, dt: dt)
+          let v = swim.pursuit
+          peak = max(peak, hypot(v.x, v.y))
+          precondition(hypot(v.x - last.x, v.y - last.y) < 1500 * dt)
+          precondition(swim.chaseX <= target.x - 43 + 0.5 && swim.chaseY <= target.y + 0.5)
+          if !arrived && hypot(swim.chaseX + 43 - target.x, swim.chaseY - target.y) < 20 {
+            arrivals.append(age)
+            arrived = true
+          }
+          last = v
+        }
+        precondition(arrived && peak > 340 && peak <= Bait.approachSpeed && hypot(last.x, last.y) < 1)
+      }
+      precondition(abs(arrivals[0] - arrivals[1]) < 0.06)
+      for kind in 0..<6 {
+        for initial in [true, false] {
+          swim.kind = kind
+          swim.right = initial
+          swim.swimmingPose = Swimming(right: initial)
+          swim.positionNow = CGPoint(x: initial ? 1040 : 240, y: 280)
+          swim.startChase()
+          let food = CGPoint(x: initial ? 240 : 1040, y: 490)
+          var arc = 0.0
+          for frame in 0..<300 {
+            let dt = 1.0 / 60
+            let prior = swim.chaseX
+            let heading = swim.swimmingPose.heading
+            swim.swimmingPose.beat(age: Double(frame) * dt, dt: dt, species: kind, load: 0.3)
+            swim.follow(food, age: Double(frame) * dt, dt: dt)
+            if abs(food.x - prior) > 60 {
+              precondition((swim.chaseX - prior) * heading >= -0.0001)
+            }
+            if abs(heading) < 0.12 { arc = max(arc, abs(swim.chaseY - 280)) }
+            swim.swimmingPose.steer(right: swim.right, angle: 0, dt: dt, chasing: true, leaping: false)
+          }
+          precondition(arc > 5 && abs(swim.chaseX + swim.swimmingPose.heading * (kind >= 4 ? 46 : 43) - food.x) < 1)
+        }
+      }
+      print("Bait acceleration, braking and arrival timing passed at 30 and 60 fps.")
+    }
+
+    private func testFreeArc() {
+      for initial in [true, false] {
+        let swim = SwiftWhale()
+        swim.sea = CGRect(x: 0, y: 0, width: 1200, height: 700)
+        swim.right = initial
+        swim.swimmingPose = Swimming(right: initial)
+        swim.speed = 60
+        swim.pathU = 0
+        let sign = initial ? 1.0 : -1.0
+        swim.path = [0.0, 120, 240, 360].map { CGPoint(x: 600 - sign * $0, y: 350) }
+        var p = swim.path[0]
+        var radius = 0.0
+        for _ in 0..<240 {
+          let q = swim.roam(1.0 / 60)
+          let dx = q.x - p.x
+          precondition(dx * swim.swimmingPose.heading >= -0.0001 && abs(dx) <= 1.13)
+          radius = max(radius, (q.x - 600) * sign)
+          swim.swimmingPose.steer(right: swim.right, angle: 0, dt: 1.0 / 60, chasing: false, leaping: false)
+          p = q
+        }
+        precondition(radius > 12 && radius <= 36 && swim.turnDrift == 0 && swim.pathU > 0.2)
+      }
+    }
+
     func testSwimming() {
+      testFreeArc()
+      testApproach()
+      for language in 0...1 {
+        var names = Set<String>()
+        for kind in 0..<6 {
+          for stage in Journey.milestones.indices {
+            let name = String(cString: growthTitle(Int32(kind), Int32(stage), Int32(language)))
+            precondition(!name.isEmpty && names.insert(name).inserted)
+          }
+        }
+      }
       testCruise()
       testSignatures()
       testTurns()
@@ -257,6 +357,7 @@
       var prev = path[3]
       for _ in 0..<30000 {
         let pt = roam(1.0 / 30)
+        swimmingPose.steer(right: right, angle: roamAngle, dt: 1 / 30, chasing: false, leaping: false)
         precondition(
           hypot(pt.x - prev.x, pt.y - prev.y) < 3
             && displays.contains { $0.frame.insetBy(dx: -1, dy: -1).contains(pt) })

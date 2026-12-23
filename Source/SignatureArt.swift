@@ -288,14 +288,14 @@ func signatureArt(_ kind: Int, _ elapsed: Double, _ phase: Double) -> CGImage? {
   guard (0..<6).contains(kind), elapsed > 0, elapsed < signatureDuration(kind) else { return nil }
   let u = elapsed / signatureDuration(kind)
   switch kind {
-  case 0: guard elapsed > 0.41 && elapsed < 1.45 else { return nil }
+  case 0: guard elapsed > 0.41 && u < 0.69 else { return nil }
   case 1:
-    guard (elapsed > 0.13 && elapsed < 1.17) || (elapsed > 1.87 && elapsed < 2.91) else {
+    guard elapsed > 0.13 && elapsed < 2.91 else {
       return nil
     }
   case 2: guard u > 0.17 && u < 0.77 else { return nil }
   case 3: guard u > 0.025 && u < 0.95 else { return nil }
-  case 4: guard elapsed > 0.06 && elapsed < 1.50 else { return nil }
+  case 4: guard elapsed > 0.06 && elapsed < 1.70 else { return nil }
   default: guard u > 0.02 && u < 0.98 else { return nil }
   }
   let width = Water.width
@@ -304,6 +304,7 @@ func signatureArt(_ kind: Int, _ elapsed: Double, _ phase: Double) -> CGImage? {
   var data = Data(count: width * height * 4)
   data.withUnsafeMutableBytes { raw in
     let water = Water(pixels: raw.bindMemory(to: Pixel.self))
+    signatureWake(water.pixels.baseAddress, Int32(kind), u, kind == 2 ? -pose.pitch : pose.pitch)
     switch kind {
     case 0:
       water.spray(elapsed - 0.41, x: 23, y: 36 + 24 * max(0, pose.lift), size: 0.64, ripples: false)

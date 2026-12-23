@@ -149,7 +149,7 @@ case Page::Evolution: {
     blit(im, sea.pixels.data(), sea.w, sea.h, panelW / 2, 116);
     c.text(t("Preview", "미리보기") + "   ·   Lv. " + to_string(milestones[previewStage]), 18, 65, 151,
            22, 12, mint, true);
-    c.text(stageLabel(previewStage), 17, 89, 151, 34, 21, white, true);
+    c.text(stageLabel(previewStage), 17, 89, 151, 34, 18, white, true);
     c.text(themeLabel(previewTheme) + "   ·   " + to_string(growthWidths[previewStage]) + " px", 18,
            126, 151, 23, 13, 0xc5e5f2);
     portrait(im, look, 260, 112, growthWidths[previewStage] / 97.);
@@ -280,7 +280,7 @@ case Page::Pod: {
     portrait(im, p, 184, 130, 1.48);
     c.text(p.name, 18, 174, 332, 30, 20, c.ink, true, 1);
     c.foot("Lv. " + to_string(p.level()) + "   ·   " + species(p.species) + "   ·   " +
-               stageLabel(p.stage()) + "   ·   " + themeLabel(p.route),
+               stageLabel(p.stage(), p.species) + "   ·   " + themeLabel(p.route),
            203);
     c.button(active ? 0 : SelectWhale, active ? t("Active", "키우는 중") : t("Make active", "키우기"),
              14, 240, 166, 41, !active);

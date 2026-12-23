@@ -531,7 +531,7 @@ bool App::quitting() const {
     return p->quit;
 }
 int App::fps() const {
-    return hidden() || suspended() ? 1 : p->s.eco ? 24 : 48;
+    return hidden() || suspended() ? 1 : p->s.eco ? 24 : 60;
 }
 const Surface &App::whale() const {
     return p->swim.body;

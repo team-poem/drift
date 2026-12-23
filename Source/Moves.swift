@@ -256,7 +256,7 @@ extension SwiftWhale {
     companionPitch += (aim - companionPitch) * (first ? 1 : 1 - exp(-dt * 16))
     let age = t - start + 1.7
     let active = leap || trick == 3 || swimmingPose.turning || companionPose.bank > 0.01
-    let interval = active ? 1.0 / 32 : 0.11
+    let interval = quietPod ? 0.11 : active || game == 5 ? 0.015 : 0.032
     if first || t - companionAt >= interval || right != companionFacing {
       let dt = first ? 0 : limit(t - companionAt, 0, 0.20)
       companionAt = t

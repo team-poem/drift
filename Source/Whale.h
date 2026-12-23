@@ -151,9 +151,8 @@ static void drawMaskedWhale(Pixel *a, double t, int school, double spray, int sk
         dorsal(ink, {50, 25}, {58, 19}, {66, 18}, {63, 22}, {67, 28});
         dorsal(mid, {53, 24}, {59, 20}, {64, 19}, {61, 22}, {64, 26});
     }
+    mantle(a, art, kind, head, side, tilt, dorsalLift, t);
 #undef dorsal
-    if (art.stage >= 4)
-        lifeCrest(a, art, head, side, t, bank);
     int visible = tilt >= 0 ? 1 : -1;
     whaleFlipper(a, art, kind, -visible, side, front, head, radius, b, pose, swim);
     // At the side of a roll, both roots disappear behind the rib cage.

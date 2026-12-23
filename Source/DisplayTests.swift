@@ -168,9 +168,12 @@
         app.sea = cycle[from].safe
         app.chaseX = app.sea.width / 2
         app.chaseY = app.sea.height / 2
+        app.pursuit = .zero
         var passed = Set<String>()
         for frame in 0..<480 {
           app.follow(app.bait.destination, age: Double(frame) / 30, dt: 1 / 30)
+          app.swimmingPose.steer(
+            right: app.right, angle: 0, dt: 1 / 30, chasing: true, leaping: false)
           if let transfer = app.chaseLink { passed.insert(transfer.link.key) }
         }
         precondition(passed.count == 2 && app.screenIndex == goal && app.chaseLink == nil)

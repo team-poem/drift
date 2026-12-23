@@ -270,8 +270,7 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
         dot(a, round(dx - side), round(dy + 11), ice);
         dot(a, round(dx + 4 * side), round(dy + 5), ice);
     }
-    if (art.stage >= 4)
-        lifeCrest(a, art, head, side, t, bank * side);
+    mantle(a, art, kind, head, side, cos(bank), dorsalOffset.y, t);
     double fin =
         swim.fin + pose.sweep * .42 + .36 * cos(t - .3) * (1 - cruise) + stroke.fin * cruise;
     sharkPectoral(a, art, spotted, head, side, front, fin, bank, -1, radius);
@@ -352,8 +351,7 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
                 dot(a, col, y, c);
         }
     }
-    if (art.count && side > .12)
-        lifeSpots(a, art, kind, side, bank * side, head, tail, tops, bottoms);
+    lifeSpots(a, art, kind, side, bank * side, head, tail, tops, bottoms);
     // Each slit opens slightly later than the one in front of it.
     if (side > .08)
         for (int i = 0; i < 5; i++) {
