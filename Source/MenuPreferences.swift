@@ -138,12 +138,13 @@ extension MenuSheet {
     case .edit: editControls()
     case .general: generalControls()
     case .sources:
-      link(tr("Details", "연결 방법")) { $0.app.showLog(4) }
       for (i, key) in AIUsage.providers.enumerated() {
         let on = app.sources.contains(key)
         let name = key == "Other" ? tr("Other tools", "기타 도구") : local(key)
-        let value = app.growing ? onOff(on) : tr("Paused", "일시 정지")
-        row(key, name, value, 76 + 40 * Double(i), 40, arrow: "", enabled: app.growing) {
+        let status = app.usage[key]?.link ?? .checking
+        let value = app.growing ? (on ? status.title : onOff(false)) : tr("Paused", "일시 정지")
+        row(key, key == "Copilot" ? "Copilot · CLI / VS Code" : name, value, 64 + 32 * Double(i), 32,
+            arrow: on ? "checkmark" : "", highlight: on && status == .connected, enabled: app.growing) {
           $0.app.setSource(key, !on)
         }
       }
@@ -151,7 +152,7 @@ extension MenuSheet {
         control("startGrowth", startTitle, 17, 278, 310, 38, .primary) { $0.startGrowth() }
       } else {
         control(
-          "bridge", tr("Connect Cursor and other tools", "Cursor와 기타 도구 연결 방법"), 17, 270, 310, 32,
+          "bridge", tr("Connection details", "도구별 연결 정보"), 17, 277, 310, 32,
           .button
         ) { $0.app.showLog(4) }
       }
@@ -247,7 +248,7 @@ extension MenuSheet {
       if app.growing { line(tr("Name", "이름"), 21, 71, 13, .medium, ink) }
       for i in 0..<6 { divider(88 + 34 * Double(i)) }
     case .sources:
-      for i in 0..<4 { divider(96 + Double(i) * 40) }
+      for i in 0..<6 { divider(80 + Double(i) * 32) }
       if app.growing {
         hint(tr("Usage counts stay on your Mac.", "선택한 도구의 사용량을 이 Mac에만 기록해요."), 316)
       }

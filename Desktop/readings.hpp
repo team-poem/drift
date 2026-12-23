@@ -9,12 +9,12 @@ namespace drift {
 inline std::uint64_t total(const Counts &a) {
     return std::accumulate(a.begin(), a.end(), std::uint64_t{0});
 }
-inline unsigned mealSource(std::uint64_t today, const Counts &fresh, int every) {
+inline unsigned mealSource(std::uint64_t today, const Counts &fresh, int every, unsigned enabled = 31) {
     if (every <= 0) return 0;
     unsigned bit = 0;
     for (size_t i = 0; i < fresh.size(); ++i) {
         auto next = today + fresh[i];
-        if (next / every != today / every) bit = 1u << std::min<size_t>(i, 4);
+        if (next / every != today / every) bit = (enabled & (1u << i)) ? 1u << i : 16u;
         today = next;
     }
     return bit;

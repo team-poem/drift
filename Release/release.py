@@ -105,6 +105,14 @@ def snapshot(src, commit=None):
     if cache.is_file():
         (src / "build").mkdir()
         shutil.copyfile(cache, src / "build" / cache.name)
+    # Docker checks every cached dependency against the pinned digests.
+    for name in ("sqlite-amalgamation-3510300.zip", "nlohmann/json.hpp", "monocypher.c",
+                 "monocypher.h", "monocypher-ed25519.c", "monocypher-ed25519.h"):
+        cached = ROOT / "build/include" / name
+        if cached.is_file():
+            target = src / "build/include" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(cached, target)
 
 
 def build_all(src, work):

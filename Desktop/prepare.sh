@@ -2,6 +2,7 @@
 # The JSON parser is header-only. Keep the checked copy outside the source tree.
 set -eu
 cd "$(dirname "$0")"
+sh sqlite_prepare.sh "${INCLUDE:-../build/include}"
 sh update_prepare.sh "${INCLUDE:-../build/include}"
 dest=${INCLUDE:-../build/include}/nlohmann
 mkdir -p "$dest"

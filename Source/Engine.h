@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import "AgentStore.h"
 #import "Whale.h"
 #import "Steering.h"
 #import "Companion.h"

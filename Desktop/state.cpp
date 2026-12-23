@@ -263,7 +263,7 @@ int State::consume(Tokens t) {
     auto old = distance;
     bool seen = false;
     for (size_t i = 0; i < t.fresh.size(); ++i) {
-        if (!(sources & (1u << std::min<size_t>(i, 4)))) continue;
+        if (!(sources & (1u << i)) && !(i >= 5 && (sources & 16))) continue;
         auto n = std::min(t.fresh[i], maxCount - distance);
         auto cached = std::min(t.cached[i], maxCount - today.counts.cached[i]);
         if (n || cached) seen = true;
@@ -442,7 +442,7 @@ bool State::load(const fs::path &folder) {
         s.kind = integer(j.at("species"), 5);
         s.owned = integer(j.at("owned"), 1023);
         s.dismissed = integer(j.at("dismissed"), 127);
-        s.sources = integer(j.at("sources"), 31);
+        s.sources = integer(j.at("sources"), 127);
         s.pace = integer(j.at("speed"), 2);
         s.size = integer(j.at("size"), legacy ? 2 : 3);
         s.drop = integer(j.at("food"), 3);

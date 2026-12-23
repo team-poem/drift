@@ -12,7 +12,7 @@ cp Drift.icns "$app/Resources/"
 cp ../LICENSE "$app/Resources/Drift-LICENSE.txt"
 cp ../NOTICE "$app/Resources/Drift-NOTICE.txt"
 compile() {
-  xcrun swiftc -module-cache-path "${TMPDIR:-/tmp}/DriftModules" -Osize -whole-module-optimization -target "$1-apple-macosx13.0" -import-objc-header Engine.h *.swift -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$rpath" -framework ServiceManagement -framework IOKit -o "$stage/$1" ${flags:-}
+  xcrun swiftc -module-cache-path "${TMPDIR:-/tmp}/DriftModules" -Osize -whole-module-optimization -target "$1-apple-macosx13.0" -import-objc-header Engine.h *.swift -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$rpath" -framework ServiceManagement -framework IOKit -lsqlite3 -o "$stage/$1" ${flags:-}
 }
 if [ "${1:-}" = "--test" ]; then
   rpath="$sparkle"

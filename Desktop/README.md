@@ -65,14 +65,25 @@ Start growing and open **Settings → AI tools**. Enable only the tools you want
 | Claude Code | `.claude/projects/**/*.jsonl` |
 | Codex | `.codex/sessions/**/*.jsonl` |
 | Gemini CLI | `.gemini/tmp/*/chats/session-*.json` or `.jsonl` |
+| Cursor | `Cursor/User/globalStorage/state.vscdb` in the configuration folder |
+| OpenCode | `.local/share/opencode/opencode.db` (v1 and v2 message tables) |
+| Copilot | `.copilot/session-store.db` and `Code/User/globalStorage/github.copilot-chat/agent-traces.db` in the configuration folder for VS Code |
 
-Drift also recognizes absolute paths supplied through `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `GEMINI_CLI_HOME`. Reading is limited to 4 MiB per changed file per scan. Log formats, file rotation and delayed writes can affect the totals. Use your provider’s records for billing.
+For Cursor and Copilot Chat, the configuration folder is `%APPDATA%` on Windows and `$XDG_CONFIG_HOME` (usually `~/.config`) on Linux. Drift also recognizes absolute paths in `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `OPENCODE_DATA_DIR` and `XDG_DATA_HOME`.
+
+**Waiting** means Drift found the local source and is waiting for new activity. **Connected** means it has received tokens since you enabled the tool. **No local data** means the expected folder or database is missing. **No counts** means the latest record has no usable token counts. **Can't read** means Drift couldn’t read the file or recognize its schema. Drift retries automatically.
+
+Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usage_events` table. VS Code Chat needs local chat spans with token counts in `agent-traces.db`. Inline completions and cloud-only sessions may not appear. Drift doesn’t estimate tokens from conversation text or sign in to a provider dashboard.
+
+Log reads are limited to 4 MiB per changed file per scan. Log formats, file rotation and delayed writes can affect the totals. Use your provider’s records for billing.
 
 Open **Tokens today** to compare new and cached tokens by tool for today, the last minute or the current session. **Details** shows a chart, the last hour’s total, progress toward the next XP point and the next food drop. Hover over a bar to inspect one second. OpenCode and Copilot have separate rows. Older combined counts stay under **Other**.
 
 By default, every 5,000 fresh tokens today trigger a meal. Bursts share one drop. Drift waits at least 45 seconds between drops and can hold a meal for up to 150 seconds while you work. Moving the pointer won’t cancel a falling meal. The first five catches earn 12 XP each, then 1 XP per catch. Change the interval under **Settings → Live readings → Auto feed**.
 
-Cursor and **Other tools** accept counts through a local bridge. Enable **Other tools** and run the following example once from the app folder. It adds 1,100 new tokens and 300 cached reads to your real totals.
+### Optional bridge
+
+For Cursor, Drift uses whichever source reports tokens first (database or bridge) until you reconnect or restart it. OpenCode and Copilot ignore bridge reports while their automatic readers are enabled. To test the bridge, turn off **OpenCode**, enable **Other tools** and run the following example once from the app folder. It adds 1,100 new tokens and 300 cached reads to your real totals.
 
 ```powershell
 .\Drift.exe --record-usage opencode demo-42 1200 200 300
@@ -96,7 +107,7 @@ If only a regular archive is available, use **View on GitHub**, quit Drift and r
 
 ## Build from source
 
-Use the repository or desktop source archive. From its root on Debian 12, install the build tools and prepare nlohmann/json 3.11.3 and Monocypher 4.0.3. The preparation script checks the SHA-256 digests.
+Use the repository or desktop source archive. From its root on Debian 12, install the build tools and prepare nlohmann/json 3.11.3, SQLite 3.51.3 and Monocypher 4.0.3. The preparation script checks the SHA-256 digests.
 
 ```sh
 sudo apt-get install python3 build-essential pkg-config libgtk-3-dev libxss-dev libxrandr-dev libcurl4-openssl-dev curl ca-certificates

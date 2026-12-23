@@ -1,4 +1,5 @@
 #include "usage.hpp"
+#include <sqlite3.h>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -31,11 +32,17 @@ struct Fixture {
 // Never inherit the developer's session directories, even when a test fails.
 void isolate(const fs::path &custom) {
 #ifdef _WIN32
+    for (auto key : {L"APPDATA", L"COPILOT_HOME"})
+        require(!_wputenv_s(key, custom.c_str()), "test environment");
+    require(!_wputenv_s(L"OPENCODE_DATA_DIR", (custom / "opencode").c_str()), "test data home");
     require(!_wputenv_s(L"CLAUDE_CONFIG_DIR", L"relative") &&
                 !_wputenv_s(L"CODEX_HOME", custom.c_str()) &&
                 !_wputenv_s(L"GEMINI_CLI_HOME", custom.c_str()),
             "could not set test environment");
 #else
+    for (auto key : {"XDG_DATA_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME"})
+        require(!setenv(key, custom.c_str(), 1), "test environment");
+    require(!setenv("OPENCODE_DATA_DIR", (custom / "opencode").c_str(), 1), "test data home");
     require(!setenv("CLAUDE_CONFIG_DIR", "relative", 1) && !setenv("CODEX_HOME", custom.c_str(), 1) &&
                 !setenv("GEMINI_CLI_HOME", custom.c_str(), 1),
             "could not set test environment");
@@ -190,6 +197,46 @@ void run() {
     watcher.enable(0);
     expect(watcher, {}, "no pending tokens after disable");
 
+    auto sql = [](const fs::path &path, const char *statement) {
+        fs::create_directories(path.parent_path());
+        sqlite3 *db = nullptr;
+        require(sqlite3_open(path.u8string().c_str(), &db) == SQLITE_OK, "SQLite fixture open");
+        require(sqlite3_exec(db, statement, nullptr, nullptr, nullptr) == SQLITE_OK, "SQLite fixture write");
+        sqlite3_close(db);
+    };
+    const auto editor = custom / "Cursor/User/globalStorage/state.vscdb";
+    const auto open = custom / "opencode/opencode.db";
+    const auto pilot = custom / "session-store.db";
+    sql(editor, R"(CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY,value BLOB);
+      INSERT INTO cursorDiskKV VALUES('bubbleId:old','{"createdAt":"2020-01-01T00:00:00Z","tokenCount":{"inputTokens":999}}');)");
+    sql(open, "CREATE TABLE message(id TEXT PRIMARY KEY,time_created INTEGER,data TEXT);");
+    sql(pilot, "CREATE TABLE assistant_usage_events(id INTEGER PRIMARY KEY,created_at TEXT,input_tokens INTEGER,output_tokens INTEGER,cache_read_tokens INTEGER);");
+    watcher.enable(120);
+    sql(editor, R"(INSERT INTO cursorDiskKV VALUES('bubbleId:new','{"createdAt":"2099-01-01T00:00:00Z","tokenCount":{"inputTokens":30,"outputTokens":4}}');)");
+    sql(open, R"(INSERT INTO message VALUES('a',4070908800000,'{"role":"assistant","tokens":{"input":60,"output":10,"reasoning":7,"cache":{"read":90,"write":3}}}');)");
+    sql(pilot, "INSERT INTO assistant_usage_events VALUES(1,'2099-01-01 10:00:00',120,25,100);");
+    require(!recordUsage({"opencode", "overlap", "80", "0"}, folder), "bridge with native");
+    expect(watcher, {{0,0,0,34,0,80,45},{0,0,0,0,0,90,100}}, "native database usage");
+    for (auto index : {3,5,6})
+        require(watcher.status(index) == drift::LinkState::Connected, "connection status");
+    sql(open, R"(UPDATE message SET data=json_set(data,'$.tokens.output',22);)");
+    sql(editor, R"(INSERT INTO cursorDiskKV VALUES('bubbleId:empty','{"createdAt":"2099-01-01T00:00:00Z","tokenCount":{"inputTokens":0,"outputTokens":0}}');)");
+    expect(watcher, {{0,0,0,0,0,12,0},{}}, "in-place update without duplicate");
+    sql(open, R"(CREATE TABLE session_message(id TEXT PRIMARY KEY,time_created INTEGER,type TEXT,data TEXT);
+      INSERT INTO session_message SELECT id,time_created,'assistant',data FROM message;
+      INSERT INTO session_message VALUES('b',4070908800000,'assistant','{"tokens":{"input":9,"output":3}}');)");
+    expect(watcher, {{0,0,0,0,0,12,0},{}}, "OpenCode v2 projection with overlapping messages");
+    sql(custom / "Code/User/globalStorage/github.copilot-chat/agent-traces.db", R"(
+      CREATE TABLE spans(span_id TEXT PRIMARY KEY,operation_name TEXT,start_time_ms INTEGER);
+      CREATE TABLE span_attributes(span_id TEXT,key TEXT,value TEXT);
+      INSERT INTO spans VALUES('turn','chat',4070908800000);
+      INSERT INTO span_attributes VALUES('turn','gen_ai.usage.input_tokens','121'),
+      ('turn','gen_ai.usage.output_tokens','10'),('turn','gen_ai.usage.cache_read.input_tokens','91');)");
+    expect(watcher, {{0,0,0,0,0,0,40},{0,0,0,0,0,0,91}}, "Copilot VS Code");
+    require(watcher.status(3) == drift::LinkState::NoCounts, "zero counters");
+    watcher.enable(0);
+    require(watcher.status(6) == drift::LinkState::Off, "disabled source");
+
 #ifndef _WIN32
     const auto linked = home.dir / "linked";
     fs::create_directory(linked);
@@ -205,7 +252,7 @@ int main() {
     try {
         run();
         std::cout
-            << "Usage tests passed for five sources, cache reads, retries, rotation and toggles.\n";
+            << "Usage tests passed for seven sources, cache reads, retries, rotation and toggles.\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "Usage test failed: " << error.what() << '\n';

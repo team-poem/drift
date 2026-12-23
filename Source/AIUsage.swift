@@ -1,15 +1,15 @@
 import CoreServices
 import Foundation
 
-/// New usage only. Subscribe to file changes without scanning the user's session history.
+/// New usage only. File events and a metadata sweep share one serial reader.
 final class AIUsage {
-  static let providers = ["Claude Code", "Codex", "Gemini CLI", "Cursor", "Other"]
-  // Each switch controls a file source. Several bridge providers share the Other switch.
+  static let providers = allProviders
   static let allProviders = [
     "Claude Code", "Codex", "Gemini CLI", "Cursor", "OpenCode", "Copilot", "Other",
   ]
-  static func source(for provider: String) -> String {
-    providers.contains(provider) ? provider : "Other"
+  static func source(for provider: String, enabled: Set<String>) -> String {
+    if ["OpenCode", "Copilot"].contains(provider), !enabled.contains(provider) { return "Other" }
+    return provider
   }
 
   static func detail(_ provider: String) -> String {
@@ -17,14 +17,19 @@ final class AIUsage {
     case "Claude Code": return "Local Claude Code sessions"
     case "Codex": return "Local Codex sessions"
     case "Gemini CLI": return "Saved Gemini CLI chats with token counts"
-    case "Cursor": return "Requires a bridge to cursor.jsonl"
-    default: return "Bridge for OpenCode, Copilot and other tools via usage.jsonl"
+    case "Cursor": return "Cursor IDE · Local counts may be unavailable"
+    case "OpenCode": return "OpenCode · Local message database"
+    case "Copilot": return "Copilot CLI and VS Code Chat · Saved token counts"
+    default: return "Optional bridge for tools that report usage to Drift"
     }
   }
 
   typealias Receive = (String, Int, Int) -> Void
+  var onLinkChange: (() -> Void)?
+  private(set) var link: UsageLink = .checking
   private var stream: FSEventStreamRef?
-  var isWatching: Bool { stream != nil }
+  private var fallback: DispatchSourceTimer?
+  var isWatching: Bool { stream != nil || fallback != nil }
   private var generation = 0
   private let queue = DispatchQueue(label: "com.team-poem.drift.usage", qos: .utility)
   private let home: URL
@@ -35,7 +40,7 @@ final class AIUsage {
   ) {
     self.home = home
     self.env = environment.filter {
-      ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"].contains($0.key)
+      ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME", "XDG_DATA_HOME", "OPENCODE_DATA_DIR"].contains($0.key)
     }
   }
 
@@ -52,6 +57,22 @@ final class AIUsage {
         receive(provider, fresh, cached)
       }
     }
+    link = .checking
+    reader.report = { [weak self] state in
+      DispatchQueue.main.async { [weak self] in
+        guard self?.generation == token else { return }
+        self?.link = state
+        self?.onLinkChange?()
+      }
+    }
+    // A writer can keep its JSONL descriptor open for an entire conversation.
+    // File events alone can then arrive minutes after the token records.
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(400))
+    timer.setEventHandler { autoreleasepool { reader.poll() } }
+    fallback = timer
+    timer.resume()
+    guard !reader.watchPaths.isEmpty else { return }
     var context = FSEventStreamContext(
       version: 0, info: Unmanaged.passUnretained(reader).toOpaque(),
       retain: { p in
@@ -82,6 +103,8 @@ final class AIUsage {
 
   func stop() {
     generation += 1
+    fallback?.cancel()
+    fallback = nil
     guard let stream else { return }
     FSEventStreamStop(stream)
     FSEventStreamInvalidate(stream)
@@ -119,9 +142,18 @@ private struct CursorState {
   var sessionHash: Int?
   var snapshotTip: (index: Int, id: Int)?
   var ignoringPartial = false
+  var modified: Date?
 }
 
 private final class Reader {
+  var report: ((UsageLink) -> Void)?
+  private var status: UsageLink = .checking {
+    didSet { if oldValue != status { report?(status) } }
+  }
+  private var stores = [String: AgentStoreReader]()
+  private var codeStore: AgentStoreReader?
+  private var cursorNative = false
+  private var cursorBridge = false
   var roots = [String: String]()
   var bridges = [String: String]()
   private var files = [String: CursorState]()
@@ -150,6 +182,13 @@ private final class Reader {
     withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let fm = FileManager.default
     for provider in enabled {
+      if let store = AgentStoreReader(provider: provider, home: home, env: env) {
+        stores[provider] = store
+        if provider == "Copilot" {
+          codeStore = AgentStoreReader(provider: "VS Code", home: home, env: env)
+        }
+        if provider != "Cursor" { continue }
+      }
       let url: URL
       switch provider {
       case "Claude Code": url = home.appendingPathComponent(".claude/projects")
@@ -295,6 +334,69 @@ private final class Reader {
     return increment(value, provider: "Gemini CLI", id: message["id"], include: qualifying(message))
   }
 
+  private var lastSweep: Date?
+  private var activePaths = [String: Date]()
+
+  // Check a small set of recent files frequently. Older threads can resume in any
+  // date folder, so periodically discover changes by mtime, without reading history.
+  func poll(now: Date = Date()) {
+    for (provider, store) in stores {
+      if provider == "Cursor" && cursorBridge { continue }
+      var (fresh, cached) = store.poll(since: start)
+      var link = store.state
+      if provider == "Copilot", let codeStore {
+        let delta = codeStore.poll(since: start)
+        fresh += delta.0
+        cached += delta.1
+        if link == .missing || codeStore.state == .connected ||
+          (link != .connected && codeStore.state == .waiting) { link = codeStore.state }
+      }
+      status = link
+      if fresh > 0 || cached > 0 {
+        if provider == "Cursor" { cursorNative = true }
+        receive(provider, fresh, cached)
+      }
+    }
+    if let folder = roots.values.first {
+      let fm = FileManager.default
+      if !fm.fileExists(atPath: folder) { status = .missing }
+      else if !fm.isReadableFile(atPath: folder) { status = .unreadable }
+      else if status != .connected { status = .waiting }
+    } else if stores.isEmpty && status == .checking { status = .waiting }
+    activePaths = activePaths.filter { now.timeIntervalSince($0.value) < 300 }
+    var candidates = Set(activePaths.keys).union(bridges.values)
+    let elapsed = lastSweep.map { now.timeIntervalSince($0) } ?? .infinity
+    if elapsed < 0 || elapsed >= 20 {
+      let since = min(now, lastSweep ?? start).addingTimeInterval(-2)
+      lastSweep = now
+      for (source, root) in roots {
+        let folder = URL(fileURLWithPath: root)
+        guard folder.resolvingSymlinksInPath().path == root,
+          let entries = FileManager.default.enumerator(at: folder,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+        for case let url as URL in entries {
+          if source == "Gemini CLI" && !isGeminiChat(url) { continue }
+          guard url.pathExtension == "jsonl" || (source == "Gemini CLI" && url.pathExtension == "json"),
+            let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+          else { continue }
+          if modified >= since { candidates.insert(url.path) }
+          if now.timeIntervalSince(modified) < 300 { activePaths[url.path] = modified }
+        }
+      }
+    }
+    for path in candidates {
+      guard let modified = try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date,
+        modified >= start, modified != files[path]?.modified else { continue }
+      changed(path)
+    }
+  }
+
+  private func isGeminiChat(_ url: URL) -> Bool {
+    url.lastPathComponent.hasPrefix("session-")
+      && url.deletingLastPathComponent().lastPathComponent == "chats"
+  }
+
   func changed(_ rawPath: String) {
     // FSEvents reports the physical /private/var path even when Foundation uses /var.
     let path = rawPath.hasPrefix("/private/var/") ? String(rawPath.dropFirst(8)) : rawPath
@@ -303,13 +405,12 @@ private final class Reader {
     guard snapshot || url.pathExtension == "jsonl" else { return }
     let source: String
     if let bridge = bridges.first(where: { $0.value == path }) {
+      if bridge.key == "Cursor" && cursorNative { return }
       source = bridge.key
     } else if let root = roots.first(where: { path.hasPrefix($0.value + "/") }) {
       source = root.key
       if source == "Gemini CLI" {
-        guard url.lastPathComponent.hasPrefix("session-"),
-          url.deletingLastPathComponent().lastPathComponent == "chats"
-        else { return }
+        guard isGeminiChat(url) else { return }
       } else if snapshot {
         return
       }
@@ -386,9 +487,15 @@ private final class Reader {
     {
       files[old] = nil
     }
+    cursor.modified = attrs[.modificationDate] as? Date
+    if let modified = cursor.modified { activePaths[path] = modified }
     files[path] = cursor
     for provider in active {
-      if let total = totals[provider] { receive(provider, total.fresh, total.cached) }
+      if let total = totals[provider] {
+        if source == "Cursor" { cursorBridge = true }
+        status = bridges[source] != nil ? .bridge : .connected
+        receive(provider, total.fresh, total.cached)
+      }
     }
   }
 }
@@ -478,8 +585,8 @@ private final class Reader {
       precondition(callbacks == ["Copilot", "OpenCode"])
       precondition(sums["Copilot"]?.fresh == 400 && sums["Copilot"]?.cached == 20)
       precondition(sums["OpenCode"]?.fresh == 895 && sums["OpenCode"]?.cached == 120)
-      precondition(source(for: "OpenCode") == "Other" && source(for: "Copilot") == "Other")
-      precondition(source(for: "Cursor") == "Cursor" && source(for: "Codex") == "Codex")
+      precondition(source(for: "OpenCode", enabled: ["Other"]) == "Other" && source(for: "Copilot", enabled: ["Copilot"]) == "Copilot")
+      precondition(source(for: "Cursor", enabled: ["Cursor"]) == "Cursor" && source(for: "Codex", enabled: ["Codex"]) == "Codex")
       for label in ["Codex", "Cursor", "unspecified"] {
         write(bridge, "{\"id\":\"\(label)\",\"input\":3,\"provider\":\"\(label)\"}\n", true)
       }
@@ -508,11 +615,33 @@ private final class Reader {
       observer.changed(gemini.path)
       observer.changed(gemini.path)
       precondition(sums["Gemini CLI"]?.fresh == 90)
+      // Keep the writer open. No file event is delivered to this reader.
+      let pending = try! FileHandle(forWritingTo: renamed)
+      _ = try! pending.seekToEnd()
+      try! pending.write(contentsOf: Data(openAI(new, 290, 100, 70).utf8))
+      observer.poll()
+      precondition(sums["Codex"]?.fresh == 150)
+      observer.changed(renamed.path)
+      observer.poll()
+      precondition(sums["Codex"]?.fresh == 150)
+      try! pending.close()
+      // A resumed thread in an old folder may never have sent a file event.
+      let resumed = home.appendingPathComponent(".codex/sessions/2023/01/01/another.jsonl")
+      write(resumed, openAI(old, 50, 10, 10) + openAI(new, 110, 30, 20))
+      write(claude, anthropic(new, "later", 5), true)
+      write(gemini, "{\"messages\":[{\"timestamp\":\"\(new)\",\"type\":\"gemini\",\"id\":\"g3\",\"tokens\":{\"input\":22}}]}")
+      try! UsageBridge.append(["cursor", "new-03", "10", "5"], home: home)
+      observer.poll(now: Date().addingTimeInterval(21))
+      for url in [resumed, claude, gemini, cursor] { observer.changed(url.path) }
+      precondition(sums["Codex"]?.fresh == 200 && sums["Claude Code"]?.fresh == 252)
+      precondition(sums["Gemini CLI"]?.fresh == 112 && sums["Cursor"]?.fresh == 65)
       let disabled = Reader(home: home, env: [:], enabled: []) { _, _, _ in
         preconditionFailure("Disabled source")
       }
       disabled.changed(claude.path)
       disabled.changed(bridge.path)
+      disabled.poll()
+      AgentStoreReader.selfTest(home: home)
       print(
         "Synthetic usage, cached tokens, partial lines, history exclusion and duplicate checks passed."
       )

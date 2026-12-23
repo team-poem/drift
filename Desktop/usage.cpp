@@ -1,4 +1,5 @@
 #include "usage.hpp"
+#include "../Source/AgentStore.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <atomic>
@@ -39,7 +40,7 @@ using namespace std::chrono;
 using Json = nlohmann::json;
 using View = std::string_view;
 using Number = std::uint64_t;
-enum Source { Claude, Codex, Gemini, Cursor, Other, SourceCount };
+enum Source { Claude, Codex, Gemini, Cursor, Other, OpenCode, Copilot, SourceCount };
 constexpr Number maxBytes = 4 * 1024 * 1024;
 constexpr Number maxTokens = 1000000000;
 constexpr auto help = "Usage: Drift --record-usage <cursor|opencode|copilot|other> <request-id> "
@@ -346,7 +347,70 @@ std::size_t marker(const File &file, Number offset) {
     return std::hash<View>{}(View(tail, n));
 }
 
+static fs::path database(int kind, const fs::path &home) {
+    auto directory = [](const char *name, fs::path fallback) {
+#ifdef _WIN32
+        auto value = _wgetenv(fs::path(name).c_str());
+#else
+        auto value = std::getenv(name);
+#endif
+        return value && fs::path(value).is_absolute() ? fs::path(value) : fallback;
+    };
+    if (kind == OpenCode)
+        return directory("OPENCODE_DATA_DIR", directory("XDG_DATA_HOME", home / ".local/share") / "opencode") / "opencode.db";
+    if (kind == Copilot)
+        return directory("COPILOT_HOME", home / ".copilot") / "session-store.db";
+    if (kind != Cursor && kind != DriftCodeDB) return {};
+#ifdef _WIN32
+    auto base = directory("APPDATA", home / "AppData/Roaming");
+#else
+    auto base = directory("XDG_CONFIG_HOME", home / ".config");
+#endif
+    if (kind == DriftCodeDB)
+        return base / "Code/User/globalStorage/github.copilot-chat/agent-traces.db";
+    return base / "Cursor/User/globalStorage/state.vscdb";
+}
+
+struct DatabaseReader {
+    const fs::path db;
+    explicit DatabaseReader(const fs::path &path) : db(path) {}
+    LinkState state = LinkState::Missing;
+    std::unique_ptr<DriftStore, decltype(&driftStoreDestroy)> store{nullptr, driftStoreDestroy};
+    fs::file_time_type stamp{}, walStamp{};
+    steady_clock::time_point recheck{};
+    bool nativeMode = false;
+    Count read(int kind, system_clock::time_point start) {
+        std::error_code ec;
+        if (!fs::is_regular_file(fs::symlink_status(db, ec))) {
+            state = ec && ec != std::errc::no_such_file_or_directory ? LinkState::Unreadable : LinkState::Missing;
+            stamp = {};
+            return {};
+        }
+        auto time = fs::last_write_time(db, ec);
+        auto wal = db;
+        wal += "-wal";
+        auto log = fs::last_write_time(wal, ec);
+        // A second commit can share a timestamp on Windows or network volumes.
+        if (store && time == stamp && log == walStamp && steady_clock::now() < recheck) return {};
+        if (!store) store.reset(driftStoreCreate());
+        auto value = driftStoreRead(store.get(), kind, db.u8string().c_str(),
+                                    duration<double>(start.time_since_epoch()).count());
+        if (value.ok && !value.more) {
+            bool recentWrite = stamp != time || walStamp != log;
+            stamp = time;
+            walStamp = log;
+            recheck = steady_clock::now() + seconds(recentWrite ? 3 : 20);
+        } else recheck = {};
+        if (value.fresh || value.cached) nativeMode = true;
+        state = !value.ok ? LinkState::Unreadable : value.missingCounts ? LinkState::NoCounts :
+                nativeMode ? LinkState::Connected : LinkState::Waiting;
+        return {value.fresh, value.cached};
+    }
+};
+
 class Reader {
+    DatabaseReader mainDB, codeDB;
+    bool received = false, bridgeMode = false;
     const Source source;
     const fs::path root;
     const system_clock::time_point start = system_clock::now();
@@ -533,9 +597,12 @@ class Reader {
   public:
     Count bridges[2]{}; // OpenCode and Copilot share the usage.jsonl reader.
     std::atomic_bool active{true};
-    Reader(Source kind, fs::path path) : source(kind), root(std::move(path)) {
+    LinkState state = LinkState::Checking;
+    Reader(Source kind, fs::path path, const fs::path &home)
+        : mainDB(database(kind, home)), codeDB(kind == Copilot ? database(DriftCodeDB, home) : fs::path{}),
+          source(kind), root(std::move(path)) {
         // Bridges have no mandatory timestamps. Capture EOF before enable() returns.
-        if (source >= Cursor) {
+        if (source == Cursor || source == Other) {
             File file(root);
             if (file.valid) {
                 auto &pos = files[root];
@@ -546,7 +613,33 @@ class Reader {
         }
     }
     Count scan() {
-        if (source >= Cursor) return consume(root);
+        if (!mainDB.db.empty() && !bridgeMode) {
+            auto delta = mainDB.read(source, start);
+            state = mainDB.state;
+            if (source == Copilot) {
+                delta.add(codeDB.read(DriftCodeDB, start));
+                if (state == LinkState::Missing || codeDB.state == LinkState::Connected ||
+                    (state != LinkState::Connected && codeDB.state == LinkState::Waiting))
+                    state = codeDB.state;
+            }
+            if (source != Cursor || mainDB.nativeMode) return delta;
+        }
+        if (source == Cursor || source == Other) {
+            auto delta = consume(root);
+            if (delta.fresh || delta.cached) bridgeMode = true;
+            if (bridgeMode || (source == Other && (bridges[0].fresh || bridges[1].fresh))) {
+                bridgeMode = true;
+                state = LinkState::Bridge;
+            }
+            else if (source == Other) state = LinkState::Waiting;
+            return delta;
+        }
+        auto delta = scanLogs();
+        received |= delta.fresh || delta.cached;
+        state = !directory(root) ? LinkState::Missing : received ? LinkState::Connected : LinkState::Waiting;
+        return delta;
+    }
+    Count scanLogs() {
         if (!directory(root)) return {};
         Count result;
         std::set<fs::path> modified;
@@ -590,6 +683,7 @@ struct Usage::Impl {
     unsigned mask = 0;
     std::array<std::shared_ptr<Reader>, SourceCount> readers;
     Tokens pending;
+    std::array<LinkState, SourceCount> states{};
     std::thread worker;
 
     Impl(fs::path data, fs::path user) : folder(std::move(data)), home(std::move(user)) {}
@@ -619,13 +713,17 @@ struct Usage::Impl {
                 } // A tool can rotate files during enumeration.
                 lock.lock();
                 if (current[i] == readers[i]) {
+                    states[i] = current[i]->state;
                     pending.fresh[i] += delta.fresh;
                     pending.cached[i] += delta.cached;
                     if (i == Other) {
                         for (int n = 0; n < 2; ++n) {
                             auto &bridge = current[i]->bridges[n];
-                            pending.fresh[SourceCount + n] += bridge.fresh;
-                            pending.cached[SourceCount + n] += bridge.cached;
+                            if (!current[OpenCode + n] && !readers[OpenCode + n]) {
+                                pending.fresh[OpenCode + n] += bridge.fresh;
+                                pending.cached[OpenCode + n] += bridge.cached;
+                                if (bridge.fresh || bridge.cached) states[Other] = LinkState::Bridge;
+                            }
                             bridge = {};
                         }
                     }
@@ -648,20 +746,26 @@ void Usage::enable(unsigned mask) {
     for (unsigned i = 0; i < SourceCount; ++i) {
         if (!((mask ^ p->mask) & (1u << i))) continue;
         auto &reader = p->readers[i];
+        p->states[i] = (mask & (1u << i)) ? LinkState::Checking : LinkState::Off;
         if (mask & (1u << i))
-            reader = std::make_shared<Reader>(Source(i), location(Source(i), p->folder, p->home));
+            reader = std::make_shared<Reader>(Source(i), location(Source(i), p->folder, p->home), p->home);
         else {
             reader->active = false;
             reader.reset();
             p->pending.fresh[i] = p->pending.cached[i] = 0;
             if (i == Other)
-                for (auto j = unsigned(SourceCount); j < p->pending.fresh.size(); ++j)
-                    p->pending.fresh[j] = p->pending.cached[j] = 0;
+                for (auto j = unsigned(OpenCode); j < p->pending.fresh.size(); ++j)
+                    if (!(mask & (1u << j))) p->pending.fresh[j] = p->pending.cached[j] = 0;
         }
     }
     p->mask = mask;
     if (!p->worker.joinable()) p->worker = std::thread(&Impl::run, p);
     p->wake.notify_one();
+}
+
+LinkState Usage::status(unsigned index) const {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    return p->states.at(index);
 }
 
 Tokens Usage::poll() {

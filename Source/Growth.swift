@@ -101,8 +101,11 @@ extension SwiftWhale {
         let reader = AIUsage()
       #endif
       usage[key] = reader
+      reader.onLinkChange = { [weak self] in self?.refreshJourney() }
       reader.start(enabled: [key]) { [weak self, weak reader] source, tokens, cached in
         guard let self, let reader, self.usage[key] === reader, self.growing else { return }
+        // A native reader takes precedence over the shared legacy bridge.
+        guard key != "Other" || source == key || self.usage[source] == nil else { return }
         self.receiveUsage(source, tokens, cached)
       }
     }

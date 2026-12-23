@@ -1,13 +1,24 @@
 case Page::Sources: {
-    c.foot(t("Only new local activity counts. No login needed.",
-             "새로 발생한 로컬 사용량만 읽어요. 로그인은 필요 없어요."),
-           56);
-    for (int i = 0; i < 5; ++i) {
+    c.foot(t("Select a tool to track new local usage.", "도구를 켜면 새로 기록되는 사용량을 읽어요."), 54);
+    int y = 81;
+    for (int i : {0, 1, 2, 3, 5, 6, 4}) {
         bool active = s.sources & (1 << i);
-        c.row(SourceID + i, i == 4 ? t("Other tools", "기타 도구") : tool(i), on(active), 96 + 46 * i,
-              41, active);
+        std::string status = t("Off", "꺼짐");
+        switch (usage.status(i)) {
+        case LinkState::Checking: status = t("Checking…", "확인 중"); break;
+        case LinkState::Missing: status = t("No local data", "로컬 기록 없음"); break;
+        case LinkState::Waiting: status = t("Waiting", "활동 대기"); break;
+        case LinkState::Connected: status = t("Connected", "연결됨"); break;
+        case LinkState::NoCounts: status = t("No counts", "수치 없음"); break;
+        case LinkState::Unreadable: status = t("Can't read", "읽기 불가"); break;
+        case LinkState::Bridge: status = t("Bridge active", "브리지 연결됨"); break;
+        default: break;
+        }
+        c.row(SourceID + i, i == 4 ? t("Other tools", "기타 도구") : i == 6 ? "Copilot · CLI / VS Code" : tool(i),
+              status, y, 35, active, 24, 204);
+        y += 38;
     }
-    c.row(Bridge, t("Local bridge", "로컬 연동"), "Cursor, OpenCode…   ›", 337, 42);
+    c.row(Bridge, t("Local bridge", "로컬 연동"), t("Optional   ›", "선택 사항   ›"), 354, 39);
     c.button(TokensPage, t("See token usage   ›", "토큰 사용량 보기   ›"), 14, 406, 340, 44, true);
     break;
 }
@@ -15,8 +26,8 @@ case Page::Bridge: {
     sub(t("Cursor, OpenCode, Copilot and other tools", "Cursor, OpenCode, Copilot 및 기타 도구"), 56);
     c.foot(t("Enable Cursor or Other tools in AI tools.", "AI 도구에서 Cursor나 기타 도구를 켜세요."),
            88);
-    c.foot(t("Report each request once with a unique ID.",
-             "각 요청마다 고유한 ID를 붙여 한 번만 보내세요."),
+    c.foot(t("Turn off native OpenCode or Copilot first.",
+             "OpenCode와 Copilot은 자동 감지를 먼저 끄세요."),
            114);
     block(im, 14, 163, 340, 110, c.cell, 9);
     c.text(t("Example command", "명령 예시"), 26, 170, 300, 26, 13, c.accent, true);

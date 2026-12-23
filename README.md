@@ -41,7 +41,7 @@ Choose **Hide** to keep the readings without the desktop whale. Clicks on compan
 
 ## Raise your whale
 
-Click **View profile → Start growing** to raise a calf. To earn XP as your AI agents work, open **Settings → AI tools** and connect **Claude Code**, **Codex**, or **Gemini CLI**. [Connect tools on macOS](Source/AIUsage.md) · [Connect tools on Windows and Linux](Desktop/README.md#connect-ai-tools)
+Click **View profile → Start growing** to raise a calf. To earn XP as your AI agents work, open **Settings → AI tools** and turn on the tools you use. Drift reads local counts from Claude Code, Codex, Gemini CLI, Cursor, OpenCode and GitHub Copilot (CLI and VS Code Chat). Some versions omit token counts. Check the status next to each tool. [Connect tools on macOS](Source/AIUsage.md) · [Connect tools on Windows and Linux](Desktop/README.md#connect-ai-tools)
 
 By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP.
 

@@ -77,7 +77,7 @@ void App::Impl::step(double dt) {
                 auto gained = s.consume(batch);
                 pulse.push(batch, gained);
                 swim.notify(gained);
-                unsigned source = mealSource(start, batch.fresh, dropInterval[s.drop]);
+                unsigned source = mealSource(start, batch.fresh, dropInterval[s.drop], s.sources);
                 if (source && !hide && !suspended && !swim.reduced && swim.alignEdge < 0) {
                     if (anchor)
                         swim.dropAt(true, *anchor);
@@ -177,7 +177,7 @@ void App::Impl::act(int id) {
         s.setSpecies(id - SpeciesID);
         swim.move = -1;
         swim.makeIcon(s);
-    } else if (id >= SourceID && id < SourceID + 5 && s.grow) {
+    } else if (id >= SourceID && id < SourceID + 7 && s.grow) {
         s.sources ^= 1u << (id - SourceID);
         usage.enable(s.sources);
         if (!(s.sources & swim.queuedSource)) swim.autoQueued = false;

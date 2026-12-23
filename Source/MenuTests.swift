@@ -270,6 +270,13 @@
       precondition(tabs.period == 2)
       click("sources")
       check(.sources)
+      for key in ["OpenCode", "Copilot", "Cursor"] {
+        click(key)
+        check(.sources)
+        precondition(app.sources.contains(key) && app.usage[key] != nil)
+        click(key)
+        precondition(!app.sources.contains(key) && app.usage[key] == nil)
+      }
       click("back")
       check(.tokens)
       click("link")

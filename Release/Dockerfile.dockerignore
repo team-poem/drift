@@ -2,3 +2,7 @@
 !Desktop/
 !Source/
 !Release/Dockerfile
+!build/include/monocypher*.c
+!build/include/monocypher*.h
+!build/include/nlohmann/json.hpp
+!build/include/sqlite-amalgamation-3510300.zip

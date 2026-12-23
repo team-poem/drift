@@ -6,8 +6,8 @@ RUN set -eux; extra=""; \
     apt-get update && apt-get install -y --no-install-recommends \
       build-essential pkg-config python3 curl ca-certificates libgtk-3-dev libxss-dev \
       libxrandr-dev libcurl4-openssl-dev xvfb xauth fonts-dejavu-core $extra
-COPY Desktop/prepare.sh Desktop/update_prepare.sh Desktop/
-RUN sh Desktop/prepare.sh
+COPY Desktop/sqlite_prepare.sh Desktop/prepare.sh Desktop/update_prepare.sh Desktop/
+RUN --mount=type=bind,target=/cache sh -ec 'if [ -d /cache/build/include ]; then mkdir -p build; cp -R /cache/build/include build/; fi; sh Desktop/prepare.sh'
 COPY Source/*.h Source/Info.plist Source/
 COPY Desktop/ Desktop/
 RUN set -eux; make -C Desktop -j4 test; \

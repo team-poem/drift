@@ -200,6 +200,11 @@ void desktopRoutes() {
     press(Typing);
     press(Back);
     press(Sources);
+    auto &tools = app.panel();
+    for (int i = 0; i < 7; ++i)
+        assert(std::any_of(tools.buttons.begin(), tools.buttons.end(),
+                           [i](auto &button) { return button.id == SourceID + i; }));
+    assert(mealSource(4999, Counts{0, 0, 0, 0, 0, 1, 0}, 5000, 32) == 32);
     press(Bridge);
     press(Back);
     press(Back);

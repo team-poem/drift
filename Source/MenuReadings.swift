@@ -248,7 +248,7 @@ extension MenuSheet {
       let y = 175.0 + Double(i) * (keys.count < 4 ? 34 : 28)
       tile(.init(x: 22, y: y - 4, width: 8, height: 8), 4, rgb(providerColor(key)))
       line(local(key), 40, y, 13, .medium, ink)
-      let missing = app.usage[AIUsage.source(for: key)]?.isWatching != true && data[key] == nil
+      let missing = app.usage[AIUsage.source(for: key, enabled: app.sources)]?.isWatching != true && data[key] == nil
       line(
         missing ? tr("Unavailable", "사용 불가") : number(data[key] ?? 0), 323, y, 13, .semibold,
         missing ? sub : ink, 1, 158)

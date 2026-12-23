@@ -1,6 +1,6 @@
 # Connect AI tools to Drift
 
-Click the whale in the menu bar and open **Settings → AI tools**. If growth is off, click **Start growing** or **Resume growth**. Click each tool you want to count and check that its row shows **On**.
+Click the whale in the menu bar and open **Settings → AI tools**. If growth is off, click **Start growing** or **Resume growth**. Click a tool to enable automatic detection. A checkmark shows which tools are on. Open **Connection details** to see each tool’s status and today’s count.
 
 Drift reads local usage records without signing in to your tools or requesting Keychain access. Each source starts with new activity while Drift is running. Turning a source off keeps the XP and tokens you’ve already earned.
 
@@ -9,10 +9,16 @@ Drift reads local usage records without signing in to your tools or requesting K
 | Claude Code | Assistant usage records in JSONL files under `~/.claude/projects/` |
 | Codex | Token count events in JSONL files under `~/.codex/sessions/` |
 | Gemini CLI | Messages with token counts in `~/.gemini/tmp/*/chats/session-*.json` or `.jsonl` |
-| Cursor | Records you supply in `~/Library/Application Support/Drift/cursor.jsonl` |
-| Other tools | Records you supply for OpenCode, Copilot, and other tools in `~/Library/Application Support/Drift/usage.jsonl` |
+| Cursor | `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` |
+| OpenCode | `~/.local/share/opencode/opencode.db` (v1 and v2 message tables) |
+| Copilot | `~/.copilot/session-store.db` and `~/Library/Application Support/Code/User/globalStorage/github.copilot-chat/agent-traces.db` |
+| Other tools | Optional reports in `~/Library/Application Support/Drift/usage.jsonl` |
 
-For custom directories, Drift uses `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `GEMINI_CLI_HOME` when they contain absolute paths in the app’s environment. Apps started from Finder may have a different environment from your shell.
+**Waiting** means Drift found the local source and is waiting for new activity. **Connected** means it has received tokens since you enabled the tool. **No local data** means the expected folder or database is missing. **No counts** means the latest record has no usable token counts. **Can’t read** means Drift couldn’t read the file or recognize its schema. Drift retries automatically.
+
+Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usage_events` table. VS Code Chat needs local chat spans with token counts in `agent-traces.db`. Inline completions and cloud-only sessions may not appear. Drift doesn’t estimate tokens from conversation text or sign in to a provider dashboard.
+
+For custom directories, Drift uses `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `OPENCODE_DATA_DIR` and `XDG_DATA_HOME` when they contain absolute paths in the app’s environment. Apps started from Finder may have a different environment from your shell.
 
 ## What counts
 
@@ -24,13 +30,13 @@ The daily total combines new input and output tokens. Drift counts a cache write
 
 If a Codex session file is renamed or rewritten, Drift uses the highest totals it has seen for that session. A first report with no previous total and no last-request count sets a baseline. Drift also tracks the end of a Gemini conversation so a new snapshot can repeat older messages without earning XP for them again.
 
-Drift updates its counts when a tool saves a local record. Several requests from one tool may arrive together a few seconds later. The live chart shows new tokens per second over the last minute. Session totals start when you open Drift. Daily totals reset at local midnight.
+On macOS, Drift listens for file changes and checks recently active files every two seconds while the source is on. Some tools keep a session file open, which can delay file notifications. Every 20 seconds, Drift checks modification dates in the selected folders so it can pick up resumed sessions. Several requests may arrive together. The live chart shows new tokens per second over the last minute. Session totals start when you open Drift. Daily totals reset at local midnight.
 
 A hosted chat or a tool that saves no local counters needs a bridge. If a tool changes its log format, the count may be incomplete. Drift reads up to 4 MiB of new data per changed file and skips larger Gemini JSON snapshots. Treat the totals as a guide for your whale’s progress. Check your provider’s dashboard for billing.
 
 ## Connect a tool with a bridge
 
-Cursor, OpenCode, and GitHub Copilot need a script or integration that can report token counts after each request. Drift doesn’t sign in to those services or read their internal databases. Enable the source in **Settings → AI tools**, then have your integration call Drift with the matching command argument. For an example inside the app, choose **Connect Cursor and other tools → Local bridge…**.
+Use this only when a tool doesn’t save usable local counts. Choose **Connection details → Local bridge…**. For OpenCode or Copilot, turn off its automatic reader before enabling **Other tools**. While the automatic reader is on, Drift ignores bridge reports for that tool. For Cursor, the first source that reports usage (the database or `~/Library/Application Support/Drift/cursor.jsonl`) stays active until you reconnect or restart Drift.
 
 | Tool | Source | Command argument |
 | --- | --- | --- |
@@ -39,7 +45,7 @@ Cursor, OpenCode, and GitHub Copilot need a script or integration that can repor
 | GitHub Copilot | **Other tools** | `copilot` |
 | Another tool | **Other tools** | `other` |
 
-To test OpenCode, enable **Other tools** first. If Drift is in Applications, run this command in Terminal. It adds 1,100 new tokens and 300 cached reads to your current totals and can earn XP.
+To test the OpenCode bridge, turn off **OpenCode** and enable **Other tools** first. If Drift is in Applications, run this command in Terminal. It adds 1,100 new tokens and 300 cached reads to your current totals and can earn XP.
 
 ```sh
 /Applications/Drift.app/Contents/MacOS/Drift --record-usage opencode "$(uuidgen)" 1200 200 300

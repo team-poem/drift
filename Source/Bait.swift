@@ -110,7 +110,7 @@ extension SwiftWhale {
   func checkFood(_ t: Double) {
     guard let drop = bait.pending else { return }
     guard
-      feedingEnabled && sources.contains(AIUsage.source(for: drop.source)) && t - drop.queued < 150
+      feedingEnabled && sources.contains(AIUsage.source(for: drop.source, enabled: sources)) && t - drop.queued < 150
     else {
       bait.pending = nil
       return

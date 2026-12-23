@@ -192,12 +192,10 @@ final class Logbook: NSObject, NSWindowDelegate {
       let today = j.today
       for (i, l) in counters.enumerated() {
         let source = AIUsage.providers[i]
-        let count = today.filter { AIUsage.source(for: $0.key) == source }.values.reduce(0, +)
+        let count = today.filter { AIUsage.source(for: $0.key, enabled: app.sources) == source }.values.reduce(0, +)
         if app.sources.contains(source) {
-          l.stringValue =
-            app.usage[source]?.isWatching == true
-            ? (count == 0 ? tr("Waiting for usage", "사용 기록 대기 중") : number(count))
-            : tr("Monitor unavailable", "사용량 확인 불가")
+          let state = app.usage[source]?.link.title ?? tr("Paused", "일시 정지")
+          l.stringValue = count == 0 ? state : state + " · " + number(count)
         } else {
           l.stringValue = count > 0 ? number(count) + tr(" · Off", " · 꺼짐") : tr("Off", "꺼짐")
         }
@@ -437,8 +435,8 @@ final class Logbook: NSObject, NSWindowDelegate {
           "이 Mac에 일별 사용량을 저장해요. 대화 내용은 저장하지 않아요."), 24, 307, 493, 12
       )
       for (i, key) in AIUsage.providers.enumerated() {
-        let y = 264.0 - 44 * Double(i)
-        let c = check(local(key), app.sources.contains(key), y, 10 + i)
+        let y = 275.0 - 34 * Double(i)
+        let c = check(key == "Copilot" ? "Copilot · CLI / VS Code" : local(key), app.sources.contains(key), y, 10 + i)
         c.frame.size.width = 259
         let count = text("", 291, y, 219, 13, true)
         count.alignment = .right
@@ -448,10 +446,12 @@ final class Logbook: NSObject, NSWindowDelegate {
         case "Claude Code": detail = "이 Mac에 저장된 Claude Code 세션"
         case "Codex": detail = "이 Mac에 저장된 Codex 세션"
         case "Gemini CLI": detail = "토큰 수가 포함된 Gemini CLI 대화 기록"
-        case "Cursor": detail = "사용량을 cursor.jsonl에 기록하도록 연결하세요."
-        default: detail = "OpenCode, Copilot 등의 사용량을 usage.jsonl에 기록하도록 연결하세요."
+        case "Cursor": detail = "Cursor IDE가 토큰 수를 기록할 때만 집계해요."
+        case "OpenCode": detail = "OpenCode가 저장한 메시지별 토큰 수"
+        case "Copilot": detail = "Copilot CLI와 VS Code Chat이 저장한 토큰 수"
+        default: detail = "다른 도구가 Drift에 직접 보낸 사용량"
         }
-        text(tr(AIUsage.detail(key), detail), 44, y - 18, 469, 11)
+        text(tr(AIUsage.detail(key), detail), 44, y - 15, 469, 11)
       }
       button(tr("Local bridge…", "다른 도구 연결…"), 20, 20, 163, #selector(bridge))
       button(tr("How XP works", "XP 획득 방법"), 345, 20, 174, #selector(help))
@@ -575,13 +575,13 @@ final class Logbook: NSObject, NSWindowDelegate {
     message(
       tr("Connect another tool", "다른 도구 연결"),
       tr(
-        "Enable Other or Cursor first. Have your tool call Drift after each request. For example, to report 100 input tokens, 20 output tokens and 10 cached reads, run this command if Drift is in Applications.\n\n/Applications/Drift.app/Contents/MacOS/Drift --record-usage other run-42 100 20 10\n\nUse a unique request ID each time. Use cursor for Cursor. OpenCode and Copilot use opencode and copilot with Other enabled. Never pass prompts or API keys.",
+        "Enable Other or Cursor first. Have your tool call Drift after each request. For example, to report 100 input tokens, 20 output tokens and 10 cached reads, run this command if Drift is in Applications.\n\n/Applications/Drift.app/Contents/MacOS/Drift --record-usage other run-42 100 20 10\n\nUse a unique request ID each time. Use cursor for Cursor. For OpenCode and Copilot, turn off the automatic reader and use opencode or copilot with Other enabled. Never pass prompts or API keys.",
         """
         먼저 ‘기타’ 또는 ‘Cursor’를 켜고, 요청을 마칠 때마다 도구가 Drift를 실행하도록 설정하세요. Drift가 응용 프로그램 폴더에 있다면 아래 명령으로 입력 토큰 100개, 출력 토큰 20개, 캐시에서 읽은 토큰 10개를 기록할 수 있어요.
 
         /Applications/Drift.app/Contents/MacOS/Drift --record-usage other run-42 100 20 10
 
-        요청마다 고유한 ID를 사용하세요. Cursor는 cursor를 입력하세요. OpenCode와 Copilot은 ‘기타’를 켠 뒤 각각 opencode와 copilot을 입력하세요. 명령에 프롬프트나 API 키를 넣지 마세요.
+        요청마다 고유한 ID를 사용하세요. Cursor는 cursor를 입력하세요. OpenCode와 Copilot은 자동 감지를 끄고 ‘기타’를 켠 뒤 각각 opencode와 copilot을 입력하세요. 명령에 프롬프트나 API 키를 넣지 마세요.
         """)
     )
   }

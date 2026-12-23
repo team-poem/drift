@@ -7,7 +7,7 @@ CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread
 CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
 VERIFY = monocypher monocypher-ed25519
 UPDATE = updates update_install $(VERIFY)
-COMMON = app state motion play play_art draw ui readings usage $(UPDATE) pixels
+COMMON = app state motion play play_art draw ui readings usage sqlite3 $(UPDATE) pixels
 ifeq ($(PLATFORM),windows)
 CPPFLAGS += -D_USE_MATH_DEFINES
 PREFIX ?= x86_64-w64-mingw32-
@@ -43,11 +43,13 @@ $(OUT)/%.o: %.cpp $(OUT)/drift_version.h | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 $(addprefix $(OUT)/,$(addsuffix .o,$(VERIFY))): $(OUT)/%.o: $(INCLUDE)/%.c | $(OUT)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+$(OUT)/sqlite3.o: $(INCLUDE)/sqlite3.c | $(OUT)
+	$(CC) -O1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -c $< -o $@
 $(OUT)/pixels.o: pixels.c | $(OUT)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(OUT)/test$(TEST_SUFFIX): $(OUT)/tests.o $(addprefix $(OUT)/,$(addsuffix .o,$(COMMON)))
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
-$(OUT)/usage-test$(TEST_SUFFIX): $(OUT)/usage.o $(OUT)/usage_test.o
+$(OUT)/usage-test$(TEST_SUFFIX): $(OUT)/usage.o $(OUT)/sqlite3.o $(OUT)/usage_test.o
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
 $(OUT)/update-test$(TEST_SUFFIX): $(OUT)/update_test.o $(addprefix $(OUT)/,$(addsuffix .o,$(UPDATE)))
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@

@@ -150,7 +150,7 @@ final class TokenPage: DeckPage {
       let y = 191.0 + Double(i) * 25.5
       let c = rgb(providerColor(key))
       let n = totals[key] ?? 0
-      let source = AIUsage.source(for: key)
+      let source = AIUsage.source(for: key, enabled: enabled)
       let watching = enabled.contains(source)
       let status = app.usage[source]?.isWatching == true ? "0" : tr("Unavailable", "사용 불가")
       tile(CGRect(x: 25, y: y + 4, width: 8, height: 8), 4, c)
