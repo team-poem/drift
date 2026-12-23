@@ -1,3 +1,4 @@
+#include <nlohmann/json.hpp>
 #include "drift_version.h"
 #include "internal.hpp"
 #include "play_tests.hpp"
@@ -49,6 +50,22 @@ void checkPanel(const Panel &panel) {
 }
 #include "growth_tests.hpp"
 void dashboard() {
+    for (bool left : {false, true}) {
+        Sandbox env;
+        App view(env.dir, env.dir, false, env);
+        if (left)
+            view.displays({{0, 0, 1080, 1920}, {1080, 0, 1920, 1080}});
+        else
+            view.displays({{0, 0, 1920, 1080}, {1920, 0, 1080, 1920}});
+        view.overview();
+        view.choose(Alignment);
+        checkPanel(view.panel());
+        view.choose(AlignCenter);
+        view.choose(SaveAlign);
+        State saved;
+        assert(saved.load(env.dir) && saved.shifts.size() == 1);
+        assert(saved.shifts.begin()->second == (left ? -420 : 420));
+    }
     Sandbox h;
     assert(commandLine({"--smoke-test", "ignored"}, h.dir) == 64);
     App app(h.dir, h.dir, false, h);
@@ -71,7 +88,26 @@ void dashboard() {
             app.choose(id);
             checkPanel(app.panel());
         }
+        app.choose(Play);
+        for (int game : {ReefDive, ReefPairs}) {
+            app.choose(game);
+            checkPanel(app.panel());
+            app.choose(ReefTile + (game == ReefDive ? 2 : 0));
+            checkPanel(app.panel());
+            app.back();
+        }
         app.choose(Shop);
+        app.choose(MarketOpen);
+        for (int i = 0; i < 9; i++) {
+            checkPanel(app.panel());
+            for (int row = 0; row < 4; row++) {
+                app.choose(MarketRow + row);
+                checkPanel(app.panel());
+                app.choose(MarketList);
+            }
+            app.choose(MarketRight);
+        }
+        app.back();
         app.choose(ShopID);
         checkPanel(app.panel());
         app.back();
@@ -102,7 +138,7 @@ void dashboard() {
     app.tick(301);
     State saved;
     assert(saved.load(h.dir));
-    assert(saved.kind == 4 && saved.grow && saved.active().xp == 20);
+    assert(saved.kind == 4 && saved.grow && saved.active().xp == 40);
     assert(saved.shifts.size() == 2 && saved.scales.size() == 1 && !saved.click);
     std::ofstream(h.dir / "state.json") << "{\"version\":77}";
     {
@@ -281,32 +317,33 @@ void rewards() {
     s.grow = true;
     s.sources = 1;
     s.midnight();
-    assert(s.consume(t) == 60 && !s.friends() && !s.pearls());
+    assert(s.consume(t) == 65 && !s.friends() && !s.pearls());
     t.fresh[0] = 1;
     s.consume(t);
-    assert(s.friends() == 1 && s.pearls() == 1);
+    assert(s.friends() == 1 && s.pearls() == 0);
+    s.harbor[SeaBonus] = 56;
     t.fresh[0] = 29000;
     s.consume(t);
     assert(s.unlocked() == 1 && s.region == 1);
     assert(s.equip(0) && s.pearls() == 27 && s.active().hat == 1);
     assert(s.equip(0) && s.pearls() == 27 && s.active().hat == 0);
     assert(s.equip(0) && s.pearls() == 27);
-    assert(s.play() == 5 && s.play() == 5 && s.play() == 5 && s.play() == 0);
-    t.fresh[0] = 2500000;
+    assert(s.play() == 15 && s.play() == 15 && s.play() == 15 && s.play() == 0);
+    t.fresh[0] = 3000000;
     s.consume(t);
-    assert(s.today.tokenXP() == 370);
+    assert(s.today.tokenXP() == 900);
     s.earn(30000);
     assert(s.unlocked() == 6 && s.friends() == 127 && s.region == 6 && s.active().level() == 100);
     assert(s.adopt("Mori", 3));
     assert(s.unlocked() == 6 && s.active().level() == 1);
     for (int i = 0; i < 5; i++)
-        assert(s.catchFood() == 12);
+        assert(s.catchFood() == 25);
     assert(s.catchFood() == 1);
 }
 void swim() {
     State s;
     s.grow = true;
-    s.distance = 2500000;
+    s.distance = 3000000;
     Swim v;
     v.random.seed(123);
     v.setup({{0, 0, 800, 600}, {800, -250, 900, 710}, {800, 460, 1024, 710}});

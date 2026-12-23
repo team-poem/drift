@@ -32,7 +32,7 @@
       reward { $0.play() }
       deadline = Date().timeIntervalSince1970 - 1
       recordLoad(true)
-      precondition(journey.dailyXP == 86)
+      precondition(journey.dailyXP == 122)
       viewTab(1, "whale")
       showLog(0)
       let log = logbook!

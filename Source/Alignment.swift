@@ -59,6 +59,8 @@ final class Calibration: NSObject, NSWindowDelegate {
   private var menu: NSPopUpButton?
   private var titles = [NSTextField](), values = [NSTextField](), arrows = [NSButton]()
   private var replay: NSButton!
+  private var presets: [NSButton] = []
+  private var note: NSTextField!
   private var showing = false
   var timer: Timer?, start = 0.0
 
@@ -142,7 +144,14 @@ final class Calibration: NSObject, NSWindowDelegate {
     }
     size.minValue = 50
     size.maxValue = 170
-    let note = label(
+    for (index, title) in [
+      tr("Align tops", "위 맞춤"), tr("Center", "중앙 맞춤"), tr("Align bottoms", "아래 맞춤"),
+    ].enumerated() {
+      let b = button(title, 18 + Double(index) * 149, 68, 145, #selector(preset))
+      b.tag = index
+      presets.append(b)
+    }
+    note = label(
       root,
       tr(
         "These adjustments only affect Drift. Save to apply all pairs.",
@@ -178,7 +187,8 @@ final class Calibration: NSObject, NSWindowDelegate {
     func name(_ i: Int) -> String {
       guard app.layout.indices.contains(i) else { return tr("Display \(i + 1)", "모니터 \(i + 1)") }
       let title = app.layout[i].localizedName
-      return "\(i + 1)  \(title)"
+      let frame = app.physical[i].frame
+      return "\(i + 1)  \(title)" + (frame.height > frame.width ? tr(" (portrait)", " (세로)") : "")
     }
     return name(pair.a) + (pair.vertical ? "   ↕   " : "   ↔   ") + name(pair.b)
   }
@@ -223,13 +233,25 @@ final class Calibration: NSObject, NSWindowDelegate {
       pair.vertical ? tr("Move right", "오른쪽으로 이동") : tr("Move up", "위로 이동"))
     height.setAccessibilityLabel(titles[0].stringValue)
     size.setAccessibilityLabel(titles[1].stringValue)
-    height.minValue = -app.range
-    height.maxValue = app.range
+    note.isHidden = pair.portraitPair
+    for b in presets { b.isHidden = !pair.portraitPair }
+    height.minValue = pair.offsetBounds.lowerBound
+    height.maxValue = pair.offsetBounds.upperBound
     height.doubleValue = app.alignment.offset
     size.doubleValue = round(app.alignment.ratio * 100)
     updateGuides()
   }
 
+  @objc func preset(_ sender: NSButton) {
+    let pair = app.displayLinks[app.selectedLink]
+    let a = app.physical[pair.a].frame
+    let b = app.physical[pair.b].frame
+    let f = 1 - Double(sender.tag) * 0.5
+    let source = a.minY + f * a.height
+    let target = b.minY + f * b.height
+    height.doubleValue = target - pair.center - (source - pair.center) * pair.ratio
+    refresh()
+  }
   @objc func nudge(_ b: NSButton) {
     switch abs(b.tag) {
     case 1: height.doubleValue += Double(b.tag)
@@ -255,13 +277,15 @@ final class Calibration: NSObject, NSWindowDelegate {
     guard app.displayLinks.indices.contains(app.selectedLink) else { return }
     let link = app.displayLinks[app.selectedLink]
     let a = app.alignment
+    height.minValue = link.offsetBounds.lowerBound
+    height.maxValue = link.offsetBounds.upperBound
     height.doubleValue = a.offset
     size.doubleValue = round(a.ratio * 100)
     values[0].stringValue = a.offset == 0 ? "0 pt" : String(format: "%+.0f pt", a.offset)
     values[1].stringValue = String(format: "%.0f%%", a.ratio * 100)
     height.isEnabled = app.range > 0
-    arrows[0].isEnabled = a.offset > -app.range
-    arrows[1].isEnabled = a.offset < app.range
+    arrows[0].isEnabled = a.offset > height.minValue
+    arrows[1].isEnabled = a.offset < height.maxValue
     let vertical = link.vertical
     let center = vertical ? CGPoint(x: app.guideY, y: a.edge) : CGPoint(x: a.edge, y: app.guideY)
     let anchors = [center, mapPoint(a, center, true)]

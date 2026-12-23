@@ -97,11 +97,11 @@ case Page::XPDetails: {
     };
     xpRow(0, t("AI tools", "AI 도구"), compact(d.fresh()) + t(" tokens", " 토큰"), d.tokenXP());
     xpRow(1, t("Auto catches", "자동 먹이"), to_string(d.catches) + t(" caught", "개"), d.catchXP());
-    xpRow(2, t("Play", "놀이"), to_string(d.plays) + " / 3", d.plays * 5);
-    xpRow(3, t("Focus sessions", "집중 타이머"), to_string(d.sessions) + " / 3", d.sessions * 20);
+    xpRow(2, t("Play", "놀이"), to_string(d.plays) + " / 3", d.playXP());
+    xpRow(3, t("Focus sessions", "집중 타이머"), to_string(d.sessions) + " / 3", d.focusXP());
     xpRow(4, t("Fish Hunt", "먹이 사냥"), d.huntWon ? t("Done", "완료") : t("Catch 5", "한 판에 5개"),
           d.huntWon ? 15 : 0);
-    xpRow(5, t("XP snacks", "경험치 간식"), to_string(d.snacks) + " / 3", d.snacks * 15);
+    xpRow(5, t("Shop & quests", "상점과 탐험"), to_string(d.snacks) + " / 3", d.shopXP());
     xpRow(6, t("Achievements", "업적"), to_string(d.badges), d.badges * 30);
     c.foot(t("Daily limits apply across your pod.", "하루 보상 한도는 무리 전체가 공유해요."), 363);
     c.button(XPGuide, t("How to earn XP", "경험치 얻는 법"), 14, 405, 166, 45);
@@ -115,9 +115,9 @@ case Page::XPGuide: {
         c.text(label, 18, y, 330, 22, 14, c.ink, true);
         c.text(detail, 18, y + 20, 330, 21, 12, c.hint);
     };
-    rule(0, t("Play   ·   +5 XP", "놀이   ·   +5 XP"),
+    rule(0, t("Play   ·   +15 XP", "놀이   ·   +15 XP"),
          t("Three times a day. Bond rises by 1% each time.", "하루 세 번까지 친밀도도 1%씩 올라요."));
-    rule(1, t("Focus   ·   +20 XP", "집중   ·   +20 XP"),
+    rule(1, t("Focus   ·   +40 XP", "집중   ·   +40 XP"),
          t("Finish up to three timers a day.", "집중 시간을 끝까지 채우면 하루 세 번까지 받아요."));
     rule(2, t("Fish Hunt   ·   +15 XP", "먹이 사냥   ·   +15 XP"),
          t("Catch 5 in 20s for +2% bond once a day.",
@@ -125,14 +125,14 @@ case Page::XPGuide: {
     rule(3, t("AI tools   ·   +50 XP", "AI 도구   ·   +50 XP"),
          t("First new token each day. Cached reads excluded.",
            "캐시를 제외한 새 토큰이 들어오면 하루 한 번 받아요."));
-    rule(4, t("Token bonus   ·   Up to 320 XP", "토큰 보너스   ·   최대 320 XP"),
-         t("Round √(today’s new tokens ÷ 10) to the nearest XP.",
-           "오늘의 신규 토큰 수를 10으로 나눈 뒤 제곱근을 반올림해요."));
-    rule(5, t("Automatic food   ·   +12 XP", "자동 먹이   ·   +12 XP"),
+    rule(4, t("Token bonus   ·   Up to 850 XP", "토큰 보너스   ·   최대 850 XP"),
+         t("Round down √(today’s new tokens ÷ 4).",
+           "오늘의 신규 토큰 수를 4로 나눈 뒤 제곱근의 소수점을 버려 계산해요."));
+    rule(5, t("Automatic food   ·   +25 XP", "자동 먹이   ·   +25 XP"),
          t("After five catches, each extra catch earns 1 XP.",
-           "하루 다섯 번까지 12 XP, 이후에는 1 XP씩 받아요."));
-    rule(6, t("XP snacks   ·   +15 XP", "경험치 간식   ·   +15 XP"),
-         t("Spend 4 pearls each, up to three per day.", "진주 4개로 하루 세 번까지 살 수 있어요."));
+           "하루 다섯 번까지 25 XP, 이후에는 1 XP씩 받아요."));
+    rule(6, t("XP snacks   ·   +80 XP", "경험치 간식   ·   +80 XP"),
+         t("Spend 30 pearls each, up to three per day.", "진주 30개로 하루 세 번까지 살 수 있어요."));
     rule(7, t("Achievements   ·   +30 XP", "업적   ·   +30 XP"),
          t("Once per achievement across the pod.", "무리 전체가 각 업적의 보상을 한 번씩 받아요."));
     c.foot(t("Daily limits reset at local midnight.", "매일 자정에 하루 보상 한도가 초기화돼요."), 439);

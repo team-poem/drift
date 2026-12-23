@@ -43,7 +43,23 @@
       swim.journey.tokens("Codex", 5_000, 0)
       let food = swim.bait
       food.offscreen = true
+      swim.sea = area
+      swim.trigger(7, manual: false)
+      let origin = swim.mouth(.zero)
+      for n in 1...4 {
+        let target = food.point
+        for dx in [-50.0, 50.0] {
+          swim.slalom(
+            CGPoint(x: target.x - origin.x + dx, y: target.y - origin.y), meal.queued, Double(n))
+        }
+        precondition(
+          food.gate.cleared == n && food.clickThrough && food.rendered
+            && food.testPanel?.frame.width == 80)
+      }
+      swim.finishChase(swim.positionNow, time: meal.queued)
+      precondition(swim.prefs.integer(forKey: "bestSlalom") == 13 && !food.rendered)
       swim.startDrop(source: meal.source)
+      precondition(food.testPanel?.frame.width == 48)
       food.scheduled = meal
       precondition(area.insetBy(dx: 120, dy: 70).contains(food.destination))
       let xp = swim.journey.dailyXP
@@ -65,7 +81,7 @@
       for dt in [2.1, 2.2, 2.6] {
         swim.catchPrey(swim.positionNow, time: meal.queued + dt, elapsed: dt)
       }
-      precondition(swim.journey.catchesToday == 1 && swim.journey.dailyXP == xp + 12)
+      precondition(swim.journey.catchesToday == 1 && swim.journey.dailyXP == xp + 25)
       precondition(swim.game == 0 && !food.rendered && !food.isChasing && food.scheduled == nil)
       precondition(swim.lane == 3 && swim.returnStart == 0 && swim.path[3] == swim.positionNow)
       swim.lane = 0  // A fixed route returns to its lane if focus interrupts the chase.
@@ -146,7 +162,8 @@
       let following = MapPage(self)
       let browsing = MapPage(self)
       browsing.preview(6)
-      journey.tokens("Codex", 410_000, 19)
+      journey.tokens("Codex", 110_000, 19)
+      journey.fundTest(300)
       following.update()
       browsing.update()
       precondition(habitat == 1 && following.selected == 1 && !following.travelButton.isEnabled)
@@ -261,6 +278,9 @@
             tabs.open(.general)
           case .motion, .bar, .languages, .general, .sources: tabs.open(.settings)
           case .pod, .growth, .edit, .shop: tabs.open(.whale)
+          case .harbor:
+            tabs.open(.whale)
+            tabs.open(.shop)
           case .guide: tabs.open(.map)
           case .activity: tabs.open(.tokens)
           case .diagnostics: tabs.open(.system)
@@ -273,6 +293,22 @@
             tabs.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
             tabs.update()
             capture(tabs, "\(language)-\(mode)-\(route)")
+            if route == .play, let sheet = tabs.page as? MenuSheet {
+              for game: Int32 in [1, 2] {
+                sheet.startReef(game)
+                tabs.update()
+                capture(tabs, "\(language)-\(mode)-game-\(game)")
+              }
+              sheet.reefGame = ReefRound()
+            }
+            if route == .harbor, let sheet = tabs.page as? MenuSheet {
+              for id: Int32 in [0, 2, 6, 10, 13, 21, 24, 25, 27, 28, 31] {
+                sheet.marketID = id
+                tabs.update()
+                capture(tabs, "\(language)-\(mode)-market-\(id)")
+              }
+              sheet.marketID = nil
+            }
           }
         }
         let root = settings!.window.contentView!

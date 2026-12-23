@@ -9,12 +9,13 @@ void growthStateTests() {
         assert(swimmer.level() == level);
     }
     Day current;
-    for (int point = 1; point <= 320; ++point) {
-        double edge = point - .5;
-        current.counts.fresh[0] = std::uint64_t(std::ceil(10 * edge * edge)) - 1;
+    for (int point = 1; point <= 850; ++point) {
+        double edge = point;
+        current.counts.fresh[0] = std::uint64_t(std::ceil(4 * edge * edge)) - 1;
         assert(current.tokenXP() == 49 + point && current.untilXP() == 1);
         ++current.counts.fresh[0];
-        assert(current.tokenXP() == 50 + point && current.untilXP() == (point == 320 ? 0 : 20 * point));
+        assert(current.tokenXP() == 50 + point &&
+               current.untilXP() == (point == 850 ? 0 : 8 * point + 4));
     }
     Sandbox h;
     State s;
@@ -24,13 +25,13 @@ void growthStateTests() {
     assert(seed && s.width() == 68 && !s.canAdopt() && !s.adopt("Tiny", 2));
     assert(!s.rename("  \t") && s.rename("   푸른　 바다  ") && s.active().name == "푸른 바다");
     assert(!s.catchFood() && !s.completeHunt(4));
-    assert(s.play() == 5 && s.focus() == 20 && s.active().level() == 1);
+    assert(s.play() == 15 && s.focus() == 40 && s.active().level() == 2);
     assert(s.completeHunt(5) == 15 && !s.completeHunt(6) && s.active().bond == 3);
-    assert(s.today.xp == 40 && s.today.activityXP() == 40 && s.active().level() == 2);
+    assert(s.today.xp == 70 && s.today.activityXP() == 70 && s.active().level() == 3);
     s.setSpecies(3);
-    assert(s.kind == 3 && s.active().species == 3 && s.active().xp == 40);
+    assert(s.kind == 3 && s.active().species == 3 && s.active().xp == 70);
     s.autoEvolve = false;
-    s.earn(threshold(20) - 40);
+    s.earn(threshold(20) - 70);
     assert(s.active().pending() && s.active().stage() == 0 && !s.evolve(2, 1));
     assert(s.evolve(1, 4) && s.active().route == 0 && s.active().stage() == 1);
     s.autoEvolve = true;
@@ -53,10 +54,10 @@ void growthStateTests() {
     s.growthMode = 0;
     assert(s.adopt("Pip", 3) && s.index == 1 && s.pod.size() == 2 && s.active().seed != seed);
     assert(!s.completeHunt(5) && s.active().bond == 0 && s.today.sessions == 1);
-    assert(s.play() == 5 && s.play() == 5 && !s.play());
+    s.quietEvolution = true;
+    assert(s.play() == 15 && s.play() == 15 && !s.play());
     s.partner = 0;
     s.scales["0-1"] = 115;
-    s.quietEvolution = true;
     s.showMix = true;
     s.sources = 17;
     Tokens t;
@@ -64,7 +65,7 @@ void growthStateTests() {
     t.fresh[1] = 5000;
     assert(!s.consume(t) && !s.workDays && !s.accent() && !s.distance);
     t.fresh[0] = 1000;
-    assert(s.consume(t) == 60 && s.today.untilXP() == 103 && s.workDays == 1);
+    assert(s.consume(t) == 65 && s.today.untilXP() == 24 && s.workDays == 1);
     assert(s.accent() == 0xef956d && !s.levelUp);
     s.tint = false;
     assert(!s.accent());
@@ -73,7 +74,7 @@ void growthStateTests() {
     assert(!s.today.huntWon && s.today.untilXP() == 1 && !s.today.plays && !s.today.sessions);
     t.fresh[0] = 0;
     t.fresh[5] = 1000;
-    assert(s.consume(t) == 60 && s.accent() == 0xacb98d && s.workDays == 2);
+    assert(s.consume(t) == 65 && s.accent() == 0xacb98d && s.workDays == 2);
     assert(s.today.counts.fresh[5] == 1000 && s.active().totalTokens == 2000 && s.distance == 2000);
     assert(s.save(h.dir));
     State loaded;
@@ -96,24 +97,24 @@ void achievementTests() {
     s.sources = 1;
     Tokens t;
     t.fresh[0] = 100000;
-    assert(s.consume(t) == 180 && s.achievements == 1 && s.workDays == 1 && s.today.badges == 1);
+    assert(s.consume(t) == 238 && s.achievements == 1 && s.workDays == 1 && s.today.badges == 1);
     assert(!s.consume({}));
     for (int i = 0; i < 5; ++i)
-        assert(s.catchFood() == 12);
-    assert(s.catchFood() == 1 && s.today.catchXP() == 61 && s.today.xp == 241);
+        assert(s.catchFood() == 25);
+    assert(s.catchFood() == 1 && s.today.catchXP() == 126 && s.today.xp == 364);
     for (int i = 0; i < 100; ++i) {
         s.rollDay(760000 + i);
         t.fresh[0] = 1;
         int xp = s.consume(t);
         if (i == 6 || i == 99) assert(xp == 80);
         for (int n = 0; n < 3; ++n) {
-            assert(s.focus() == (i == 3 && n == 0 ? 50 : 20));
+            assert(s.focus() == (i == 3 && n == 0 ? 70 : 40));
             s.play();
         }
         assert(!s.focus() && !s.play());
     }
     assert(s.achievements == 31 && s.workDays == 100 && s.active().bond == 100);
-    t.fresh[0] = 2500000;
+    t.fresh[0] = 3000000;
     s.consume(t);
     assert(s.achievements == 63 && s.region == 6 && s.today.untilXP() == 0);
     s.region = 1;
@@ -212,7 +213,120 @@ void outfitTests() {
         }
     }
 }
+void marketTests() {
+    Sandbox home;
+    State s;
+    s.rollDay(750000);
+    s.begin();
+    s.sources = 1;
+    Tokens t;
+    t.fresh[0] = 2591829;
+    s.consume(t);
+    s.spent = 8;
+    s.owned = 3;
+    s.active().hat = 2;
+    assert(s.save(home.dir));
+    auto file = home.dir / "state.json";
+    auto old = nlohmann::json::parse(std::ifstream(file));
+    old.erase("priorTokens");
+    old.erase("harbor");
+    for (auto field :
+         {"oldTokens", "oldPlay", "oldFocus", "oldCatch", "oldSnacks", "marketXP", "boosted"})
+        old["day"].erase(field);
+    std::ofstream(file) << old.dump();
+    State next;
+    assert(next.load(home.dir) && next.pearls() == 2583 && next.owned == 3 && next.active().hat == 2);
+    assert(next.today.tokenXP() == 370);
+    t.fresh[0] = 3419;
+    next.consume(t);
+    assert(next.pearls() == 2583);
+    assert(next.save(home.dir) && s.load(home.dir));
+    t.fresh[0] = 1;
+    s.consume(t);
+    assert(s.pearls() == 2584);
+    assert(s.order(0) && s.order(0, true) && !s.order(0, true));
+    assert(s.equip(1) && s.active().hat == 2 && !s.harbor[SeaHat]);
+    assert(s.order(16) && !s.order(17) && s.order(21) && !s.order(21));
+    assert(s.order(19) && !s.order(19));
+    for (int i = 0; i < 5; i++)
+        assert(s.catchFood() == 50);
+    assert(s.catchFood() == 1 && s.today.catchXP() == 251);
+    assert(!s.order(25));
+    s.play();
+    s.play();
+    s.focus();
+    auto coins = s.pearls();
+    assert(s.order(25) && s.pearls() == coins + 15 && !s.order(25));
+    assert(s.order(24) && !s.order(24) && !s.order(27));
+    assert(s.save(home.dir) && next.load(home.dir) && next.harbor == s.harbor &&
+           next.pearls() == s.pearls());
+    next.harbor[SeaReturn] = 1;
+    assert(next.order(24) && !next.order(24) && next.order(27));
+    for (int i = 0; i < 28; i++) {
+        if (!seaProduct(i).slot) continue;
+        next.harbor[SeaBonus] += 1000;
+        assert(next.order(i));
+        uint32_t pixels[112 * 60] = {};
+        seaPaint(pixels, next.harbor.data(), .6, .2, 0, 7, 1, 1);
+    }
+}
+void reefTests() {
+    BubbleGate g{};
+    for (int points : {2, 3, 4, 4}) {
+        assert(!bubblePass(&g, -50, 0));
+        assert(bubblePass(&g, 50, 0) == points);
+    }
+    assert(!bubblePass(&g, -50, 20));
+    assert(bubblePass(&g, 50, 20) == 1 && !g.combo);
+    assert(!bubblePass(&g, -50, 0));
+    assert(!bubblePass(&g, 0, 0));
+    assert(!bubblePass(&g, -50, 0) && g.cleared == 5);
+    State s;
+    s.grow = true;
+    s.harbor[SeaBonus] = 2000;
+    assert(s.order(28) && s.order(28, true));
+    assert(reefBegin(1, 1, s.harbor.data()).lives == 4);
+    assert(s.order(29) && s.order(30) && s.order(30, true));
+    assert(reefBegin(2, 1, s.harbor.data()).tries == 16);
+    assert(s.order(31) && s.order(31, true));
+    for (int seed = 1; seed <= 1000; seed++) {
+        for (int mode : {1, 2}) {
+            auto g = reefBegin(mode, seed, s.harbor.data());
+            assert(!reefFinish(&g, s.harbor.data(), 780000));
+            if (mode == 1) {
+                for (int step = 0; step < 12; step++) {
+                    int i = 0;
+                    while (i < 5 && (!reefCan(&g, i) || reefTile(&g, i) == 3))
+                        ++i;
+                    assert(i < 5 && reefTurn(&g, i));
+                }
+            } else {
+                assert(g.pairs == 2);
+                for (int i = 0; i < 12; i++) {
+                    if (!reefCan(&g, i)) continue;
+                    assert(reefTurn(&g, i) && !reefTurn(&g, i));
+                    for (int j = i + 1; j < 12; j++)
+                        if (g.board[j] == g.board[i]) {
+                            assert(reefTurn(&g, j));
+                            break;
+                        }
+                }
+            }
+            assert(g.won && !reefTurn(&g, 0));
+            assert(reefFinish(&g, s.harbor.data(), 780000) && g.prize == (seed == 1 ? 6 : 0));
+            assert(!reefFinish(&g, s.harbor.data(), 780000));
+        }
+    }
+    Sandbox h;
+    s.midnight();
+    s.begin();
+    assert(s.save(h.dir));
+    State copy;
+    assert(copy.load(h.dir) && copy.harbor == s.harbor);
+}
 void growthTests() {
+    reefTests();
+    marketTests();
     outfitTests();
     growthStateTests();
     achievementTests();
@@ -237,7 +351,7 @@ void growthTests() {
     s.advance();
     s.sources = 1;
     Tokens usage;
-    usage.fresh[0] = 6000;
+    usage.fresh[0] = 1000000;
     s.consume(usage);
     assert(s.equip(5));
     s.sources = 0;

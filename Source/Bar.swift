@@ -43,11 +43,13 @@ extension SwiftWhale {
         hint += "\(local(gain.source))   +\(gain.amount) XP\n"
       }
     }
-    if swimming && (game == 3 || game == 6) {
-      let remaining = Int(max(0, ceil(20 - t + playStart)))
+    if swimming && (game == 3 || game == 6 || game == 7) {
+      let remaining = Int(max(0, ceil((game == 7 ? 30 : 20) - t + playStart)))
       parts.append(
         String(
-          format: game == 3 ? tr("♥ %d  %02ds", "♥ %d  %02d초") : tr("◈ %d  %02ds", "◈ %d  %02d초"),
+          format: game == 7
+            ? tr("◎ %d  %02ds", "◎ %d  %02d초")
+            : game == 3 ? tr("♥ %d  %02ds", "♥ %d  %02d초") : tr("◈ %d  %02ds", "◈ %d  %02d초"),
           score, remaining))
       if t < bonusUntil && game == 6 {
         parts.append("+15 XP")
@@ -55,8 +57,12 @@ extension SwiftWhale {
       }
       width += 78
     } else if t < resultUntil && deadline == 0 {
-      let lastScore = prefs.integer(forKey: resultWasHunt ? "lastHunt" : "lastScore")
-      parts.append(resultWasHunt ? tr("Catch \(lastScore)", "먹이 \(lastScore)개") : "♥ \(lastScore)")
+      let lastScore = prefs.integer(
+        forKey: resultWasRing ? "lastSlalom" : resultWasHunt ? "lastHunt" : "lastScore")
+      parts.append(
+        resultWasRing
+          ? "◎ \(lastScore)"
+          : resultWasHunt ? tr("Catch \(lastScore)", "먹이 \(lastScore)개") : "♥ \(lastScore)")
       width += 65
     } else {
       if deadline > 0 || finished > t {

@@ -245,8 +245,8 @@ final class WhalePage: NSView {
             "\(j.catchesToday) today   ·   +\(j.catchXPToday) XP",
             "오늘 \(j.catchesToday)회   ·   +\(j.catchXPToday) XP")
         ),
-        (tr("Play", "놀이"), "\(j.playsToday) / 3   ·   +\(j.playsToday * 5) XP"),
-        (tr("Focus sessions", "집중 타이머"), "\(j.focusToday) / 3   ·   +\(j.focusToday * 20) XP"),
+        (tr("Play", "놀이"), "\(j.playsToday) / 3   ·   +\(j.playXP) XP"),
+        (tr("Focus sessions", "집중 타이머"), "\(j.focusToday) / 3   ·   +\(j.focusXP) XP"),
         (
           tr("Fish Hunt", "먹이 사냥"),
           j.huntWon
@@ -254,8 +254,8 @@ final class WhalePage: NSView {
             : tr("Catch 5 for +15 XP", "5개 잡으면 +15 XP")
         ),
       ]
-      if j.snackXPToday > 0 {
-        breakdown.append((tr("XP snacks", "경험치 간식"), "+\(number(j.snackXPToday)) XP"))
+      if j.shopXP > 0 {
+        breakdown.append((tr("Shop & quests", "상점과 탐험"), "+\(number(j.shopXP)) XP"))
       }
       for (i, row) in breakdown.enumerated() {
         let y = 285 + Double(i) * (breakdown.count > 5 ? 17 : 20)

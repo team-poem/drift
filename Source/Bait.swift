@@ -10,6 +10,9 @@ final class Bait {
     let source: String
     let queued: Double
   }
+  var gate = BubbleGate()
+  private var diameter = 48.0
+  private var gold = false
   var pending: Drop?, scheduled: Drop?
   var nextDrop = 0.0, origin = CGPoint.zero, destination = CGPoint.zero, point = CGPoint.zero
   var biteTime = -100.0, spawnTime = 0.0, phase = 0.0
@@ -42,7 +45,7 @@ final class Bait {
     frames.removeAll()
     lastPhase = -1
   }
-  func prepare(_ tint: Int, hunt: Bool, region: Int) {
+  func prepare(_ tint: Int, hunt: Bool, region: Int, ring: Bool = false) {
     if panel == nil {
       let w = floatingPanel(.food)
       w.setContentSize(NSSize(width: 48, height: 48))
@@ -56,10 +59,27 @@ final class Bait {
       panel = w
       layer = l
     }
+    diameter = ring ? 80 : 48
+    panel?.setContentSize(.init(width: diameter, height: diameter))
     color = tint
+    if ring {
+      gate = BubbleGate()
+      makeRing(false)
+      return
+    }
     lastPhase = -1
     frames = (0..<8).map {
       habitatBaitSprite(region, phase: $0, hunt: hunt, accent: automatic ? tint : nil)
+    }
+  }
+  func makeRing(_ bright: Bool) {
+    if bright == gold && lastPhase >= 0 && frames.first?.width == 80 { return }
+    gold = bright
+    lastPhase = -1
+    frames = (0..<8).map { index in
+      var pixels = [UInt32](repeating: 0, count: 6400)
+      bubbleArt(&pixels, Int32(index), bright ? 1 : 0)
+      return reefBitmap(pixels, 80)
     }
   }
   func draw(at position: CGPoint, time: Double, fade: Double) {
@@ -74,7 +94,8 @@ final class Bait {
     }
     let alpha = limit(fade, 0, 1)
     if abs(panel.alphaValue - alpha) > 0.005 { panel.alphaValue = alpha }
-    panel.setFrameOrigin(CGPoint(x: round(position.x) - 24, y: round(position.y) - 24))
+    panel.setFrameOrigin(
+      CGPoint(x: round(position.x) - diameter / 2, y: round(position.y) - diameter / 2))
     #if DRIFT_TEST
       if offscreen { return }
     #endif
@@ -85,7 +106,7 @@ final class Bait {
 }
 
 extension SwiftWhale {
-  var chasing: Bool { game == 3 || game == 5 || game == 6 }
+  var chasing: Bool { game == 3 || game == 5 || game == 6 || game == 7 }
   var threshold: Int { Bait.thresholds[dropSetting] }
   var feedingEnabled: Bool {
     growing && threshold > 0 && !paused && !locked && !sleeping && !aligning
@@ -110,7 +131,8 @@ extension SwiftWhale {
   func checkFood(_ t: Double) {
     guard let drop = bait.pending else { return }
     guard
-      feedingEnabled && sources.contains(AIUsage.source(for: drop.source, enabled: sources)) && t - drop.queued < 150
+      feedingEnabled && sources.contains(AIUsage.source(for: drop.source, enabled: sources))
+        && t - drop.queued < 150
     else {
       bait.pending = nil
       return
@@ -230,8 +252,12 @@ extension SwiftWhale {
       dx: min(area.width * 0.42, 120 * size), dy: min(area.height * 0.42, 70 * size))
   }
   func placePrey(at p: CGPoint, time t: Double) {
-    let area = displays[screenIndex].safe
     bait.display = screenIndex
+    if game == 7 && bait.gate.cleared > 0 && bait.gate.cleared % 4 == 0 {
+      let adjacent = displayLinks.compactMap { $0.other(screenIndex) }
+      if let next = adjacent.randomElement() { bait.display = next }
+    }
+    let area = displays[bait.display].safe
     let radius = min(255, 0.31 * min(area.width, area.height))
     let bounds = feedingArea(area)
     var best = CGPoint(x: area.midX, y: area.midY)
@@ -251,6 +277,22 @@ extension SwiftWhale {
     bait.destination = best
     bait.point = best
     bait.spawnTime = t
+  }
+  func slalom(_ p: CGPoint, _ t: Double, _ elapsed: Double) {
+    let m = mouth(p)
+    if screenIndex == bait.display && chaseLink == nil && elapsed < 30 {
+      let points = bubblePass(&bait.gate, m.x - bait.point.x, m.y - bait.point.y)
+      if points > 0 {
+        score += Int(points)
+        placePrey(at: m, time: t)
+        updateBar()
+      }
+    } else {
+      bait.gate.armed = 0
+      bait.gate.inside = 0
+    }
+    bait.makeRing(bait.gate.inside != 0 || bait.gate.combo > 0)
+    bait.draw(at: bait.point, time: quietPod ? 0 : elapsed, fade: 1)
   }
   func preyStep(_ t: Double, elapsed: Double) {
     let u = limit(elapsed / 1.65, 0, 1)
@@ -308,7 +350,8 @@ extension SwiftWhale {
   }
   func finishChase(_ p: CGPoint, time t: Double) {
     resultWasHunt = game == 6
-    let key = resultWasHunt ? "Hunt" : "Score"
+    resultWasRing = game == 7
+    let key = resultWasRing ? "Slalom" : resultWasHunt ? "Hunt" : "Score"
     prefs.set(score, forKey: "last" + key)
     prefs.set(max(score, prefs.integer(forKey: "best" + key)), forKey: "best" + key)
     resultUntil = t + 5

@@ -54,18 +54,28 @@ struct Canvas {
         block(im, x, y, w, 6, line, 3);
         block(im, x, y, int(w * unit(amount)), 6, color, 3);
     }
-    void figure(const State &s, int k, int x, int y, double scale, double phase, int preview = -1) {
+    void figure(const State &s, int k, int x, int y, double scale, double phase, int preview = -1,
+                int item = -1) {
         Pose p{};
         p.power = 1;
         p.fin = .25 * std::sin(phase);
         auto a = s.active();
         if (preview >= 0 && preview < 5) a.hat = preview + 1;
         if (preview >= 5 && preview < 10) a.dye = preview - 4;
+        auto market = s.harbor;
+        if (item >= 0 && seaProduct(item).slot) {
+            market[seaProduct(item).slot] = item + 1;
+            market[SeaOwned] |= 1LL << item;
+        }
+        if (preview >= 0 && preview < 10) market[preview < 5 ? SeaHat : SeaSkin] = 0;
+        if (market[SeaHat]) a.hat = 0;
+        if (market[SeaSkin]) a.dye = -int(market[SeaSkin]);
         Color pixels[112 * 60];
         uint8_t mask[112 * 60];
         swimmer(pixels, mask, &p, phase, k, 0, s.displayStage(), s.grow ? a.route : 0,
                 s.grow ? a.dye : 0, s.grow ? a.hat : 0, -1, s.grow ? a.seed : 0,
                 s.grow ? s.accent() : 0, s.skin);
+        if (s.grow) seaPaint(pixels, market.data(), phase, 0, 0, seaMonth(), item == 22, item == 23);
         blit(im, pixels, 112, 60, x, y, scale);
     }
 };
@@ -91,6 +101,11 @@ std::string App::Impl::buddy(int i) const {
 
 void App::Impl::paint(int hover) {
     Canvas c(view, hover, s.light);
+    auto reefIcon = [&](int kind, int x, int y, int size) {
+        uint32_t px[144];
+        reefSprite(px, kind);
+        blit(view.background, px, 12, 12, x, y, size);
+    };
     auto &im = c.im;
     using std::to_string;
     auto on = [&](bool v) { return v ? t("On", "켬") : t("Off", "끔"); };
@@ -322,6 +337,7 @@ void App::Impl::paint(int hover) {
         break;
     }
     case Page::Shop: {
+#include "market.inc"
         const char *labels[] = {"Santa hat", "Sailor cap", "Coral beanie", "Crown",
                                 "Straw hat", "Lagoon",     "Sunset",       "Aurora",
                                 "Honey",     "Midnight",   "XP snack"};
@@ -330,15 +346,15 @@ void App::Impl::paint(int hover) {
         int preview =
             pending >= 0 ? pending : (hover >= ShopID && hover < ShopID + 10 ? hover - ShopID : -1);
         c.figure(s, s.kind, 99, 111, 1.4, swim.phase, preview);
-        c.meter(187, 146, 148, (s.distance % 1000) / 1000., c.accent);
+        c.meter(187, 146, 148, seaProgress(s.distance, s.priorTokens) / double(SeaPearlRate), c.accent);
         c.text(coins, 182, 76, 153, 32, 17, c.accent, true, 2);
-        c.text(t("1 per 1K tokens", "1천 토큰마다 1개"), 167, 110, 168, 23, 13, c.hint, false, 2);
+        c.text(t("1 per 20K tokens", "2만 토큰마다 1개"), 167, 110, 168, 23, 13, c.hint, false, 2);
         if (pending >= 0) {
             bool snack = pending == 10;
-            int cost = snack ? 4 : price[pending];
+            int cost = seaClassic(pending);
             bool ok = s.pearls() >= unsigned(cost) && (!snack || (s.today.snacks < 3 && level < 100));
             c.text(t(labels[pending], names[pending]), 14, 203, 340, 46, 21, c.ink, true, 1);
-            c.foot(to_string(cost) + t(" pearls", " 진주") + (snack ? "   ·   +15 XP" : ""), 255);
+            c.foot(to_string(cost) + t(" pearls", " 진주") + (snack ? "   ·   +80 XP" : ""), 255);
             c.button(Cancel, t("Cancel", "취소"), 14, 349, 142, 46);
             c.button(ok ? Confirm : 0,
                      ok ? (snack ? t("Feed", "먹이 주기") : t("Buy & wear", "구매 후 착용"))
@@ -346,17 +362,22 @@ void App::Impl::paint(int hover) {
                      165, 349, 189, 46, ok);
         } else {
             for (int i = 0; i < 10; i++) {
-                bool use = i < 5 ? a.hat == i + 1 : a.dye == i - 4;
-                string note = use ? "  ✓" : s.owned & (1 << i) ? "" : "   ·  " + to_string(price[i]);
+                bool use =
+                    i < 5 ? !s.harbor[SeaHat] && a.hat == i + 1 : !s.harbor[SeaSkin] && a.dye == i - 4;
+                string note = use                  ? "  ✓"
+                              : s.owned & (1 << i) ? ""
+                                                   : "   ·  " + to_string(seaClassic(i));
                 c.button(ShopID + i, t(labels[i], names[i]) + note, i < 5 ? 14 : 188, 170 + i % 5 * 44,
                          166, 38, use, 13);
             }
             auto snack = s.today.snacks >= 3 ? t("Back tomorrow", "내일 다시 만나요")
-                         : level == 100
-                             ? t("Max level", "최고 레벨")
-                             : t("XP snack   ·   4 pearls    ", "경험치 간식   ·   진주 4개    ") +
-                                   to_string(3 - s.today.snacks) + "/3";
-            c.button(s.today.snacks >= 3 || level >= 100 ? 0 : Snack, snack, 14, 405, 340, 45);
+                         : level == 100      ? t("Max level", "최고 레벨")
+                                             : t("Snack · 30   ", "간식 · 진주 30개   ") +
+                                                   to_string(3 - s.today.snacks) + "/3";
+            c.button(s.today.snacks >= 3 || level >= 100 ? 0 : Snack, snack, 14, 405, 166, 45, false,
+                     13);
+            c.button(MarketOpen, (s.marketReady() ? "●  " : "") + t("Market  ›", "진주 시장  ›"), 188,
+                     405, 166, 45, true);
         }
         break;
     }
@@ -406,24 +427,39 @@ void App::Impl::paint(int hover) {
         int scale = swim.alignScales.count(l.key) ? swim.alignScales.at(l.key) : 100;
         c.button(PreviousEdge, "‹", 14, 63, 54, 40, false, 23);
         c.button(NextEdge, "›", 300, 63, 54, 40, false, 23);
-        c.text(t("Displays  ", "화면  ") + to_string(l.from + 1) + "  ↔  " + to_string(l.to + 1), 74,
-               62, 220, 42, 17, c.ink, true, 1);
+        c.text(t("Displays  ", "화면  ") + to_string(l.from + 1) + (l.vertical ? "  ↕  " : "  ↔  ") +
+                   to_string(l.to + 1),
+               74, 62, 220, 42, 17, c.ink, true, 1);
         auto a = swim.screens[l.from], b = swim.screens[l.to];
         double left = std::min(a.x, b.x), top = std::min(a.y, b.y);
         double w = std::max(a.x + a.w, b.x + b.w) - left, h = std::max(a.y + a.h, b.y + b.h) - top;
-        double f = std::min(306. / w, 109. / h);
+        bool portrait = l.portrait;
+        double f = std::min(306. / w, (portrait ? 77. : 109.) / h);
+        offset = l.clampOffset(offset);
         auto X = [&](double x) { return 184 + int((x - left - w * .5) * f); };
-        auto Y = [&](double y) { return 169 + int((y - top - h * .5) * f); };
+        auto Y = [&](double y) { return (portrait ? 149 : 169) + int((y - top - h * .5) * f); };
         for (int i : {l.from, l.to}) {
             auto r = swim.screens[i];
             int ww = int(r.w * f), hh = int(r.h * f);
             block(im, X(r.x), Y(r.y), ww - 2, hh - 2, 0x265476, 5);
             c.text(to_string(i + 1), X(r.x), Y(r.y), ww, hh, 18, white, true, 1);
         }
-        int x = X(l.middle.x + (l.vertical ? offset : 0)),
-            y = Y(l.middle.y + (l.vertical ? 0 : offset));
-        block(im, x - (l.vertical ? 2 : 24), y - (l.vertical ? 24 : 2), l.vertical ? 4 : 48,
-              l.vertical ? 48 : 4, gold, 2);
+        auto anchor = swim.guideAnchor(s, l);
+        int x = X(anchor.x), y = Y(anchor.y);
+        if (l.vertical) {
+            block(im, x - 2, y - 18, 4, 18, gold, 2);
+            block(im, X(anchor.x + offset) - 2, y, 4, 18, gold, 2);
+        } else {
+            block(im, x - 18, y - 2, 18, 4, gold, 2);
+            block(im, x, Y(anchor.y + offset) - 2, 18, 4, gold, 2);
+        }
+        if (portrait) {
+            c.button(AlignTop, t("Top", "위 맞춤"), 14, 199, 75, 33, false, 12);
+            c.button(AlignCenter, t("Center", "중앙 맞춤"), 93, 199, 75, 33, false, 12);
+            c.button(AlignBottom, t("Bottom", "아래 맞춤"), 172, 199, 75, 33, false, 12);
+            c.button(AlignUpFine, "↑ 1", 251, 199, 49, 33, false, 12);
+            c.button(AlignDownFine, "↓ 1", 304, 199, 50, 33, false, 12);
+        }
         auto adjust = [&](int y, string label, string value, int less, int more) {
             c.text(label, 18, y, 132, 36, 14, c.ink, true);
             c.button(less, "−", 152, y, 48, 36, false, 19);

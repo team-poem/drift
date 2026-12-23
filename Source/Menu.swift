@@ -299,7 +299,13 @@ extension SwiftWhale {
       game == 6
         ? tr("Stop Fish Hunt", "먹이 사냥 종료") : tr("Fish Hunt  ·  20 seconds", "먹이 사냥  ·  20초"),
       #selector(playItem), 6)
+    add(
+      game == 7 ? tr("Stop slalom", "슬라럼 종료") : tr("Bubble slalom · 30 seconds", "버블 슬라럼 · 30초"),
+      #selector(playItem), 7)
     let help = NSMenu()
+    help.addItem(
+      withTitle: tr("Swim through gold centers to build a combo.", "금색 중심을 연속 통과하면 점수가 올라가요."),
+      action: nil, keyEquivalent: "")
     for title in [
       tr("Click the swimmer to open Overview", "헤엄치는 고래를 클릭하면 요약이 열립니다."),
       tr("Hover for a second to make eye contact", "포인터를 1초간 올려 두면 고래와 눈을 맞출 수 있어요."),

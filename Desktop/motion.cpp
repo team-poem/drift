@@ -96,6 +96,11 @@ void Swim::setup(std::vector<Rect> work, bool force) {
                 links.push_back({a0 < b0 ? i : j, a0 < b0 ? j : i, vertical,
                                  vertical ? Point{center, at} : Point{at, center}, low + inset,
                                  high - inset, std::min(aa, bb) + "/" + std::max(aa, bb)});
+                auto &link = links.back();
+                auto dest = screens[link.to];
+                link.portrait = !vertical && (a.h > a.w || b.h > b.w);
+                link.destLow = link.portrait ? dest.y + inset : link.low;
+                link.destHigh = link.portrait ? dest.y + dest.h - inset : link.high;
             }
         }
     auto r = screens[screen];
@@ -112,10 +117,14 @@ void Swim::setup(std::vector<Rect> work, bool force) {
     cancelPlay();
 }
 namespace {
-double run(const Swim &v, const Crossing &edge) {
+double run(const Swim &v, const Crossing &edge, const State &s) {
     Rect a = v.screens[edge.from], b = v.screens[edge.to];
     double room = edge.vertical ? std::min(a.h, b.h) : std::min(a.w, b.w);
-    return std::min(.42 * room, std::max(220., 150 * v.scale));
+    double reach = std::max(220., 150 * v.scale);
+    const auto &shifts = v.alignEdge >= 0 ? v.alignShifts : s.shifts;
+    auto it = shifts.find(edge.key);
+    if (edge.portrait && it != shifts.end()) reach = std::max(reach, 100. + 1.4 * std::abs(it->second));
+    return std::min(.42 * room, reach);
 }
 double along(const Crossing &edge, Point p) {
     return edge.vertical ? p.y - edge.middle.y : p.x - edge.middle.x;
@@ -136,29 +145,36 @@ Projection projection(const Swim &v, const State &s, const Crossing &edge, Point
     const auto &shifts = v.alignEdge >= 0 ? v.alignShifts : s.shifts;
     auto offset = shifts.find(edge.key), size = scales.find(edge.key);
     double distance = along(edge, center);
-    double reach = run(v, edge);
+    double reach = run(v, edge, s);
     double factor = 1 - ease((distance / reach - .2) / .8);
-    double amount = std::min(300., (edge.high - edge.low) / 2);
-    double shift = offset == shifts.end() ? 0 : std::clamp(double(offset->second), -amount, amount);
+    double shift = offset == shifts.end() ? 0 : edge.clampOffset(offset->second);
     double ratio = size == scales.end() ? 1 : std::clamp(size->second, 50, 170) * .01;
     Point anchor = edge.middle;
-    if (!edge.vertical && !s.freeSwim && s.lane != 1) {
+    if (!edge.vertical && (edge.portrait || (!s.freeSwim && s.lane != 1))) {
         // Keep both guides on the shared edge, even when a fixed path
         // normally runs close to the top or bottom of a display.
-        double lo = edge.low - std::min(0., shift);
-        double hi = edge.high - std::max(0., shift);
+        double lo = std::max(edge.low, edge.destLow - shift);
+        double hi = std::min(edge.high, edge.destHigh - shift);
         double margin = std::max(0., 47 * v.scale + 17 - 64);
-        anchor.y = std::clamp(s.lane == 0 ? edge.high - margin : edge.low + margin, lo, hi);
+        anchor.y = std::clamp(s.freeSwim || s.lane == 1 ? anchor.y
+                              : s.lane == 0             ? edge.high - margin
+                                                        : edge.low + margin,
+                              lo, hi);
     }
     return {mix(1, ratio, factor), shift * factor, anchor};
 }
 void paint(const State &s, Color *raw, uint8_t *mask, const Pose &pose, double phase, double load,
            int stage, double spout) {
     const auto &a = s.active();
-    swimmer(raw, mask, &pose, phase, s.kind, load, stage, s.grow ? a.route : 0, s.grow ? a.dye : 0,
-            s.grow ? a.hat : 0, spout, s.grow ? a.seed : 0, s.grow ? s.accent() : 0, s.skin);
+    swimmer(raw, mask, &pose, phase, s.kind, load, stage, s.grow ? a.route : 0,
+            s.grow ? (s.harbor[SeaSkin] ? -int(s.harbor[SeaSkin]) : a.dye) : 0,
+            s.grow && !s.harbor[SeaHat] ? a.hat : 0, spout, s.grow ? a.seed : 0,
+            s.grow ? s.accent() : 0, s.skin);
 }
 } // namespace
+Point Swim::guideAnchor(const State &s, const Crossing &link) const {
+    return projection(*this, s, link, link.middle).anchor;
+}
 void Swim::approach(int edge, const State &s) {
     const auto &link = links[crossEdge = edge];
     next = link.from == screen ? link.to : link.from;
@@ -166,7 +182,7 @@ void Swim::approach(int edge, const State &s) {
     crossing = true;
     straight = false;
     Point anchor = projection(*this, s, link, link.middle).anchor;
-    goal = at(link, anchor, -direction * run(*this, link));
+    goal = at(link, anchor, -direction * run(*this, link, s));
 }
 
 void Swim::target(const State &s) {
@@ -217,7 +233,7 @@ void Swim::advanceRoute(const State &s) {
     if (std::hypot(goal.x - pos.x, goal.y - pos.y) >= 4) return;
     if (crossing && !straight) {
         straight = true;
-        goal = at(links[crossEdge], goal, direction * run(*this, links[crossEdge]));
+        goal = at(links[crossEdge], goal, direction * run(*this, links[crossEdge], s));
     } else if (chasing) {
         straight = crossing = false;
         crossEdge = next = -1;
@@ -325,7 +341,7 @@ void Swim::alignment(const State &s, double dt) {
         return;
     }
     food.visible = false;
-    double radius = std::min(170 * scale, run(*this, edge));
+    double radius = std::min(170 * scale, run(*this, edge, s));
     Point center = at(edge, t.anchor, -std::cos(previewTime * pi / 4) * radius);
     double facing = ease((4.9 - previewTime) / 1.8);
     Pose pose{};
@@ -605,6 +621,10 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     uint8_t mask[112 * 60];
     double air = breath >= 0 ? breath / 1.45 : (std::fmod(age, 19.) - 12) / 1.45;
     paint(s, raw, mask, pose, phase, load, stage, k < 4 && move < 0 ? air : -1.);
+    if (s.grow && s.harbor[SeaOwned])
+        seaPaint(raw, s.harbor.data(), reduced ? 0 : phase, pose.front, pose.roll,
+                 s.harbor[SeaWater] == 16 ? seaMonth() : 1, !reduced && big && move >= 0,
+                 !reduced && bubbleUntil > age);
     if (big && move >= 0) {
         if (k == 4) bite(raw, k, pulse(move, .36, .77, 1.04));
         if (k == 5)

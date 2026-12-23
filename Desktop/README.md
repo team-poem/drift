@@ -42,17 +42,23 @@ The small strip in the corner shows the readings you choose. It lets clicks thro
 
 Hover for a second, stroke its back or trace a circle around it to see a signature move. Alt-click to feed it, Alt-double-click to jump or Alt-drag to move it. Some Linux window managers reserve Alt-drag.
 
+Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
+
+For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Market**.
+
 In **Fish Hunt**, guide the whale to the glowing ring. Catch five meals in 20 seconds to earn the daily bonus. In **Hearts**, wait for the whale’s head to reach the pointer, then move at least 80 pixels away to score again. **Play → Moves** lists the eight moves and their unlock levels. Only **Whale song** plays audio.
 
 ### Raise a calf
 
 Choose **View profile → Start growing**. Play, finish a focus timer or connect an AI tool to earn XP. Under **Growth**, check the daily breakdown, see achievements and preview evolution. At level 20, choose the markings for your adult swimmer. At level 50, **Pod → Adopt** lets you name a second swimmer. Use **Swim together** to bring a pod member along.
 
-Every 1,000 new tokens earns one pearl and adds 1 km. Open **View profile → Shop** for hats, colors and XP snacks. The first companion joins at 1 km. At level 4 and 30 km, Drift takes your pod to Coral Reef. Revisit any open region in **Map** and choose who swims with you in **Friends**.
+Every 1,000 new tokens add 1 km. Every 20,000 earn one pearl. Existing balances and purchases carry over. Visit **Shop → Market** for [daily goals, expedition rewards and new gear](../Source/Growth.md#shop). Open **View profile → Shop** for hats, colors and XP snacks. The first companion joins at 1 km. At level 4 and 30 km, Drift takes your pod to Coral Reef. Revisit any open region in **Map** and choose who swims with you in **Friends**.
 
 **View profile → Edit → More → Save PNG** saves a 960 × 1000 card. Token totals and the last 30 days of usage by tool are separate options. Both start off.
 
 ### Line up your displays
+
+If one screen is in portrait orientation, select the pair and match the tops, centers or bottoms of the displays as they sit on your desk. Fine-tune the yellow guides, preview both directions and save.
 
 Open **Settings → Display alignment** and use the arrows to choose a pair. Match the yellow guides with **Height** or **Horizontal**, then match the blue spacing with **Whale size**. Select **Preview both ways** to see the crossing. Each edge keeps its own adjustments. **Save** applies all pairs. **Cancel** discards unsaved changes.
 
@@ -79,7 +85,7 @@ Log reads are limited to 4 MiB per changed file per scan. Log formats, file rota
 
 Open **Tokens today** to compare new and cached tokens by tool for today, the last minute or the current session. **Details** shows a chart, the last hour’s total, progress toward the next XP point and the next food drop. Hover over a bar to inspect one second. OpenCode and Copilot have separate rows. Older combined counts stay under **Other**.
 
-By default, every 5,000 fresh tokens today trigger a meal. Bursts share one drop. Drift waits at least 45 seconds between drops and can hold a meal for up to 150 seconds while you work. Moving the pointer won’t cancel a falling meal. The first five catches earn 12 XP each, then 1 XP per catch. Change the interval under **Settings → Live readings → Auto feed**.
+By default, every 5,000 fresh tokens today trigger a meal. Bursts share one drop. Drift waits at least 45 seconds between drops and can hold a meal for up to 150 seconds while you work. Moving the pointer won’t cancel a falling meal. The first five catches earn 25 XP each, then 1 XP per catch. Change the interval under **Settings → Live readings → Auto feed**.
 
 ### Optional bridge
 

@@ -3,7 +3,7 @@ import AppKit
 enum MenuPage: CaseIterable {
   case home, whale, growth, tokens, play, shop, map
   case settings, motion, bar, sources, languages, general, about, edit, focus, system, pod, guide
-  case diagnostics, activity, techniques, milestones, journal
+  case harbor, diagnostics, activity, techniques, milestones, journal
 
   var title: String {
     switch self {
@@ -12,6 +12,7 @@ enum MenuPage: CaseIterable {
     case .growth: return tr("Growth", "성장 기록")
     case .tokens: return tr("Token usage", "토큰 사용량")
     case .play: return tr("Play", "놀이")
+    case .harbor: return tr("Market","진주 시장")
     case .shop: return tr("Shop", "상점")
     case .map: return tr("Map", "지도")
     case .settings: return tr("Settings", "설정")

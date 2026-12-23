@@ -33,11 +33,14 @@ string App::Impl::moveName(int number) const {
 }
 string App::Impl::metric() const {
     if (swim.game)
-        return (swim.game == 6 ? t("Catch ", "먹이 ") : "♥ ") + to_string(swim.score) + "   " +
-               to_string(int(std::ceil(swim.remaining))) + "s";
+        return (swim.game == 7   ? "◎ "
+                : swim.game == 6 ? t("Catch ", "먹이 ")
+                                 : "♥ ") +
+               to_string(swim.score) + "   " + to_string(int(std::ceil(swim.remaining))) + "s";
     if (swim.result > 0 && timer <= 0)
-        return swim.resultHunt ? t("Catch ", "먹이 ") + to_string(s.lastHunt)
-                               : "♥ " + to_string(s.lastHearts);
+        return swim.resultRing   ? "◎ " + to_string(s.lastSlalom)
+               : swim.resultHunt ? t("Catch ", "먹이 ") + to_string(s.lastHunt)
+                                 : "♥ " + to_string(s.lastHearts);
     if (timer > 0) {
         char buf[24];
         int n = int(std::ceil(timer));

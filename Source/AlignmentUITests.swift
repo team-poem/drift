@@ -113,6 +113,25 @@
       let dual = open(2)
       precondition(dual.height.doubleValue == 12 && dual.size.doubleValue == 98)
       dual.cancel()
+      for left in [true, false] {
+        let wide = CGRect(x: left ? 1080 : 0, y: 0, width: 1920, height: 1080)
+        let tall = CGRect(x: left ? 0 : 1920, y: -840, width: 1080, height: 1920)
+        test.displays = (left ? [tall, wide] : [wide, tall]).map { Display(frame: $0, safe: $0) }
+        test.physical = test.displays
+        test.loadAlignment()
+        test.aligning = true
+        let c = Calibration(test)
+        test.calibration = c
+        let center = c.window.contentView!.subviews.compactMap { $0 as? NSButton }.first {
+          $0.title == "Center"
+        }!
+        precondition(!center.isHidden && center.sendAction(center.action, to: center.target))
+        precondition(test.alignment.offset == (left ? 420 : -420))
+        capture(c, "portrait", .aqua)
+        c.save()
+        test.loadAlignment()
+        precondition(test.alignment.offset == (left ? 420 : -420))
+      }
       print("Calibration UI passed for two, four and six displays, both axes, save and cancel.")
     }
   }

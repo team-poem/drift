@@ -6,7 +6,7 @@ enum ShopItem: String, CaseIterable {
 
   static let hats: [ShopItem] = allCases.filter(\.isHat)
   static let colors: [ShopItem] = allCases.filter(\.isColor)
-  static let snackXP = 15
+  static let snackXP = Int(SeaSnackXP)
 
   var title: String {
     switch self {
@@ -23,21 +23,7 @@ enum ShopItem: String, CaseIterable {
     case .snack: return "XP snack"
     }
   }
-  var price: Int {
-    switch self {
-    case .santa: return 3
-    case .sailor: return 5
-    case .beanie: return 8
-    case .crown: return 12
-    case .straw: return 7
-    case .lagoon: return 6
-    case .sunset: return 10
-    case .aurora: return 12
-    case .honey: return 7
-    case .midnight: return 9
-    case .snack: return 4
-    }
-  }
+  var price: Int { Int(seaClassic(Int32(Self.allCases.firstIndex(of: self)!))) }
   var isHat: Bool {
     switch self {
     case .santa, .sailor, .beanie, .crown, .straw: return true

@@ -327,7 +327,10 @@ extension SwiftWhale {
         if journey.owns(dye) && !journey.equipped(dye) { shopUse(dye) }
         return
       }
+      let marking = journey.harbor[Int(SeaSkin)]
+      if marking > 0 { journey.order(Int32(marking-1)) }
       if let dye = journey.dye { shopUse(dye) }
+      if marking > 0 { lookState = growthLook }
     }
     if key == "species" && growing {
       journey.setSpecies(value)

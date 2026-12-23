@@ -67,27 +67,38 @@ extension MenuSheet {
     case .play:
       link(tr("How to play", "놀이 방법")) { $0.open(.techniques) }
       control(
-        "hunt", app.game == 6 ? tr("Stop", "종료") : tr("Start", "시작"), 21, 113, 87, 30, .primary
+        "rings", app.game == 7 ? tr("Stop", "종료") : tr("Start · 30s", "시작 · 30초"), 21, 113, 109, 30,
+        .primary
+      ) { $0.play(7) }
+      control(
+        "hunt", app.game == 6 ? tr("Stop hunt", "사냥 종료") : tr("Fish Hunt · 20s", "먹이 사냥 · 20초"),
+        138, 113, 133, 30, .button
       ) { $0.play(6) }
+      control("dive", tr("Deep dive", "심해 잠수"), 15, 158, 153, 34, .accent, symbol: "arrow.down") {
+        $0.startReef(1)
+      }
+      control(
+        "pairs", tr("Shell pairs", "조개 짝맞추기"), 176, 158, 153, 34, .accent, symbol: "square.grid.2x2"
+      ) { $0.startReef(2) }
       row(
-        "signature", local(signatureName(app.kind)), speciesName(app.kind), 184, 38,
+        "signature", local(signatureName(app.kind)), speciesName(app.kind), 211, 32,
         icon: "water.waves", arrow: "play.fill"
       ) { $0.play(4) }
       let food = habitatFoodName(app.habitat)
       row(
-        "drop", tr("Drop " + food.lowercased(), food + " 떨어뜨리기"), regionName(app.habitat), 223, 38,
+        "drop", tr("Drop " + food.lowercased(), food + " 떨어뜨리기"), regionName(app.habitat), 244, 32,
         icon: "food", arrow: "play.fill"
       ) { $0.play(5) }
       row(
         "hearts", app.game == 3 ? tr("Stop Hearts", "하트 놀이 종료") : tr("Hearts", "하트 놀이"),
-        tr("20s", "20초"), 262, 38, icon: "heart.fill",
+        tr("20s", "20초"), 277, 32, icon: "heart.fill",
         arrow: app.game == 3 ? "stop.fill" : "play.fill"
       ) { $0.play(3) }
       let moves = app.moveList
       let unlocked = app.growing ? moves.filter { $0.level <= w.level }.count : 0
       row(
         "moves", tr("Moves", "배운 동작"), app.growing ? "\(unlocked) / \(moves.count)" : startTitle,
-        301, 38, icon: "sparkles", arrow: "chevron.down"
+        310, 32, icon: "sparkles", arrow: "chevron.down"
       ) { sheet in
         guard sheet.app.growing else {
           sheet.open(.whale)
@@ -147,7 +158,8 @@ extension MenuSheet {
     case .whale:
       let subtitle =
         app.growing
-        ? stageName(w.stage, w.species) + "  ·  " + regionName(app.habitat) : tr("Growth off", "성장 꺼짐")
+        ? stageName(w.stage, w.species) + "  ·  " + regionName(app.habitat)
+        : tr("Growth off", "성장 꺼짐")
       let wrap = app.growing && measure(subtitle, 12) > 164
       line(
         app.growing ? w.name : speciesName(app.kind), 20, wrap ? 56 : 62, 21, .bold, .white, 0, 164)
@@ -201,17 +213,16 @@ extension MenuSheet {
     case .play:
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 48)
-      reef(119)
-      line(tr("Fish Hunt", "먹이 사냥"), 21, 23, 17, .bold, .white)
-      let goal =
-        app.growing && !j.huntWon
-        ? tr("5 catches in 20s · +15 XP", "20초 안에 5개 잡으면 +15 XP")
-        : tr("Catch as many as you can in 20s", "20초 동안 먹이를 잡아 보세요")
-      line(goal, 21, 47, 12, .medium, .white, 0, 194)
-      drawIcon(food, .init(x: 190, y: 71), 32)
-      drawIcon(whale, .init(x: 267, y: 57), 116)
+      reef(110)
+      line(tr("Bubble slalom", "버블 슬라럼"), 21, 23, 17, .bold, .white)
+      let best = app.prefs.integer(forKey: "bestSlalom")
+      line(tr("Best \(best)", "최고 \(best)"), 215, 23, 12, .bold, .white, 1, 75)
+      line(
+        tr("Swim through the gold center", "커서로 고래를 이끌어 금색 중심을 지나세요"), 21, 47, 11, .medium, .white,
+        0, 210)
+      drawIcon(whale, .init(x: 279, y: 45), 94)
       NSGraphicsContext.restoreGraphicsState()
-      for y in [203.0, 242, 281] { divider(y) }
+      for y in [227.0, 260, 293] { divider(y) }
     case .focus:
       let time = app.deadline > 0 ? app.clockText : String(format: "%02d:00", nav.minutes)
       line(time, 172, 100, 41, .bold, ink, 0.5)
@@ -223,7 +234,7 @@ extension MenuSheet {
       if app.growing {
         line(
           j.focusToday < 3
-            ? tr("Finish for +20 XP", "완료하면 +20 XP") : tr("Daily XP goal reached", "오늘의 집중 보상 완료"),
+            ? tr("Finish for +40 XP", "완료하면 +40 XP") : tr("Daily XP goal reached", "오늘의 집중 보상 완료"),
           21, 247, 12, .medium, sub)
         line(
           tr("Today  \(j.focusToday) / 3", "오늘 \(j.focusToday) / 3회"), 323, 247, 12, .medium, sub, 1

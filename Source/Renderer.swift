@@ -13,9 +13,19 @@ extension SwiftWhale {
       leap ? -1 : (age - breath) / 1.45,
       Int32(skin), react && !leap ? load : 0, Int32(kind), pose, style,
       Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent, &bodyMask)
+    if growing, let state = lookState.market, state[Int(SeaSkin)] != 0 {
+      seaMark(pixels, Int32(state[Int(SeaSkin)] - 1))
+    }
     dressSwimmer(
       pixels, kind: kind, stage: lookState.stage, style: style, pose: pose,
       hat: lookState.hat, dye: lookState.dye, phase: phase)
+    if growing, let state = lookState.market, state[Int(SeaOwned)] != 0 {
+      seaPaint(
+        pixels, state, quietPod ? 0 : phase, style.front, pose.roll,
+        state[Int(SeaWater)] == 16 ? seaMonth() : 1,
+        game == 4 && !quietPod ? 1 : 0,
+        (game == 1 || time - bait.biteTime < 0.55) && !quietPod ? 1 : 0)
+    }
     if showHabitatLife {
       drawHabitatLife(pixels, region: habitat, kind: kind, time: age, front: style.front)
     }

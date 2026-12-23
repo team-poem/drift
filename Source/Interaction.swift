@@ -74,6 +74,10 @@ extension SwiftWhale {
     hoverUntil = 0
     if chasing {
       startChase()
+      if action == 7 {
+        bait.prepare(0, hunt: false, region: habitat, ring: true)
+        placePrey(at: mouth(positionNow), time: playStart)
+      }
       if action == 6 {
         bait.prepare(0xffb353, hunt: true, region: habitat)
         placePrey(at: mouth(positionNow), time: playStart)

@@ -380,7 +380,7 @@ final class Logbook: NSObject, NSWindowDelegate {
       button(
         tr("Achievements (\(j.achievements.count))", "업적 (\(j.achievements.count))"), 20, 14, 193,
         #selector(badges))
-      text(tr("1,000 new tokens = 1 km", "신규 토큰 1,000개 = 1 km"), 247, 21, 264, 12).alignment =
+      text(tr("20,000 new tokens = 1 km", "신규 토큰 1,000개 = 1 km"), 247, 21, 264, 12).alignment =
         .right
     case 3:
       text(tr("Your pod", "내 무리"), 24, 350, 450, 16, true)
@@ -561,13 +561,13 @@ final class Logbook: NSObject, NSWindowDelegate {
     message(
       tr("How to earn XP", "XP 획득 방법"),
       tr(
-        "Your first AI work each day earns 50 XP. As you use more tokens, you can earn up to 320 extra XP per day. Cached reads don’t count. Every 1,000 new tokens also earn one pearl to spend in the Shop. The pod can share up to three XP snacks a day.\n\nCatching food that drops automatically from the menu bar earns \(Journey.catchXP) XP for each of the first \(Journey.fullBonusCatches) catches of the day, then 1 XP per catch. Choosing Drop food counts as play. Make five catches in a single round of Fish Hunt for 15 XP once a day.\n\nPlay with your whale for 5 XP or finish a focus timer for 20 XP, up to three times each per day across the pod. Each achievement earns 30 XP. Taking a break never costs XP.",
+        "Your first AI work each day earns 50 XP. As you use more tokens, you can earn up to 850 extra XP per day. Cached reads don’t count. Every 20,000 new tokens also earn one pearl to spend in the Shop. The pod can share up to three XP snacks a day.\n\nCatching food that drops automatically from the menu bar earns \(Journey.catchXP) XP for each of the first \(Journey.fullBonusCatches) catches of the day, then 1 XP per catch. Choosing Drop food counts as play. Make five catches in a single round of Fish Hunt for 15 XP once a day.\n\nPlay with your whale for 15 XP or finish a focus timer for 40 XP, up to three times each per day across the pod. Each achievement earns 30 XP. Taking a break never costs XP.",
         """
-        매일 처음 AI 도구를 쓰면 50 XP를 받아요. 이후 토큰 사용량에 따라 하루에 최대 320 XP를 더 받을 수 있어요. 캐시에서 읽은 토큰은 제외해요. 신규 토큰 1,000개마다 상점에서 쓸 수 있는 진주 1개도 받아요. 경험치 간식은 무리 전체가 하루에 3개까지 먹을 수 있어요.
+        매일 처음 AI 도구를 쓰면 50 XP를 받아요. 이후 토큰 사용량에 따라 하루에 최대 850 XP를 더 받을 수 있어요. 캐시에서 읽은 토큰은 제외해요. 신규 토큰 20,000개마다 상점에서 쓸 수 있는 진주 1개도 받아요. 경험치 간식은 무리 전체가 하루에 3개까지 먹을 수 있어요.
 
         메뉴 막대에서 자동으로 떨어지는 먹이를 잡으면 매일 처음 \(Journey.fullBonusCatches)번은 \(Journey.catchXP) XP씩, 이후에는 1 XP씩 받아요. 직접 ‘먹이 떨어뜨리기’를 선택하면 놀이로 계산해요. ‘먹이 사냥’ 한 판에서 먹이 5개를 잡으면 하루 한 번 15 XP를 받아요.
 
-        고래와 놀면 5 XP, 집중 시간을 채우면 20 XP를 받아요. 두 보상은 무리 전체가 각각 하루 3번까지 받을 수 있어요. 업적 하나를 달성하면 30 XP를 받아요. 쉬는 동안에도 XP는 줄지 않아요.
+        고래와 놀면 15 XP, 집중 시간을 채우면 40 XP를 받아요. 두 보상은 무리 전체가 각각 하루 3번까지 받을 수 있어요. 업적 하나를 달성하면 30 XP를 받아요. 쉬는 동안에도 XP는 줄지 않아요.
         """)
     )
   }

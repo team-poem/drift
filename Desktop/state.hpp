@@ -1,6 +1,9 @@
 #pragma once
 #include "drift.hpp"
 #include "usage.hpp"
+#include "../Source/MarketArt.h"
+#include "../Source/Reef.h"
+#include <ctime>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -10,7 +13,7 @@ namespace drift {
 inline constexpr int km[] = {0, 30, 120, 360, 800, 1500, 2500};
 inline constexpr int required[] = {1, 4, 8, 14, 21, 30, 40};
 inline constexpr int companionID[] = {3, 1, 2, 0, 5, 4, 6};
-inline constexpr int price[] = {3, 5, 8, 12, 7, 6, 10, 12, 7, 9};
+
 inline constexpr int milestones[] = {1, 5, 20, 50, 75, 100};
 inline constexpr int growthWidths[] = {68, 88, 112, 140, 150, 168};
 inline constexpr int dropInterval[] = {0, 1000, 5000, 20000};
@@ -44,18 +47,28 @@ struct Day {
     std::uint64_t fresh() const {
         return std::accumulate(counts.fresh.begin(), counts.fresh.end(), std::uint64_t(0));
     }
-    int tokenXP() const {
-        return fresh() ? 50 + std::min(320, int(std::round(std::sqrt(fresh() / 10.0)))) : 0;
+    int legacyPlay = 0, legacyFocus = 0, legacyCatch = 0, legacySnacks = 0, tokenOffset = 0;
+    int boosted = 0, marketXP = 0;
+    int tokenXP() const { return std::min(900, seaXP(fresh()) - tokenOffset); }
+    int untilXP() const { return seaNext(fresh()); }
+    int catchXP() const {
+        return 24 * std::min(catches, 5) + catches - legacyCatch * 13 + boosted * 25;
     }
-    int untilXP() const {
-        if (!fresh()) return 1;
-        int bonus = tokenXP() - 50;
-        return bonus == 320 ? 0 : 10 * bonus * (bonus + 1) + 3 - int(fresh());
-    }
-    int catchXP() const { return 11 * std::min(catches, 5) + catches; }
-    int nextCatchXP() const { return catches < 5 ? 12 : 1; }
+    int nextCatchXP() const { return catches < 5 ? SeaCatchXP : 1; }
+    int playXP() const { return plays * SeaPlayXP - legacyPlay * 10; }
+    int focusXP() const { return sessions * SeaFocusXP - legacyFocus * 20; }
+    int shopXP() const { return snacks * SeaSnackXP - legacySnacks * 65 + marketXP; }
     int activityXP() const {
-        return tokenXP() + catchXP() + plays * 5 + sessions * 20 + snacks * 15 + (huntWon ? 15 : 0);
+        return tokenXP() + catchXP() + playXP() + focusXP() + shopXP() + (huntWon ? 15 : 0);
+    }
+    void migrate() {
+        legacyPlay = plays;
+        legacyFocus = sessions;
+        legacyCatch = std::min(5, catches);
+        legacySnacks = snacks;
+        if (fresh())
+            tokenOffset =
+                seaXP(fresh()) - 50 - std::min(320, int(std::round(std::sqrt(fresh() / 10.0))));
     }
 };
 struct State {
@@ -64,6 +77,7 @@ struct State {
     int kind = 0, region = 0, owned = 0, dismissed = 0, pace = 1, size = 1, drop = 2;
     int growthMode = 0, skin = 0, opacity = 3, lane = 0, nearby = 0, typing = 1, afterCross = 0;
     int reading = 1, counter = 1, corner = 0;
+    int lastSlalom = 0, bestSlalom = 0;
     int lastHunt = 0, bestHunt = 0, lastHearts = 0, bestHearts = 0;
     bool ko = false, grow = false, click = true, automatic = true, react = true, light = false,
          freeSwim = true, eco = false, ambientPlay = false, barLevel = true, showXP = true,
@@ -77,7 +91,23 @@ struct State {
     std::map<std::string, int> shifts, scales;
     Profile &active() { return pod[index]; }
     const Profile &active() const { return pod[index]; }
-    std::uint64_t pearls() const { return distance / 1000 - spent; }
+    std::uint64_t priorTokens = 0;
+    std::array<int64_t, SeaFields> harbor{};
+    std::uint64_t pearls() const {
+        auto gross = std::uint64_t(seaEarned(distance, priorTokens) + harbor[SeaBonus]);
+        return gross - std::min(gross, spent);
+    }
+    SeaContext context() const {
+        return {std::time(nullptr), int64_t(pearls()), today.date, today.plays,
+                today.sessions,     active().bond,     friends(),  active().level() == 100};
+    }
+    bool order(int id, bool upgrade = false);
+    int nextCatchXP() const { return today.nextCatchXP() + (harbor[SeaBoost] ? 25 : 0); }
+    bool marketReady() const {
+        auto c = context();
+        return seaAction(harbor.data(), c, 24) == SeaClaim ||
+               seaAction(harbor.data(), c, 25) == SeaClaim;
+    }
     int bestLevel() const;
     int unlocked() const;
     int friends() const;

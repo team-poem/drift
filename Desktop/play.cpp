@@ -89,7 +89,7 @@ bool Swim::perform(State &s, int number) {
 }
 
 bool Swim::startGame(State &s, int id) {
-    if ((id != 3 && id != 6) || alignEdge >= 0) return false;
+    if ((id != 3 && id != 6 && id != 7) || alignEdge >= 0) return false;
     if (screens.empty()) setup({});
     bool stop = game == id;
     cancelPlay();
@@ -98,8 +98,9 @@ bool Swim::startGame(State &s, int id) {
     score = 0;
     game = id;
     pursuit = {velocity * (yaw > .5 ? 1 : -1), -velocity * std::sin(pitch)};
-    remaining = 20;
-    if (id == 6) spawnPrey(pos);
+    remaining = id == 7 ? 30 : 20;
+    gate = {};
+    if (id == 6 || id == 7) spawnPrey(pos);
     notify(s.play());
     dirty = true;
     return true;
@@ -152,7 +153,14 @@ double Swim::gestures(State &s, double dt) {
 }
 
 void Swim::spawnPrey(Point p) {
-    Rect r = screens[preyScreen = screen];
+    preyScreen = screen;
+    if (game == 7 && gate.cleared && gate.cleared % 4 == 0) {
+        int n = 0;
+        for (const auto &l : links)
+            if ((screen == l.from || screen == l.to) && random() % ++n == 0)
+                preyScreen = screen == l.from ? l.to : l.from;
+    }
+    Rect r = screens[preyScreen];
     double radius = std::min(255., .31 * std::min(r.w, r.h));
     double phase = 2 * pi * std::generate_canonical<double, 24>(random);
     double best = -1;
@@ -172,9 +180,10 @@ void Swim::spawnPrey(Point p) {
 
 void Swim::playStep(State &s, double dt) {
     if (game && (remaining -= dt) <= 1e-8) {
+        resultRing = game == 7;
         resultHunt = game == 6;
-        int &last = resultHunt ? s.lastHunt : s.lastHearts;
-        int &best = resultHunt ? s.bestHunt : s.bestHearts;
+        int &last = resultRing ? s.lastSlalom : resultHunt ? s.lastHunt : s.lastHearts;
+        int &best = resultRing ? s.bestSlalom : resultHunt ? s.bestHunt : s.bestHearts;
         last = score;
         best = std::max(best, score);
         dirty = true;
@@ -241,6 +250,13 @@ void Swim::playStep(State &s, double dt) {
         foodX = mix(origin.x, landing.x, ease(u)) + 22 * std::sin(pi * u) * std::sin(2 * pi * u);
         foodY = mix(origin.y, landing.y, ease(u));
         preyAge = std::max(0., foodTime - 1.65);
+    } else if (game == 7) {
+        food.image.clear(80, 80);
+        bubbleArt(food.image.pixels.data(), reduced ? 0 : int(age * 10) % 8, gate.inside || gate.combo);
+        food.x = int(std::round(foodX)) - 40;
+        food.y = int(std::round(foodY)) - 40;
+        food.visible = true;
+        return;
     } else if (game == 6) {
         preyAge += dt;
         foodX = landing.x;
@@ -257,10 +273,23 @@ void Swim::playStep(State &s, double dt) {
 }
 
 void Swim::contact(State &s, Point head) {
+    if (game == 7) {
+        if (crossing || screen != preyScreen) {
+            gate.armed = gate.inside = 0;
+            return;
+        }
+        int points = bubblePass(&gate, head.x - foodX, head.y - foodY);
+        if (points) {
+            score += points;
+            spawnPrey(head);
+        }
+        return;
+    }
     if (crossing) return;
     if (game == 3 && hasCursor && love <= 0 && distance(head, cursor) < 32 * scale &&
         (!score || distance(lastHeart, cursor) >= 80)) {
         lastHeart = cursor;
+        bubbleUntil = age + .55;
         score++;
         love = .72;
     }
@@ -268,6 +297,7 @@ void Swim::contact(State &s, Point head) {
         distance(head, {foodX, foodY}) >= std::max(17., 20 * scale))
         return;
     if (game == 6 && preyAge > .24) {
+        bubbleUntil = age + .55;
         score++;
         love = .6;
         if (score == 5 && s.grow) {
@@ -283,6 +313,7 @@ void Swim::contact(State &s, Point head) {
             dirty = true;
         }
         cancelPlay();
+        bubbleUntil = age + .55;
         hold = .43;
     }
 }

@@ -137,11 +137,81 @@ void App::Impl::show(Page dest) {
         swim.alignScales = s.scales;
         if (!swim.links.empty()) swim.align(edge);
     }
+    marketPage = marketID = -1;
+    reefGame = {};
     page = dest;
 }
 void App::Impl::act(int id) {
     checkDay();
     msgTime = 0;
+    if (page == Page::Play) {
+        if (id == Back && reefGame.mode) {
+            reefGame = {};
+            return;
+        }
+        if (id == ReefDive || id == ReefPairs || (id == ReefReplay && reefGame.ended)) {
+            int mode = id == ReefReplay ? reefGame.mode : id == ReefDive ? 1 : 2;
+            const std::array<int64_t, SeaFields> empty{};
+            reefGame = reefBegin(mode, swim.random(), s.grow ? s.harbor.data() : empty.data());
+            return;
+        }
+        if (id == ReefGear && s.grow) {
+            show(Page::Shop);
+            marketPage = 8;
+            return;
+        }
+        if (id >= ReefTile && id < ReefTile + 12) {
+            if (reefTurn(&reefGame, id - ReefTile) && s.grow &&
+                reefFinish(&reefGame, s.harbor.data(), s.today.date)) {
+                swim.notify(s.play());
+                save();
+            }
+            return;
+        }
+    }
+    if (page == Page::Shop && s.grow && (id == Back || (id >= MarketOpen && id < MarketRow + 4))) {
+        if ((id == Back || id == MarketList) && marketID >= 0) {
+            marketID = -1;
+            return;
+        }
+        if (id == Back && marketPage >= 0) {
+            marketPage = -1;
+            return;
+        }
+        if (id != Back) {
+            if (id == MarketOpen)
+                marketPage = 0;
+            else if (id == MarketLeft)
+                marketPage = (marketPage + 8) % 9;
+            else if (id == MarketRight)
+                marketPage = (marketPage + 1) % 9;
+            else if (id == MarketGear)
+                marketPage = 8;
+            else if (id == MarketStyle)
+                marketPage = 1;
+            else if (id == MarketFood)
+                marketPage = 5;
+            else if (id == MarketQuest)
+                marketPage = 7;
+            else if (id >= MarketRow && marketPage >= 0) {
+                marketDay = s.today.date;
+                marketID = seaItem(marketDay, marketPage, id - MarketRow);
+            } else if ((id == MarketBuy || id == MarketShine) && marketID >= 0) {
+                if (marketDay != s.today.date) {
+                    marketID = -1;
+                    return;
+                }
+                int before = s.active().xp;
+                if (s.order(marketID, id == MarketShine)) {
+                    if (s.active().xp > before) swim.notify(s.active().xp - before, true);
+                    swim.makeIcon(s);
+                    if (marketID == 24 && !s.harbor[SeaReturn]) marketID = 27;
+                    save();
+                }
+            }
+            return;
+        }
+    }
 #include "growth_actions.inc"
     if (id >= Swimming && id <= About) {
         show(Page(int(Page::Swimming) + id - Swimming));
@@ -257,9 +327,10 @@ void App::Impl::act(int id) {
         case Nearby:
             s.nearby = (s.nearby + 1) % 3;
             break;
+        case Slalom:
         case FishHunt:
         case Hearts:
-            if (swim.startGame(s, id == FishHunt ? 6 : 3)) {
+            if (swim.startGame(s, id == Slalom ? 7 : id == FishHunt ? 6 : 3)) {
                 hide = false;
                 close = true;
             }
@@ -390,11 +461,11 @@ void App::Impl::act(int id) {
                 s.region = selected;
                 messageFor(t("You’ve arrived.", "이 지역으로 이동했어요."));
             } else if (page == Page::Shop && s.grow && pending >= 0) {
-                if (pending == 10 && s.pearls() >= 4 && s.today.snacks < 3 &&
+                if (pending == 10 && s.pearls() >= SeaSnack && s.today.snacks < 3 &&
                     s.active().level() < 100) {
                     ++s.today.snacks;
-                    s.spent += 4;
-                    swim.notify(s.earn(15), true);
+                    s.spent += SeaSnack;
+                    swim.notify(s.earn(SeaSnackXP), true);
                 } else if (pending < 10)
                     s.equip(pending);
                 pending = -1;
@@ -408,6 +479,11 @@ void App::Impl::act(int id) {
             break;
         case NextEdge:
         case PreviousEdge:
+        case AlignTop:
+        case AlignCenter:
+        case AlignBottom:
+        case AlignUpFine:
+        case AlignDownFine:
         case AlignMore:
         case AlignLess:
         case ScaleLess:
@@ -440,8 +516,16 @@ void App::Impl::act(int id) {
                     scales[link.key] = scale;
             } else {
                 auto &shift = offsets[link.key];
-                int extent = std::min(300, int((link.high - link.low) / 2));
-                shift = std::clamp(shift + (id == AlignMore ? 10 : -10), -extent, extent);
+                if (id >= AlignTop && id <= AlignBottom) {
+                    auto a = swim.screens[link.from], b = swim.screens[link.to];
+                    double t = .5 * (id - AlignTop);
+                    shift = int(std::round(b.y - a.y + t * (b.h - a.h)));
+                } else
+                    shift += id == AlignUpFine     ? -1
+                             : id == AlignDownFine ? 1
+                             : id == AlignMore     ? 10
+                                                   : -10;
+                shift = link.clampOffset(shift);
                 if (!shift) offsets.erase(link.key);
             }
             swim.align(edge);
@@ -619,7 +703,9 @@ int commandLine(const std::vector<std::string> &args, const fs::path &folder) {
     s.sources = 1;
     Tokens sample;
     sample.fresh[0] = 30000;
-    if (s.consume(sample) != 105 || s.region != 1 || s.friends() != 3 || !s.equip(0) ||
+    s.harbor[SeaBonus] = 56;
+    s.quietEvolution = true; // Test the click mask outside the evolution animation.
+    if (s.consume(sample) != 136 || s.region != 1 || s.friends() != 3 || !s.equip(0) ||
         s.pearls() != 27)
         return 1;
     Swim swim;

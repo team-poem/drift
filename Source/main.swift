@@ -24,6 +24,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var lastCPUValid = false, systemLoad = 0.0, userLoad = 0.0
   var received = 0.0, sent = 0.0
   var levelVisible = true, tokenDisplay = 0, dropSetting = 0, metric = 0
+  var resultWasRing=false
   var resultWasHunt = false, bonusUntil = 0.0
   var nextIdlePlay = 0.0
   var lastKind = -1

@@ -36,7 +36,7 @@ def package(platform, out, binary):
                                        ".ico", ".png", ".sh", ".md", ".py"}):
                 files["Desktop/" + file.name] = file
         files["Source/Info.plist"] = root / "Source/Info.plist"
-        for header in ("AgentStore", "Whale", "Breach", "LifeArt", "Shark", "Cetacean", "Companion", "Gesture", "Steering"):
+        for header in ("Harbor", "MarketArt", "Reef", "AgentStore", "Whale", "Breach", "LifeArt", "Shark", "Cetacean", "Companion", "Gesture", "Steering"):
             key = f"Source/{header}.h"
             files[key] = root / key
     else:

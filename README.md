@@ -49,6 +49,18 @@ By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP.
 
 Want to see it without connecting a tool? In Shallow Waters, choose **Play → Drop shrimp**. You can also feed your whale and finish focus timers to help it grow.
 
+### Play on your desktop
+
+Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
+
+For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Market**.
+
+### Pearl Market · 0.4.0
+
+Open **Shop → Market** to preview headwear, markings, trails and companions. Check **Today** for three discounts or **Quests** to send your first friend on a two-hour expedition. Play twice and finish a focus timer to earn 15 pearls and 40 XP, even on days you don’t use AI.
+
+Your existing pearls, purchases and progress toward the next pearl carry over. Each new pearl takes 20,000 fresh tokens. [See the rewards and prices](Source/Growth.md#shop)
+
 ## Swim with friends
 
 Your pod travels 1 km for every 1,000 new tokens. A clownfish joins you after the first kilometer. When your pod has traveled 30 km and one of your swimmers has reached level 4, Drift takes you to Coral Reef. A sea turtle joins the group, and seaweed replaces shrimp on the menu.
@@ -75,6 +87,8 @@ Open **Play** to try your swimmer’s [signature move](docs/images/Signature.gif
 ## Swim between displays
 
 ![A whale climbs as it approaches a second display that sits higher than the first](docs/images/climb.gif)
+
+If one screen is in portrait orientation, select the pair and match the tops, centers or bottoms of the displays as they sit on your desk. Fine-tune the yellow guides, preview both directions and save.
 
 With **Free swim**, your whale follows the display layout on your computer. Open **Settings → Display alignment** to adjust the crossing point and your whale’s size for each shared edge. Select **Preview both ways** to watch it cross and return before you save. [See a four-display setup](docs/images/Alignment.png) · [macOS guide](Source/README.md#line-up-your-displays) · [Windows and Linux guide](Desktop/README.md#line-up-your-displays)
 

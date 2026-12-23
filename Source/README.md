@@ -85,13 +85,19 @@ Trace a circle a little wider than your swimmer over one or two seconds. You can
 | Great white | **Ambush leap** scatters a small school of fish. |
 | Whale shark | **Filter sweep** draws plankton into the shark’s mouth as it glides by. |
 
-Open **Play** and click **Start** under **Fish Hunt**. Use the pointer to guide your swimmer to the food inside the glowing ring. The menu bar keeps score for 20 seconds. With growth on, catching five in a single round earns a daily bonus. For one chase without a timer, choose the food in **Play**, such as **Drop shrimp**.
+Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
+
+For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Market**.
+
+Open **Play → Fish Hunt**. Use the pointer to guide your swimmer to the food inside the glowing ring. The menu bar keeps score for 20 seconds. With growth on, catching five in a single round earns a daily bonus. For one chase without a timer, choose the food in **Play**, such as **Drop shrimp**.
 
 During **Hearts**, pause long enough for the whale’s head to reach the pointer. After scoring, move at least 80 points to earn another heart. The menu bar shows your score and the time left.
 
 ## Line up your displays
 
 Drift uses the layout in **System Settings → Displays**. Exit full screen, turn off mirroring, and check that the displays you want to connect share an edge. Two screens that meet only at a corner won’t appear as a pair.
+
+If one screen is in portrait orientation, select the pair and match the tops, centers or bottoms of the displays as they sit on your desk. Fine-tune the yellow guides, preview both directions and save.
 
 Open **Settings → Display alignment** or right-click the menu bar whale and choose **Display alignment…**. [See the Korean alignment controls](../docs/images/Alignment-ko.png).
 
@@ -125,7 +131,7 @@ While you type, use the pointer, play, or run a focus timer, a new drop can wait
 
 Starting a focus timer during a chase puts the drop back on hold without extending its original 150-second limit. Hiding your whale or turning on Reduce Motion disables automatic drops.
 
-Your swimmer earns 12 extra XP for each of the first five automatic catches of the day and 1 XP for each catch after that. Manual drops count as play.
+Your swimmer earns 25 extra XP for each of the first five automatic catches of the day and 1 XP for each catch after that. Manual drops count as play.
 
 ## Read the dashboard
 
@@ -141,13 +147,13 @@ Select **Focus**, choose 5, 15, 25, or 50 minutes, and click **Start focus**. Th
 
 ## Shop
 
-With growth on, open **My whale → Shop**. Your balance appears at the top. The bar at the bottom tracks progress toward your next pearl. You earn one pearl for every 1,000 new tokens.
+With growth on, open **My whale → Shop**. Your balance appears at the top. The bar at the bottom tracks progress toward your next pearl. You earn one pearl for every 20,000 new tokens. Open **Market** for rotating deals, companions and quests.
 
 Choose **Hats** or **Colors** to browse five items in each category. Hover over an item to preview it. Click its tile to keep the preview on your swimmer. You spend pearls only when you click **Buy & wear** or **Buy & apply**. All swimmers in your pod can use the purchase.
 
 To put on an item you own, select it and click **Wear** or **Apply**. Click **Remove** to take it off. Each swimmer can wear one hat and one color at a time.
 
-**Feed · 4 pearls** gives the active swimmer 15 XP. After three snacks across the pod, the button reads **Back tomorrow** until local midnight. See [item prices and rewards](Growth.md#shop).
+**Feed · 30 pearls** gives the active swimmer 80 XP. After three snacks across the pod, the button reads **Back tomorrow** until local midnight. See [item prices and rewards](Growth.md#shop).
 
 ## Updates
 

@@ -9,6 +9,8 @@ final class MenuSheet: DeckPage {
   #if DRIFT_TEST
     var lastAboutURL: URL?
   #endif
+  var reefGame=ReefRound()
+  var marketPage: Int32 = 0, marketID: Int32?
   var nameField: NSTextField?
   var memory: Double?
   private var sprite: NSImage?
@@ -156,19 +158,21 @@ final class MenuSheet: DeckPage {
   override func update() {
     active.removeAll(keepingCapacity: true)
     if route != .home {
-      let title = nav.previous.title
+      let title = reefGame.mode != 0 ? MenuPage.play.title : nav.previous.title
       let w = onWater ? ceil(measure(title, 12)) + 48 : 102
       control(
         "back", title, onWater ? 10 : 5, 2, w, 43, onWater ? .waterLink : .back,
         symbol: "chevron.left"
-      ) { $0.nav.back() }
+      ) { if $0.reefGame.mode != 0 { $0.reefGame=ReefRound() } else { $0.nav.back() } }
     }
     switch route {
+    case .play where reefGame.mode != 0: reefControls()
     case .home: homeControls()
     case .about: aboutControls()
     case .system, .tokens: readingControls()
     case .settings, .edit, .motion, .bar, .languages, .sources, .general: preferenceControls()
     case .map: link(tr("Guide", "도감") + "  \(j.discoveries.count) / 7  ›") { $0.open(.guide) }
+    case .harbor: marketControls()
     case .shop:
       let n = number(j.pearls)
       control("pearls", tr("\(n) pearls", "진주 \(n)개"), width - 114, 2, 106, 43, .link) {
@@ -191,6 +195,8 @@ final class MenuSheet: DeckPage {
     }
     if headerOnly { return }
     switch route {
+    case .harbor: drawMarket()
+    case .play where reefGame.mode != 0: drawReef()
     case .home: drawHome()
     case .about: drawAbout()
     case .system, .tokens: drawReadings()

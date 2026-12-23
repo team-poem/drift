@@ -92,7 +92,7 @@ case Page::TokenChart: {
           s.today.untilXP() ? to_string(s.today.untilXP()) + t(" tokens", " 토큰")
                             : t("Daily cap", "오늘 한도 도달"),
           241, 32);
-    c.row(0, t("Next catch", "먹이 보너스"), "+" + to_string(s.today.nextCatchXP()) + " XP", 278, 32);
+    c.row(0, t("Next catch", "먹이 보너스"), "+" + to_string(s.nextCatchXP()) + " XP", 278, 32);
     c.row(0, t("Next drop", "다음 먹이"), dropStatus(), 315, 32);
     c.row(Drop, t("Auto feed", "자동 먹이"),
           s.drop ? compact(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 352, 36, true);

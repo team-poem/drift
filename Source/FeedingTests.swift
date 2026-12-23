@@ -81,12 +81,12 @@
       deadline = Date().timeIntervalSince1970 + 300
       receiveUsage("Claude Code", 999, 1000)
       let firstAward = rewards.visible(at: now())!
-      precondition(firstAward.amount == 60 && firstAward.source == "Claude Code")
+      precondition(firstAward.amount == 65 && firstAward.source == "Claude Code")
       receiveUsage("Codex", 0, 10000)
       precondition(rewards.visible(at: now()) === firstAward)
       precondition(bait.pending == nil && journey.newToday == 999)
       receiveUsage("OpenCode", 1, 0)
-      precondition(rewards.visible(at: now()) === firstAward && journey.tokensUntilXP == 103)
+      precondition(rewards.visible(at: now()) === firstAward && journey.tokensUntilXP == 24)
       if feedingEnabled { precondition(bait.pending?.source == "OpenCode" && game != 5) }
       for (i, count) in [320, 850, 420, 1160, 2000].enumerated() {
         sampleDate.addTimeInterval(6)
@@ -158,13 +158,13 @@
         frameAt(i)
         if game == 0 { break }
       }
-      precondition(journey.dailyXP == baseXP + 5 && journey.catchesToday == 0 && bait.biteTime > 0)
+      precondition(journey.dailyXP == baseXP + 15 && journey.catchesToday == 0 && bait.biteTime > 0)
       precondition((panel?.contentView as? Surface)?.award.contents == nil)
       barChoice(option)
       precondition(showGains)
       startDrop(source: "Codex")
       cancelPlay()
-      precondition(journey.catchesToday == 0 && journey.dailyXP == baseXP + 5)
+      precondition(journey.catchesToday == 0 && journey.dailyXP == baseXP + 15)
       for id in 0...5 {
         journey.setSpecies(id)
         applyProfile()
@@ -176,7 +176,7 @@
           begin()
           speed = 42
           let xp = journey.dailyXP
-          let expected = id < 5 ? 12 : 1
+          let expected = id < 5 ? 25 : 1
           var effect = false
           if action == 5 {
             startDrop(source: "Codex")
@@ -210,7 +210,7 @@
           }
         }
       }
-      precondition(journey.catchXPToday == 61 && Journey(prefs: isolated).catchesToday == 6)
+      precondition(journey.catchXPToday == 126 && Journey(prefs: isolated).catchesToday == 6)
       precondition(windowsBefore == windows.count)
       first = true
       timer?.invalidate()
@@ -225,6 +225,7 @@
       precondition(!journey.completeHunt(10) && Journey(prefs: isolated).huntWon)
       precondition(prefs.integer(forKey: "bestHunt") == score)
       journey.tokens("Codex", 11120, 0)
+      journey.fundTest(700)
       journey.setSpecies(0)
       applyProfile()
       let balance = journey.pearls
@@ -293,7 +294,7 @@
       precondition(journey.whale.xp == snackXP + ShopItem.snackXP)
       let reload = Journey(prefs: isolated)
       grab(1, "snack", true)
-      precondition(reload.snackXPToday == 15)
+      precondition(reload.snackXPToday == 80)
       precondition(
         reload.pearls == balance - cost - ShopItem.snack.price && reload.hat == .santa
           && reload.dye == .midnight)

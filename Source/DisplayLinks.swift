@@ -8,6 +8,16 @@ struct DisplayLink {
   let center, limit: Double
   private let edgeInfo: Passage
   private let origin, clearance: Double
+  private let targetLow, targetHigh: Double
+  let portraitPair: Bool
+  // Only the reference point must lie in the shared interval. Its transformed
+  // counterpart can use the entire safe height of the portrait display.
+  var offsetBounds: ClosedRange<Double> {
+    guard portraitPair else { return -limit...limit }
+    let low = ceil(targetLow - center - (edgeInfo.hi - clearance - center) * ratio)
+    let high = floor(targetHigh - center - (edgeInfo.lo + clearance - center) * ratio)
+    return min(0, low)...max(0, high)
+  }
   private(set) var guide: Double
   private(set) var offset = 0.0, ratio = 1.0
   private(set) var edited = false
@@ -46,9 +56,14 @@ struct DisplayLink {
     center = min(edge.hi, max(edge.lo, round(anchor)))
     guide = center
     origin = edge.vertical ? first.minX : first.minY
-    limit = min(300, span / 2 - min(105, span / 4))
+    portraitPair = !edge.vertical && (first.height > first.width || second.height > second.width)
+    limit =
+      portraitPair ? max(first.height, second.height) : min(300, span / 2 - min(105, span / 4))
     clearance = min(span / 4, max(65, (edge.vertical ? 66 : 36) * base + 10))
 
+    let target = frames[b].safe
+    targetLow = portraitPair ? min(edge.lo, target.minY) + clearance : edge.lo + clearance
+    targetHigh = portraitPair ? max(edge.hi, target.maxY) - clearance : edge.hi - clearance
     func part(_ i: Int, _ frame: CGRect) -> String {
       String(format: "-%@-%.0fx%.0f", ids[i], frame.width, frame.height)
     }
@@ -127,13 +142,13 @@ struct DisplayLink {
   mutating func adjust(_ amount: Double, _ percent: Double) {
     let initialOffset = offset
     let initialRatio = ratio
-    offset = min(limit, max(-limit, round(amount)))
     ratio = min(170, max(50, round(percent))) / 100
+    offset = min(offsetBounds.upperBound, max(offsetBounds.lowerBound, round(amount)))
     let low = edgeInfo.lo + clearance
     let high = edgeInfo.hi - clearance
-    // Keep both guide marks on the shared edge even at extreme offsets.
-    let lo = max(low, center + (low - center - offset) / ratio)
-    let hi = min(high, center + (high - center - offset) / ratio)
+    // Keep each guide visible on its own display.
+    let lo = max(low, center + (targetLow - center - offset) / ratio)
+    let hi = min(high, center + (targetHigh - center - offset) / ratio)
     guide = min(hi, max(lo, center))
     edited = edited || offset != initialOffset || ratio != initialRatio
   }

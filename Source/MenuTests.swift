@@ -297,12 +297,31 @@
       click("shop")
       check(.shop)
       let shop = tabs.page as! ShopPage
+      app.journey.fundTest(1000)
       let before = app.journey.pearls
       shop.itemButtons[0].performClick(nil)
       precondition(app.journey.pearls == before && !app.journey.owns(.santa))
       shop.applyButton.performClick(nil)
       precondition(
         app.journey.pearls == before - ShopItem.santa.price && app.journey.equipped(.santa))
+      shop.connect.performClick(nil)
+      check(.harbor)
+      click("cat1")
+      click("item0")
+      click("order")
+      precondition(app.journey.hat == nil && app.journey.owns(.santa))
+      click("shine")
+      precondition(seaPolished(app.journey.harbor,0) != 0)
+      click("list")
+      click("cat8")
+      click("item0")
+      click("order")
+      click("shine")
+      precondition(app.journey.harbor[Int(SeaDiveGear)]==29)
+      click("list")
+      click("cat7")
+      click("item1")
+      tabs.back()
       tabs.back()
       click("pod")
       check(.pod)
@@ -316,6 +335,23 @@
       check(.growth)
       click("play")
       check(.play)
+      click("dive")
+      let gameSheet=tabs.page as! MenuSheet
+      let wallet=app.journey.pearls
+      for attempt in 1...2 {
+        precondition(gameSheet.reefGame.lives==4)
+        for _ in 0..<12 {
+          let tile=(Int32(0)..<5).first { reefCan(&gameSheet.reefGame,$0) != 0 && reefTile(&gameSheet.reefGame,$0) != 3 }!
+          click("tile\(tile)")
+        }
+        precondition(gameSheet.reefGame.won==1 && app.journey.pearls==wallet+6)
+        if attempt==1 { click("replay") }
+      }
+      click("back")
+      click("pairs")
+      click("tile0")
+      precondition(gameSheet.reefGame.first==0)
+      click("back")
       click("back")
       check(.growth)
       click("back")

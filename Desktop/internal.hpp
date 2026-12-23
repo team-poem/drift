@@ -152,6 +152,30 @@ enum Action {
 #include "growth_ids.inc"
 
 };
+enum {
+    MarketOpen = 700,
+    MarketLeft,
+    MarketRight,
+    MarketStyle,
+    MarketFood,
+    MarketQuest,
+    MarketBuy,
+    MarketShine,
+    MarketList,
+    MarketGear,
+    MarketRow = 710,
+    ReefDive = 720,
+    ReefPairs,
+    ReefGear,
+    ReefReplay,
+    Slalom,
+    ReefTile = 730,
+    AlignTop = 750,
+    AlignCenter,
+    AlignBottom,
+    AlignUpFine,
+    AlignDownFine
+};
 struct Point {
     double x = 0, y = 0;
 };
@@ -161,6 +185,14 @@ struct Crossing {
     Point middle;
     double low, high;
     std::string key;
+    bool portrait = false;
+    double destLow = 0, destHigh = 0;
+    int clampOffset(int value) const {
+        int half = std::min(300, int((high - low) / 2));
+        return portrait
+                   ? std::clamp(value, int(std::ceil(destLow - high)), int(std::floor(destHigh - low)))
+                   : std::clamp(value, -half, half);
+    }
 };
 struct Swim {
     std::vector<Rect> screens;
@@ -171,6 +203,7 @@ struct Swim {
     std::mt19937 random{std::random_device{}()};
     bool crossing = false;
     double age = 0, phase = 0, yaw = 1, pitch = 0, load = 0, velocity = 34, hold = 0;
+    double bubbleUntil = 0;
     double move = -1, foodTime = -1, foodX = 0, foodY = 0, rest = 0;
     bool big = false, bonus = false, queued = false, autoQueued = false;
     int earned = 0;
@@ -180,6 +213,8 @@ struct Swim {
     Image icon;
     bool updateBadge = false;
     bool focused = false, charging = true, reduced = false, idle = true, typing = false;
+    BubbleGate gate{};
+    bool resultRing = false;
     bool dirty = false, resultHunt = false, preview = false;
     int game = 0, score = 0, trick = 0, alignEdge = -1;
     double remaining = 0, result = 0;
@@ -189,6 +224,7 @@ struct Swim {
     void cancelPlay();
     bool startGame(State &s, int id);
     bool perform(State &s, int number);
+    Point guideAnchor(const State &s, const Crossing &link) const;
     void align(int edge = -1, bool preview = false);
     void setup(std::vector<Rect> work, bool force = false);
     void target(const State &s);
@@ -276,6 +312,8 @@ struct App::Impl {
     std::future<UpdateOffer> request;
     std::future<bool> staging;
     bool installError = false;
+    ReefRound reefGame{};
+    int marketPage = -1, marketID = -1, marketDay = 0;
     int pending = -1, selected = 0, edge = 0;
     Impl(fs::path path, fs::path home, bool korean, Host &owner);
     void messageFor(std::string msg);

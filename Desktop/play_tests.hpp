@@ -11,6 +11,18 @@ inline void playTests() {
     };
     {
         State s;
+        Swim v;
+        v.setup({{0, 0, 1200, 780}});
+        assert(v.startGame(s, 7));
+        frame(v, s, 1);
+        assert(v.food.visible && v.food.image.w == 80 && v.food.hits.empty());
+        v.score = 7;
+        v.remaining = .01;
+        frame(v, s, 1);
+        assert(!v.game && !v.food.visible && s.bestSlalom == 7 && s.lastSlalom == 7);
+    }
+    {
+        State s;
         s.grow = true;
         s.today.plays = 3; // isolate the daily hunt bonus
         Swim v;

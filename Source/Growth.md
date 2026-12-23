@@ -2,7 +2,7 @@
 
 Click the menu bar whale, then choose **View profile** to open **My whale**. Choose **Preview growth stages** to see how your calf will grow. To begin right away, choose **Start growing** on the **My whale** screen, open **Edit**, name your calf, and click **Done**.
 
-You can reach level 100 without AI. Try **My whale → Feed**, then finish a five-minute **Focus** timer. Check **My whale** for your first 25 XP. One more play takes you to level 2. To earn pearls and travel beyond Shallow Waters, [connect a local source](AIUsage.md) so Drift can count new tokens.
+You can reach level 100 without AI. Try **My whale → Feed**, then finish a five-minute **Focus** timer. That’s 55 XP. Play once more to complete the daily goal and claim 15 pearls and 40 XP in **Shop → Market → Quests**. To travel beyond Shallow Waters, [connect a local source](AIUsage.md) so Drift can count new tokens.
 
 ## See what you earned
 
@@ -18,34 +18,57 @@ The active whale earns XP. Your whole pod shares the daily limits, which reset a
 
 | Activity | Reward | Limit |
 | --- | --- | --- |
-| Play, such as feeding your whale or stroking its back | 5 XP and 1 percentage point of bond | First 3 times each day, up to 100% bond |
+| Play, such as feeding your whale or stroking its back | 15 XP and 1 percentage point of bond | First 3 times each day, up to 100% bond |
 | Make five catches in one 20-second round of Fish Hunt | 15 XP and 2 percentage points of bond | Once each day |
-| Catch food dropped automatically by a connected tool | 12 XP per catch | First 5 catches each day, then 1 XP per catch |
-| Finish a focus timer | 20 XP | First 3 timers each day |
+| Catch food dropped automatically by a connected tool | 25 XP per catch | First 5 catches each day, then 1 XP per catch |
+| Finish a focus timer | 40 XP | First 3 timers each day |
 | Use a connected AI tool | 50 XP | Once a day, on the first new token |
-| Accumulate new tokens across all tools | Up to 320 extra XP | One combined daily total |
-| Buy an XP snack for 4 pearls in the Shop | 15 XP | Up to 3 snacks a day across the pod |
+| Accumulate new tokens across all tools | Up to 850 extra XP | One combined daily total |
+| Buy an XP snack for 30 pearls in the Shop | 80 XP | Up to 3 snacks a day across the pod |
 | Earn an achievement | 30 XP | Once per achievement across the pod |
 
-To calculate the token bonus, Drift divides the day’s new token count by 10, takes the square root, and rounds to the nearest whole XP. Cached reads don’t count. At 1,000 tokens you’ve earned 60 XP from AI use, including the first 50 XP. At 10,000 tokens you’ve earned 82 XP, a gain of 22.
+To calculate the token bonus, Drift divides the day’s new token count by 4, takes the square root and rounds down. Cached reads don’t count. At 1,000 tokens you’ve earned 65 XP from AI use, including the first 50 XP. At 10,000 tokens you’ve earned 100 XP, a gain of 35.
 
 ## Shop
 
-Your pod earns **1 pearl per 1,000 new tokens**. The balance includes tokens Drift counted before the Shop arrived. Partial progress carries over across days, tools and swimmers. Cached reads don’t earn pearls. New tokens keep earning pearls after you reach the daily token XP limit.
+Your pod earns **1 pearl per 20,000 new tokens**. When you upgrade to 0.4.0, you keep all your pearls, purchases and outfits. If you were halfway to your next pearl, you still have half a pearl to earn. Partial progress carries over across days, tools and swimmers. Cached reads don’t earn pearls. New tokens keep earning pearls after you reach the daily token XP limit.
 
 Open **My whale → Shop** and choose **Hats** or **Colors**. Each swimmer can wear one of each, giving you [25 combinations](../docs/images/Outfits.png).
 
 | Hat | Pearls | Color | Pearls |
 | --- | ---: | --- | ---: |
-| Santa hat | 3 | Lagoon | 6 |
-| Sailor cap | 5 | Sunset | 10 |
-| Coral beanie | 8 | Aurora | 12 |
-| Royal crown | 12 | Honey | 7 |
-| Straw hat | 7 | Midnight | 9 |
+| Santa hat | 30 | Lagoon | 50 |
+| Sailor cap | 45 | Sunset | 95 |
+| Coral beanie | 70 | Aurora | 150 |
+| Royal crown | 100 | Honey | 65 |
+| Straw hat | 60 | Midnight | 85 |
 
 Hover over an item to preview it. Select the tile to keep the preview on screen, then choose **Buy & wear** or **Buy & apply** to spend pearls. Your whole pod can reuse purchases, and each swimmer remembers its own outfit. Choose **Remove** to take an item off or select a different color in **My whale → Edit → Color**. If growth is paused, choose **My whale → Resume growth** to use the shop again.
 
-Click **Feed · 4 pearls** to spend four pearls and give the active swimmer 15 XP immediately. The counter shows how many of the pod’s three daily snacks are left. Switching swimmers won’t reset it. **My whale → Growth → XP details** shows how much XP came from snacks.
+Click **Feed · 30 pearls** to give the active swimmer 80 XP immediately. The counter shows how many of the pod’s three daily snacks are left. Switching swimmers won’t reset it. **My whale → Growth → XP details** combines snacks, market purchases and quest rewards.
+
+### Market
+
+Choose **Shop → Market**. Use the arrows to browse all nine pages. Pick an item to see a preview and its price. Buying gear equips it across the pod. Classic hats and colors stay in your collection. Equip a classic item to switch back. Upgrade game gear or add gold sparks to a cosmetic item once for 60 pearls plus half its list price, rounded down.
+
+| Offer | Cost in pearls | What you get |
+| --- | ---: | --- |
+| Today | 25% off | Three items change at local midnight. The comet merchant sells a 390-pearl trail every third day. |
+| Headwear and markings | 190–500 | A pirate hat, headphones, a space helmet, a crown or one of four new patterns |
+| Trails, friends and water | 110–340 | Stars, petals, a rainbow, a koi, a jellyfish, a calf, silver currents or seasonal effects |
+| Premium food | 38 / 49 / 68 | Shrimp for 100 XP, plankton for 130 XP or squid for 180 XP. Choose one per day. |
+| Catch booster | 45 | The next five automatic catches each earn 25 extra XP, even after midnight. |
+| Bond treat | 35 | Up to 5 percentage points of bond |
+| Daily special | 18 | 60 XP once a day |
+| Halo spin / Bubble snap | 230 / 175 | Stars during signature moves or a bubble swirl at feeding time |
+| Reef shield / Pearl magnet | 90 / 150 | Survive one extra hit or collect pearls one lane away on safe moves. Upgrading adds another hit or extends the magnet to two lanes. |
+| Tide clock / Shell echo | 80 / 160 | Get two extra guesses or start with a pair solved. Upgrading doubles the effect. |
+| Send a scout | 40 | Send your first friend away once per day. Claim 120 XP after two hours. Your first return unlocks the Star ray. |
+| Daily goal | Free | Play twice and finish a focus timer, then claim 15 pearls and 40 XP before midnight. |
+
+Equip one item per game. In **Deep dive**, choose a highlighted lane each turn and survive 12 rows of urchins. In **Shell pairs**, find all six pairs in 12 guesses. Your first win in each game earns six pearls per day while growth is on.
+
+A dot on the Market and Quests buttons means a reward is ready. Expedition rewards wait for you until you claim them.
 
 ## Choose a theme and a size
 
@@ -103,7 +126,7 @@ Shallow Waters is open from the start. Each new region requires both the distanc
 
 If you’re upgrading from a version that unlocked regions by distance alone, Drift starts you at the farthest region you reached. All those regions stay open, even if your best level is lower than the table shows. You keep your XP, discoveries, pearls, purchases, and outfits. New destinations use both requirements.
 
-For example, a new pod earning 100,000 fresh tokens every day with no play, focus, catch, or snack bonuses reaches Midnight Zone on day 10 and Astral Ocean on day 31.
+At 100,000 new tokens a day, your pod travels 100 km and earns 208 XP from token use each day.
 
 Travel changes the food you see when you feed your swimmer, when food drops from the menu bar, and during Fish Hunt. The local wildlife can swim by when your desktop is quiet. See [how to control nearby wildlife](README.md#control-nearby-wildlife).
 

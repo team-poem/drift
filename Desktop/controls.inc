@@ -51,6 +51,9 @@ case Page::Swimming: {
           s.freeSwim ? t("Off in free swim", "자유 유영 중에는 꺼짐") : rest[s.afterCross], 96, 35);
     c.row(Typing, t("While typing", "입력 중"), typing[s.typing], 136, 35);
     c.row(Nearby, t("Nearby life", "주변 생물"), nearby[s.nearby], 176, 35);
+    c.foot(t("Slalom · Cross gold centers in a row for up to 4 pts.",
+             "슬라럼 · 금색 중심을 연속 통과하면 최대 4점이에요."),
+           374);
     c.row(Click, t("Pointer gestures", "클릭과 제스처"), on(s.click), 216, 35, s.click);
     c.row(React, t("React to CPU and memory", "CPU와 메모리에 반응"), on(s.react), 256, 35, s.react, 26,
           282);
@@ -92,6 +95,7 @@ case Page::Bar: {
     break;
 }
 case Page::Play: {
+#include "reef.inc"
     const char *moves[] = {"Breach",      "Tail smash",  "Fluke dive",
                            "Bubble roll", "Ambush leap", "Filter sweep"};
     const char *movesKo[] = {"브리칭",    "꼬리 내려치기", "깊이 잠수",
@@ -105,22 +109,26 @@ case Page::Play: {
     c.button(Moves, t("Moves   ›", "동작   ›"), 188, 62, 166, 43);
     c.button(Feed, t(foods[r], foodsKo[r]), 14, 112, 166, 40);
     c.button(Leap, t("Jump", "점프"), 188, 112, 166, 40);
-    sub(t("20-second games", "20초 미니게임"), 163);
+    if (!swim.game)
+        c.row(Slalom, t("Bubble slalom · 30s", "버블 슬라럼 · 30초"),
+              t("Best  ", "최고  ") + to_string(s.bestSlalom) + "   ›", 159, 37);
     if (swim.game) {
         c.button(EndGame, t("Stop   ·   ", "종료   ·   ") + metric(), 14, 194, 340, 54, true);
     } else {
         c.row(FishHunt, t("Fish Hunt", "먹이 사냥"),
-              t("Best  ", "최고  ") + to_string(s.bestHunt) + "   ›", 192, 39);
+              t("Best  ", "최고  ") + to_string(s.bestHunt) + "   ›", 199, 37);
         c.row(Hearts, t("Hearts", "하트 모으기"),
-              t("Best  ", "최고  ") + to_string(s.bestHearts) + "   ›", 237, 39);
+              t("Best  ", "최고  ") + to_string(s.bestHearts) + "   ›", 239, 37);
     }
-    sub(t("Focus timer", "집중 타이머"), 295);
+    c.button(ReefDive, t("Deep dive", "심해 잠수"), 14, 283, 166, 38, true);
+    c.button(ReefPairs, t("Shell pairs", "조개 짝맞추기"), 188, 283, 166, 38, true);
+    sub(t("Focus timer", "집중 타이머"), 323);
     if (timer > 0)
-        c.button(Stop, t("Stop   ", "중지   ") + clockText(timer), 14, 326, 340, 44);
+        c.button(Stop, t("Stop   ", "중지   ") + clockText(timer), 14, 352, 340, 42);
     else {
         int ids[] = {Focus5, Focus15, Focus25, Focus50}, lengths[] = {5, 15, 25, 50};
         for (int i = 0; i < 4; ++i)
-            c.button(ids[i], to_string(lengths[i]) + t(" min", "분"), 14 + 87 * i, 326, 79, 44);
+            c.button(ids[i], to_string(lengths[i]) + t(" min", "분"), 14 + 87 * i, 352, 79, 42);
     }
     c.button(HowTo, t("How to play   ›", "놀이 방법   ›"), 14, 408, 340, 43);
     break;

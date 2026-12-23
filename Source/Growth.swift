@@ -8,6 +8,7 @@ struct WhaleLook: Equatable {
   var stage = 2, route = 0
   var seed: UInt32 = 0, accent: UInt32 = 0
   var width = 112.0
+  var market: [Int64]?
   var hat: ShopItem?, dye: ShopItem?
   init() {}
   init(_ w: WhaleProfile, mode: Int, accent: UInt32) {
@@ -25,7 +26,7 @@ struct WhaleLook: Equatable {
     if mode == 2 { width = 112 }
     if mode == 3 { width = 68 }
   }
-  func icon(skin: Int, kind: Int, phase: Double = -0.65) -> NSImage {
+  func icon(skin: Int, kind: Int, phase: Double = -0.65, preview: Int32 = -1) -> NSImage {
     let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
     defer { buffer.deallocate() }
     let style = SwimStyle(front: 0, slip: 0, power: 1, curl: 0, fin: 0, nod: 0)
@@ -34,9 +35,14 @@ struct WhaleLook: Equatable {
       style, Int32(stage), Int32(route),
       seed,
       accent)
+    if let market, market[Int(SeaSkin)] != 0 { seaMark(buffer, Int32(market[Int(SeaSkin)] - 1)) }
     dressSwimmer(
       buffer, kind: kind, stage: stage, style: style, pose: Breach(), hat: hat, dye: dye,
       phase: phase)
+    if let market {
+      seaPaint(
+        buffer, market, phase, 0, 0, seaMonth(), preview == 22 ? 1 : 0, preview == 23 ? 1 : 0)
+    }
     return NSImage(cgImage: bitmap(buffer)!, size: CGSize(width: 112, height: 60))
   }
 }
@@ -56,9 +62,13 @@ extension SwiftWhale {
   var growthMode: Int { min(3, max(0, prefs.integer(forKey: "growthMode"))) }
   var growthLook: WhaleLook {
     guard growing else { return WhaleLook() }
-    return WhaleLook(
+    var look = WhaleLook(
       journey.whale, mode: growthMode, accent: prefs.bool(forKey: "noMarkings") ? 0 : journey.accent
     )
+    look.hat = journey.hat
+    look.dye = journey.dye
+    look.market = journey.harbor
+    return look
   }
   var habitat: Int { growing ? journey.activeRegion : 0 }
   @discardableResult func travel(to index: Int) -> Bool {
@@ -82,6 +92,7 @@ extension SwiftWhale {
     }
     guard journey.use(item) else { return false }
     // Preserve the current pose, including any evolution still waiting to surface.
+    lookState.market = journey.harbor
     lookState.hat = journey.hat
     lookState.dye = journey.dye
     settings?.updatePreview()

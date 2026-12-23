@@ -64,7 +64,7 @@ void heart(Image &im, int x, int y, int n) {
                       : j < 3          ? 0xff799b
                                        : 0xf55884);
 }
-void scoreboard(Image &im, int score, int seconds, bool hunt) {
+void scoreboard(Image &im, int score, int seconds, bool hunt, bool ring) {
     constexpr int digits[][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7},
                                  {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 2, 2, 2},
                                  {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
@@ -78,7 +78,10 @@ void scoreboard(Image &im, int score, int seconds, bool hunt) {
     };
     int x = im.w / 2 - (seconds ? 43 : 23);
     block(im, x, 4, seconds ? 86 : 46, 22, 0x0c2940, 9);
-    if (hunt) {
+    if (ring) {
+        block(im, x + 6, 9, 12, 12, 0x62e5ee, 6);
+        block(im, x + 8, 11, 8, 8, 0x0c2940, 4);
+    } else if (hunt) {
         block(im, x + 9, 11, 10, 8, 0xffb467, 4);
         block(im, x + 6, 12, 4, 6, 0xffda83);
         block(im, x + 15, 13, 2, 2, 0x142f44);
@@ -262,7 +265,8 @@ void Swim::effects(const State &s, const Pose &pose, double angle, int sign, boo
                   im.h / 2 - int(scale * (24 + 34 * q - 6 * std::abs(i))), i ? 1 : 2);
         }
     if (game || result > 0)
-        scoreboard(im, score, game ? int(std::ceil(remaining)) : 0, game ? game == 6 : resultHunt);
+        scoreboard(im, score, game ? int(std::ceil(remaining)) : 0, game ? game == 6 : resultHunt,
+                   game ? game == 7 : resultRing);
 }
 
 namespace {
@@ -308,7 +312,7 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt) {
         blit(im, raw, 40, 28, cx + int(84 * scale * std::sin(a)),
              cy + int(scale * (-44 + 7 * std::sin(3 * a))), std::clamp(.74 * scale, .6, 1.1));
     }
-    int invited = s.grow ? s.friends() & ~s.dismissed : 0;
+    int invited = s.grow ? s.friends() & ~s.dismissed & (s.harbor[SeaReturn] ? ~1 : ~0) : 0;
     bool partner = s.grow && s.partner >= 0 && s.partner < int(s.pod.size()) && s.partner != s.index;
     bool family = partner || (s.grow && trick == 8);
     // Animate offsets relative to the leader. An abrupt turn or a new route

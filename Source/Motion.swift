@@ -185,7 +185,11 @@ extension SwiftWhale {
         pose = Breach()
       }
     } else if chasing {
-      if game != 3 { catchPrey(p, time: t, elapsed: elapsed) }
+      if game == 7 {
+        if elapsed >= 30 { finishChase(p, time: t) } else { slalom(p, t, elapsed) }
+      } else if game != 3 {
+        catchPrey(p, time: t, elapsed: elapsed)
+      }
       if (game == 3 || game == 6) && elapsed >= 20 { finishChase(p, time: t) }
     }
     if holding {

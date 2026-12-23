@@ -56,9 +56,13 @@ if (id >= GrowthDetails && id < 500) {
         int color = id - ProfileColorID;
         if (color < 5) {
             s.skin = color;
-            if (s.grow) s.active().dye = 0;
+            if (s.grow) {
+                s.active().dye = 0;
+                s.harbor[SeaSkin] = 0;
+            }
         } else if (s.owned & (1 << color)) {
             s.active().dye = color - 4;
+            s.harbor[SeaSkin] = 0;
         } else
             return;
         swim.makeIcon(s);

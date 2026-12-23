@@ -24,7 +24,7 @@ For custom directories, Drift uses `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CL
 
 Click **Tokens today** on the dashboard. Switch between **Today**, **Last 60s**, and **Since launch** to compare tools. Open **Details** to see the live chart, cached reads, and how many more tokens will earn your next XP point.
 
-After you reach the daily limit of 370 XP from token use, new tokens still count toward food drops, distance, and [pearls](Growth.md#shop). A successful automatic catch earns [extra XP](Growth.md#how-xp-works). Choose how often to drop food in [Settings → Menu bar → Auto feed](README.md#track-token-use-and-automatic-food-drops).
+After you reach the daily limit of 900 XP from token use, new tokens still count toward food drops, distance, and [pearls](Growth.md#shop). A successful automatic catch earns [extra XP](Growth.md#how-xp-works). Choose how often to drop food in [Settings → Menu bar → Auto feed](README.md#track-token-use-and-automatic-food-drops).
 
 The daily total combines new input and output tokens. Drift counts a cache write as new input. It reports cached reads separately and excludes them from XP. It uses the change in Codex’s cumulative counters and tracks recent message IDs to avoid counting repeated updates.
 

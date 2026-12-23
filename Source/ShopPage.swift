@@ -17,7 +17,7 @@ final class ShopPage: DeckPage {
   private(set) var itemButtons = [NSButton]()
   let applyButton: NSButton = ShopButton()
   let snackButton: NSButton = ShopButton()
-  private let connect = ShopButton()
+  let connect: NSButton = ShopButton()
   private var hovered: ShopItem?
   private var selected: ShopItem?
   private var preview: ShopItem? { hovered ?? selected }
@@ -99,7 +99,7 @@ final class ShopPage: DeckPage {
       app.enableGrowth(true)
       update()
     } else if let nav = superview as? DriftTabs {
-      nav.open(.sources)
+      nav.open(.harbor)
     } else {
       app.showLog(4)
     }
@@ -187,7 +187,7 @@ final class ShopPage: DeckPage {
     } else {
       snackButton.title = tr("Feed · \(price) pearls", "진주 \(price)개로 주기")
     }
-    snackButton.isEnabled = app.growing && short <= 0 && j.snacksLeft > 0
+    snackButton.isEnabled = j.whale.level < 100 && app.growing && short <= 0 && j.snacksLeft > 0
     snackButton.setAccessibilityLabel(
       "\(snackButton.title), \(local(ShopItem.snack.title)), \(snackInfo)")
     snackButton.toolTip = tr(
@@ -195,13 +195,14 @@ final class ShopPage: DeckPage {
       "하루에 무리 전체가 간식 \(Journey.dailySnacks)개까지 먹을 수 있어요.")
     connect.title =
       app.growing
-      ? tr("AI tools  ›", "AI 도구  ›")
+      ? (j.marketReady ? "●  " : "") + tr("Market  ›", "진주 시장  ›")
       : j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작")
     let needed = number(j.tokensToPearl)
     let help = tr(
       "\(needed) more \(j.tokensToPearl == 1 ? "token" : "tokens") for your next pearl.",
       "다음 진주까지 토큰 \(needed)개 남았어요.")
-    connect.toolTip = help
+    connect.toolTip =
+      app.growing ? tr("Daily offers, food and quests", "오늘의 할인과 먹이, 탐험을 살펴보세요") : help
     connect.setAccessibilityHelp(help)
     for case let b as ShopButton in subviews { b.needsDisplay = true }
     needsDisplay = true
@@ -216,7 +217,8 @@ final class ShopPage: DeckPage {
     let surface = rgb(dark ? 0x243449 : 0xe0eaf3)
     let rect = b.bounds
     if b === connect && app.growing {
-      caption(b.title, rect.maxX - 1, 9, 12, .semibold, teal, true)
+      tile(rect, 9, teal.withAlphaComponent(0.14))
+      headline(b.title, CGRect(x: 1, y: 9, width: rect.width - 2, height: 19), 12.5, teal, .center)
     } else if b === hats || b === colors {
       if b.state == .on { tile(rect, 7, surface) }
       headline(
@@ -234,7 +236,10 @@ final class ShopPage: DeckPage {
       let fill = item == preview || chosen ? rgb(dark ? 0x214844 : 0xcceee9) : surface
       tile(rect.insetBy(dx: 1, dy: 1), 9, fill)
       drawIcon(ShopArt.icon(item).image, CGPoint(x: rect.midX, y: 21), 30)
-      let name = app.journey.equipped(item) ? tr("On", detail(item)) : detail(item)
+      let name =
+        !app.journey.owns(item)
+        ? "◉  " + String(item.price)
+        : app.journey.equipped(item) ? tr("On", detail(item)) : detail(item)
       headline(
         name, CGRect(x: 1, y: 41, width: 52, height: 16), 10,
         app.journey.equipped(item) ? teal : ink, .center)
@@ -246,6 +251,8 @@ final class ShopPage: DeckPage {
     var look = app.growthLook
     look.hat = preview?.isHat == true ? preview : app.journey.hat
     look.dye = preview?.isColor == true ? preview : app.journey.dye
+    if preview?.isHat == true { look.market?[Int(SeaHat)] = 0 }
+    if preview?.isColor == true { look.market?[Int(SeaSkin)] = 0 }
     if let sprite, lastLook == look, lastKind == app.kind, lastSkin == app.skin { return sprite }
     let image = look.icon(skin: app.skin, kind: app.kind)
     lastLook = look
@@ -282,15 +289,15 @@ final class ShopPage: DeckPage {
     if !app.growing {
       caption(tr("Enable growth to shop.", "성장을 켜면 상점을 쓸 수 있어요."), 19, 253, 12, .medium, sub)
     } else if let receipt {
-      caption(receipt, 19, 253, 12, .semibold, teal)
+      headline(receipt, CGRect(x: 19, y: 253, width: 184, height: 19), 11.5, teal)
     } else {
       let rate = Journey.tokensPerPearl
       let earned = rate - j.tokensToPearl
       let amount = "\(number(earned)) / \(number(rate))"
       caption(
-        tr("Next pearl  ·  \(amount) new tokens", "다음 진주  ·  새 토큰 \(amount)개"),
+        tr("Next pearl  ·  \(amount)", "다음 진주  ·  \(amount)"),
         19, 244, 11.5, .medium, sub)
-      meterBar(CGRect(x: 19, y: 265, width: 208, height: 4), Double(earned) / Double(rate), teal)
+      meterBar(CGRect(x: 19, y: 265, width: 184, height: 4), Double(earned) / Double(rate), teal)
     }
   }
 }

@@ -237,13 +237,13 @@ int State::play() {
     if (!grow || today.plays >= 3) return 0;
     ++today.plays;
     active().bond = std::min(100, active().bond + 1);
-    return earn(5);
+    return earn(SeaPlayXP);
 }
 int State::focus() {
     if (!grow || today.sessions >= 3) return 0;
     ++today.sessions;
     if (focusCount < std::numeric_limits<int>::max()) ++focusCount;
-    return earn(20);
+    return earn(SeaFocusXP);
 }
 int State::completeHunt(int score) {
     if (!grow || today.huntWon || score < 5) return 0;
@@ -253,7 +253,11 @@ int State::completeHunt(int score) {
 }
 int State::catchFood() {
     if (!grow || !today.fresh() || today.catches >= 1000000000) return 0;
-    int amount = today.nextCatchXP();
+    int amount = nextCatchXP();
+    if (harbor[SeaBoost]) {
+        --harbor[SeaBoost];
+        ++today.boosted;
+    }
     ++today.catches;
     return earn(amount);
 }
@@ -278,15 +282,27 @@ int State::consume(Tokens t) {
     if (unlocked() > before) region = unlocked();
     return delta;
 }
+bool State::order(int id, bool upgrade) {
+    if (!grow) return false;
+    auto receipt = seaOrder(harbor.data(), context(), id, upgrade);
+    if (!receipt.ok) return false;
+    spent += receipt.cost;
+    active().bond = std::min(100, active().bond + receipt.bond);
+    today.marketXP += receipt.xp;
+    if (receipt.xp || receipt.bond) earn(receipt.xp);
+    return true;
+}
 bool State::equip(int item) {
     if (!grow || item < 0 || item >= 10) return false;
     if (!(owned & (1 << item))) {
-        if (pearls() < std::uint64_t(price[item])) return false;
-        spent += price[item];
+        if (pearls() < std::uint64_t(seaClassic(item))) return false;
+        spent += seaClassic(item);
         owned |= 1 << item;
     }
+    auto &special = harbor[item < 5 ? SeaHat : SeaSkin];
     int &slot = item < 5 ? active().hat : active().dye;
-    slot = slot == item % 5 + 1 ? 0 : item % 5 + 1;
+    slot = !special && slot == item % 5 + 1 ? 0 : item % 5 + 1;
+    special = 0;
     return true;
 }
 
@@ -392,6 +408,17 @@ Day readDay(const json &d, std::uint64_t distance, bool legacy) {
         day.counts.cached[i] = integer(d.at("cached").at(i), maxCount);
     }
     if (day.fresh() > distance) throw std::runtime_error("Invalid daily total");
+    if (!d.contains("oldPlay"))
+        day.migrate();
+    else {
+        day.legacyPlay = integer(d.at("oldPlay"), day.plays);
+        day.legacyFocus = integer(d.at("oldFocus"), day.sessions);
+        day.legacyCatch = integer(d.at("oldCatch"), std::min(5, day.catches));
+        day.legacySnacks = integer(d.at("oldSnacks"), day.snacks);
+        day.tokenOffset = int(integer(d.at("oldTokens"), 901)) - 1;
+        day.boosted = integer(d.at("boosted"), day.catches);
+        day.marketXP = integer(d.at("marketXP"), maxInt);
+    }
     if (legacy) {
         if (day.date) day.date = ordinal(day.date / 1000, day.date % 1000);
         day.xp = day.activityXP();
@@ -404,6 +431,13 @@ Day readDay(const json &d, std::uint64_t distance, bool legacy) {
 }
 json writeDay(const Day &day) {
     return {{"date", day.date},
+            {"oldPlay", day.legacyPlay},
+            {"oldFocus", day.legacyFocus},
+            {"oldCatch", day.legacyCatch},
+            {"oldSnacks", day.legacySnacks},
+            {"oldTokens", day.tokenOffset + 1},
+            {"boosted", day.boosted},
+            {"marketXP", day.marketXP},
             {"plays", day.plays},
             {"catches", day.catches},
             {"sessions", day.sessions},
@@ -455,7 +489,21 @@ bool State::load(const fs::path &folder) {
         s.freeSwim = j.at("free").get<bool>();
         s.eco = j.at("eco").get<bool>();
         s.distance = integer(j.at("tokens"), maxCount);
-        s.spent = integer(j.at("spent"), s.distance / 1000);
+        s.priorTokens =
+            j.contains("priorTokens") ? integer(j.at("priorTokens"), s.distance) : s.distance;
+        if (j.contains("harbor")) {
+            const auto &h = j.at("harbor");
+            if (!h.is_array() || (h.size() != SeaFields && h.size() != SeaOriginalFields)) return false;
+            for (int i = 0; i < int(h.size()); ++i)
+                s.harbor[i] = integer(h.at(i), maxCount);
+            for (int i = SeaDiveGear; i <= SeaPairGear; ++i)
+                if (s.harbor[i] && (s.harbor[i] > 32 || seaProduct(int(s.harbor[i] - 1)).slot != i))
+                    return false;
+            for (int i = SeaHat; i <= SeaBite; ++i)
+                if (s.harbor[i] > 28 || (s.harbor[i] && seaProduct(int(s.harbor[i] - 1)).slot != i))
+                    return false;
+        }
+        s.spent = integer(j.at("spent"), seaEarned(s.distance, s.priorTokens) + s.harbor[SeaBonus]);
         readOffsets(s.shifts, j.at("alignment"), -10000, 10000);
         s.today = readDay(j.at("day"), s.distance, legacy);
         if (!legacy) {
@@ -469,6 +517,10 @@ bool State::load(const fs::path &folder) {
             s.reading = integer(j.at("reading"), 5);
             s.counter = integer(j.at("counter"), 4);
             s.corner = integer(j.at("corner"), 4);
+            if (j.contains("bestSlalom")) {
+                s.lastSlalom = integer(j.at("lastSlalom"), maxInt);
+                s.bestSlalom = integer(j.at("bestSlalom"), maxInt);
+            }
             s.lastHunt = integer(j.at("lastHunt"), maxInt);
             s.bestHunt = integer(j.at("bestHunt"), maxInt);
             s.lastHearts = integer(j.at("lastHearts"), maxInt);
@@ -580,6 +632,8 @@ bool State::save(const fs::path &folder) {
                   {"eco", eco},
                   {"tokens", distance},
                   {"spent", spent},
+                  {"priorTokens", priorTokens},
+                  {"harbor", harbor},
                   {"region", region},
                   {"alignment", shifts},
                   {"scales", scales},
@@ -593,6 +647,8 @@ bool State::save(const fs::path &folder) {
                   {"reading", reading},
                   {"counter", counter},
                   {"corner", corner},
+                  {"lastSlalom", lastSlalom},
+                  {"bestSlalom", bestSlalom},
                   {"lastHunt", lastHunt},
                   {"bestHunt", bestHunt},
                   {"lastHearts", lastHearts},

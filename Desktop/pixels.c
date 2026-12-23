@@ -1,4 +1,5 @@
 #include "pixels.h"
+#include "../Source/MarketArt.h"
 #include "../Source/Whale.h"
 #include "../Source/Companion.h"
 
@@ -267,6 +268,7 @@ void swimmer(Pixel *image, uint8_t *mask, const Pose *p, double phase, int kind,
                 p->kick, p->weight, p->impact, p->drive, p->entry};
     SwimStyle s = {p->front, p->slip, p->power, p->curl, p->fin, p->nod};
     drawMaskedWhale(image, phase, 0, breath, skin, load, kind, b, s, stage, route, seed, accent, mask);
+    if (dye < 0) seaMark(image, -dye-1);
     if (dye > 0 && dye <= 5) tint(image, dye, kind);
     if (hat > 0 && hat <= 5) headwear(image, hat, kind, stage, p, phase);
 }
