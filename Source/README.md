@@ -1,6 +1,6 @@
 # Drift user guide
 
-Once you’ve [installed Drift 0.3.4](#updates), click your swimmer on the desktop or the whale in the menu bar to open the dashboard.
+Once you’ve [installed Drift 0.3.5](#updates), click your swimmer on the desktop or the whale in the menu bar to open the dashboard.
 
 | On the dashboard | What opens |
 | --- | --- |
@@ -151,7 +151,7 @@ To put on an item you own, select it and click **Wear** or **Apply**. Click **Re
 
 ## Updates
 
-Drift 0.3.4 checks for updates when it opens and every six hours while it’s running. To check on demand, open **Settings → General → Updates** or right-click the menu bar whale and choose **Check for Updates…**. Turn off **Check automatically** in **Settings → General** to switch to manual checks.
+Drift 0.3.5 checks for updates when it opens and every six hours while it’s running. To check on demand, open **Settings → General → Updates** or right-click the menu bar whale and choose **Check for Updates…**. Turn off **Check automatically** in **Settings → General** to switch to manual checks.
 
 When **↑** appears in the menu bar, click your whale. The button at the bottom of the dashboard tells you how to get the new version.
 
@@ -166,15 +166,15 @@ When **↑** appears in the menu bar, click your whale. The button at the bottom
 
 ### Install from a ZIP
 
-If Drift can’t reach the update feed, you can [download Drift 0.3.4](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4.zip) directly.
+If Drift can’t reach the update feed, you can [download Drift 0.3.5](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5.zip) directly.
 
-To verify the download, save [Drift-0.3.4.zip.sha256](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4.zip.sha256) in the same folder as the ZIP. Open Terminal in that folder and run the following command.
+To verify the download, save [Drift-0.3.5.zip.sha256](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5.zip.sha256) in the same folder as the ZIP. Open Terminal in that folder and run the following command.
 
 ```sh
-shasum -a 256 -c Drift-0.3.4.zip.sha256
+shasum -a 256 -c Drift-0.3.5.zip.sha256
 ```
 
-If the result is `Drift-0.3.4.zip: OK`, quit Drift, unzip the download, and move **Drift.app** to Applications. Replace the previous copy if you’re upgrading. Reopen Drift and check **Settings → General → About Drift** for **0.3.4**. The [About screen](../docs/images/About.png) also links to GitHub and opens the copy of the Apache License included with the app. In Korean, choose [설정 → 일반 → Drift 소개](../docs/images/About-ko.png).
+If the result is `Drift-0.3.5.zip: OK`, quit Drift, unzip the download, and move **Drift.app** to Applications. Replace the previous copy if you’re upgrading. Reopen Drift and check **Settings → General → About Drift** for **0.3.5**. The [About screen](../docs/images/About.png) also links to GitHub and opens the copy of the Apache License included with the app. In Korean, choose [설정 → 일반 → Drift 소개](../docs/images/About-ko.png).
 
 If a check still fails, open **Settings → General → All settings…** and hover over the update status for details.
 

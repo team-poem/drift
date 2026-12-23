@@ -7,22 +7,22 @@
   Track CPU load, memory, network speeds, and your AI agents’ token use. Raise a calf and meet seven companions.
 </p>
 
-## Download Drift 0.3.4
+## Download Drift 0.3.5
 
 | Platform | Download | After extracting |
 | --- | --- | --- |
-| **macOS 13+** | [**Mac · Universal ZIP**](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4.zip) | Move **Drift.app** to **Applications**. |
-| **Windows 10 or 11** | [**Windows · x64 ZIP**](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4-windows-x64.zip) | Open **Drift.exe**. |
-| **Linux** · `x86_64` | [**Linux · x64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4-linux-x64.tar.gz) | Run `./drift --show`. |
-| **Linux** · `aarch64` | [**Linux · ARM64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4-linux-arm64.tar.gz) | Run `./drift --show`. |
+| **macOS 13+** | [**Mac · Universal ZIP**](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5.zip) | Move **Drift.app** to **Applications**. |
+| **Windows 10 or 11** | [**Windows · x64 ZIP**](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5-windows-x64.zip) | Open **Drift.exe**. |
+| **Linux** · `x86_64` | [**Linux · x64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5-linux-x64.tar.gz) | Run `./drift --show`. |
+| **Linux** · `aarch64` | [**Linux · ARM64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5-linux-arm64.tar.gz) | Run `./drift --show`. |
 
 The Mac download works on Apple silicon and Intel. On Linux, run `uname -m` to choose your download. Drift needs GTK 3, libcurl, XRandR, the XScreenSaver library and X11 or XWayland on a desktop compatible with Debian 12.
 
 **Upgrading from an early Windows or Linux build?** If **Settings → Live readings** is missing, [install the latest download manually](#get-started) to enable signed updates.
 
-[macOS checksum](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4.zip.sha256) · [Windows and Linux checksums](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4-desktop-SHA256SUMS.txt) · [Windows and Linux source](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4-desktop-source.zip)
+[macOS checksum](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5.zip.sha256) · [Windows and Linux checksums](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5-desktop-SHA256SUMS.txt) · [Windows and Linux source](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5-desktop-source.zip)
 
-[Installation](#get-started) · [macOS guide](Source/README.md) · [Windows and Linux guide](Desktop/README.md) · [Release notes](https://github.com/team-poem/drift/releases/tag/v0.3.4)
+[Installation](#get-started) · [macOS guide](Source/README.md) · [Windows and Linux guide](Desktop/README.md) · [Release notes](https://github.com/team-poem/drift/releases/tag/v0.3.5)
 
 ## What’s my computer doing?
 
@@ -80,7 +80,7 @@ With **Free swim**, your whale follows the display layout on your computer. Open
 
 ## Get started
 
-[Choose your download](#download-drift-034) and quit Drift if it’s running. Updates keep your progress on the same computer. Open **Settings → Language** (**설정 → 언어**) to switch between English and 한국어.
+[Choose your download](#download-drift-035) and quit Drift if it’s running. Updates keep your progress on the same computer. Open **Settings → Language** (**설정 → 언어**) to switch between English and 한국어.
 
 ### macOS
 
@@ -110,7 +110,7 @@ On macOS, Drift checks how long it’s been since you typed or moved the pointer
 
 ### Windows and Linux builds
 
-Download the [Windows and Linux source ZIP](https://github.com/team-poem/drift/releases/download/v0.3.4/Drift-0.3.4-desktop-source.zip) and follow the [build instructions](Desktop/README.md#build-from-source). The v0.3.3 tag only includes the original Mac app.
+Download the [Windows and Linux source ZIP](https://github.com/team-poem/drift/releases/download/v0.3.5/Drift-0.3.5-desktop-source.zip) and follow the [build instructions](Desktop/README.md#build-from-source). The v0.3.3 tag only includes the original Mac app.
 
 ### macOS build
 
