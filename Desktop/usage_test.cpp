@@ -201,7 +201,13 @@ void run() {
         fs::create_directories(path.parent_path());
         sqlite3 *db = nullptr;
         require(sqlite3_open(path.u8string().c_str(), &db) == SQLITE_OK, "SQLite fixture open");
-        require(sqlite3_exec(db, statement, nullptr, nullptr, nullptr) == SQLITE_OK, "SQLite fixture write");
+        // The background reader can briefly hold a shared lock during a test write.
+        sqlite3_busy_timeout(db, 2000);
+        if (sqlite3_exec(db, statement, nullptr, nullptr, nullptr) != SQLITE_OK) {
+            std::string message = sqlite3_errmsg(db);
+            sqlite3_close(db);
+            throw std::runtime_error("SQLite fixture write: " + message);
+        }
         sqlite3_close(db);
     };
     const auto editor = custom / "Cursor/User/globalStorage/state.vscdb";
