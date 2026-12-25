@@ -23,8 +23,7 @@ extension SwiftWhale {
     }
     return true
   }
-  func layoutDisplays() {
-    let screens = NSScreen.screens
+  func layoutDisplays(_ screens: [NSScreen] = NSScreen.screens) {
     let geometry = screens.map { Display(frame: $0.frame, safe: $0.visibleFrame) }
     if layout != screens || screenIndex >= screens.count
       || !physical.elementsEqual(geometry, by: { $0.frame == $1.frame && $0.safe == $1.safe })

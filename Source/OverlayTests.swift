@@ -69,7 +69,30 @@
         precondition(readings[1] > NSWindow.Level.screenSaver.rawValue)
         swimming = true
         physical[0].safe.origin.y += 20
-        change(Notification(name: NSApplication.didChangeScreenParametersNotification))
+        let changeScreen = Notification(name: NSApplication.didChangeScreenParametersNotification)
+        lane = 3
+        kind = 4
+        base = 1.6
+        right = false
+        phase = 2.5
+        positionNow = CGPoint(x: layout[0].frame.midX, y: layout[0].frame.midY)
+        let original = positionNow
+        for _ in 0..<30 { change(changeScreen) }
+        precondition(screenBurst.count == 30 && swimming && timer == nil)
+        settleScreens()
+        precondition(screenBurst.count == 0 && screenTimer == nil && timer == nil)
+        precondition(positionNow == original && !right && phase == 2.5)
+        precondition(swimming && physical[0].safe == layout[0].visibleFrame)
+
+        // Simulate a removed neighbour while crossing its edge.
+        physical.append(physical[0])
+        gateStage = 2
+        destination = physical.count - 1
+        for _ in 0..<10 { change(changeScreen) }
+        settleScreens()
+        precondition(positionNow == original && path[3] == original && !right && phase == 2.5)
+        precondition(gateStage == 0 && destination == -1 && timer == nil)
+        print("Screen bursts preserved shark position, phase and heading across a removed crossing.")
         precondition(swimming && physical[0].safe == layout[0].visibleFrame)
       }
       print("Overlay levels, capture sharing, Space behavior, and click-through passed.")

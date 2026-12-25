@@ -17,7 +17,7 @@ extension SwiftWhale {
     look = 0
     for w in windows { w?.ignoresMouseEvents = true }
   }
-  func resume(at point: CGPoint, time t: Double) {
+  func resume(at point: CGPoint, time t: Double, preserveHeading: Bool = false) {
     swimmingPose.edgeDuration = 0
     chaseLink = nil
     screenIndex = screen(at: point)
@@ -31,7 +31,13 @@ extension SwiftWhale {
       hoverUntil = t + 0.65
       return
     }
+    let heading = right
     if countScreens > 1 { chooseNext() } else { next = -1 }
+    if preserveHeading && right != heading {
+      // Finish this lane before turning toward a newly attached neighbour.
+      right = heading
+      next = -1
+    }
     x = right ? point.x - sea.minX : sea.maxX - point.x
     entering = next >= 0
     if next >= 0 && !pass.vertical && x > sea.width / 2 {

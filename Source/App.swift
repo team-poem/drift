@@ -247,9 +247,8 @@ extension SwiftWhale {
       if wasDragging && swimming && !displays.isEmpty { resume(at: positionNow, time: now()) }
       return
     }
-    if n.name == NSApplication.didChangeScreenParametersNotification,
-      swimming, !aligning, !blocked(), refreshVisibleFrames(NSScreen.screens)
-    {
+    if n.name == NSApplication.didChangeScreenParametersNotification && !aligning {
+      queueScreenChange()
       return
     }
     calibration?.window.close()

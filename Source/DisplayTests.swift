@@ -17,6 +17,27 @@
         app.loadAlignment()
       }
 
+      var burst = ScreenBurst()
+      precondition(burst.record(0) == 0.45)
+      precondition(burst.record(1.2) < 0.11 && burst.record(1.31) == 0)
+      let old = display(0, 0)
+      let anchor = SwimAnchor(id: 42, area: old.safe, point: CGPoint(x: 250, y: 400))
+      let portrait = display(-800, 100, 800, 1200)
+      let (index, moved) = anchor.resolve([old, portrait], ids: [17, 42])
+      precondition(index == 1 && moved == CGPoint(x: -600, y: 700))
+      let (fallback, point) = anchor.resolve([portrait, display(1000, 0)], ids: [17, 18])
+      precondition(fallback == 0 && portrait.safe.contains(point))
+      let laneSwimmer = SwiftWhale()
+      defer { laneSwimmer.prefs.removePersistentDomain(forName: laneSwimmer.testDomain) }
+      laneSwimmer.physical = [old, display(1000, 0)]
+      laneSwimmer.displays = laneSwimmer.physical
+      laneSwimmer.visits = [0, 0]
+      laneSwimmer.lane = 1
+      laneSwimmer.loadAlignment()
+      laneSwimmer.right = false
+      laneSwimmer.resume(at: anchor.point, time: 1, preserveHeading: true)
+      precondition(!laneSwimmer.right && laneSwimmer.next == -1 && laneSwimmer.x == 750)
+
       // An edge split across two neighbors, including a narrow overlap.
       let split = [display(0, 0), display(1000, -120), display(1000, 680)]
       use(split)

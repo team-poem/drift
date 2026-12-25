@@ -113,6 +113,18 @@ Each shared edge has its own settings. For example, if a large display sits to t
 
 These adjustments affect only Drift. Drift remembers the displays, their resolutions, and their relative positions. If you move a monitor stand, check the guides again.
 
+### Diagnose display changes
+
+Drift waits for a 450 ms pause in display notifications before checking the layout. If notifications keep arriving, it checks after 1.3 seconds. A change to the Dock or menu bar alone keeps the current swim intact.
+
+If your swimmer turns repeatedly when connecting a display, run this in Terminal and reconnect the display.
+
+```sh
+log stream --style compact --predicate 'subsystem == "com.team-poem.drift" AND category == "Displays"'
+```
+
+Press Control-C to stop. Each line groups a burst of notifications. For example, `notifications=8 displays=2->2 action=unchanged` means Drift received eight notifications and kept the existing layout. `kept-curve` means your swimmer continued along the same path after another display changed. `resume` means Drift rebuilt the route. `unavailable` means the screens were mirrored or temporarily unusable. These entries contain no monitor names or serial numbers.
+
 ## Customize the menu bar
 
 Open **Settings → Menu bar**. Choose a **System reading**, toggle **Whale level**, and choose what to show under **AI display**. **Limits left** shows the shortest active window for each supported tool. The menu bar shows one tool on a single line or stacks two beside your level. By default it picks the two lowest remaining percentages and shows how many more tools have data. **Pin AI tools** gives up to two tools priority in the order you choose. Select a checked tool to unpin it or choose **Auto** to clear both. Hover over the whale to see reset times. Click the AI row on the dashboard and select **Limits** to compare windows. When there’s no recent limit data, Drift shows your system reading. [Connect a source](AIUsage.md#remaining-limits-on-macos).
