@@ -110,7 +110,7 @@ case Page::Bar: {
     string pins;
     for (int i : s.pins)
         pins += (pins.empty() ? "" : " · ") + shortTool(i);
-    c.row(PinMenu, t("Pin tools", "도구 고정"), (pins.empty() ? t("Auto", "자동") : pins) + "  ›", 359,
+    c.row(PinMenu, t("Pin tools", "AI 고정"), (pins.empty() ? t("Auto", "자동") : pins) + "  ›", 359,
           38, false, 26, 125);
     c.foot(t("The strip hides near the pointer.", "포인터를 가까이 대면 표시줄이 사라져요."), 410);
     break;

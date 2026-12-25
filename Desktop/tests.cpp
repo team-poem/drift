@@ -246,6 +246,12 @@ void desktopRoutes() {
         app.choose(id);
         checkPanel(app.panel());
     };
+    press(Shop);
+    press(ColorList);
+    press(ShopID + 5);
+    press(TokensPage);
+    press(Back);
+    press(Back);
     press(Settings);
     press(Bar);
     press(BarReading);

@@ -1,6 +1,6 @@
 const int pages[] = {-1, 1, 5, 8, 7, 0};
-const string categories[] = {t("Basics", "기본"), t("Style", "꾸미기"), t("Care", "돌봄"),
-                             t("Gear", "장비"),   t("Quests", "탐험"),  t("Deals", "오늘")};
+const string categories[] = {t("Basics", "기본"), t("Style", "꾸미기"), t("Care", "성장"),
+                             t("Gear", "장비"),   t("Quests", "탐험"),  t("Deals", "할인")};
 int group = marketPage >= 1 && marketPage <= 4 ? 1 : marketPage == 6 ? 5 : marketPage;
 for (int i = 0; i < 6; ++i)
     c.button(i == 1   ? MarketStyle
@@ -91,46 +91,59 @@ if (marketPage >= 0) {
     const char *names[] = {"산타 모자", "선원 모자", "산호 비니", "왕관", "밀짚모자",   "라군",
                            "노을",      "오로라",    "꿀빛",      "한밤", "경험치 간식"};
 
-    c.button(HatList, t("Hats", "모자"), 14, 93, 108, 29, !colors, 13);
-    c.button(ColorList, t("Colors", "색상"), 128, 93, 108, 29, colors, 13);
-    c.button(Snack, t("XP snack", "경험치 간식"), 242, 93, 112, 29, pending == 10, 13);
-    int preview = hover >= ShopID && hover < ShopID + 10 ? hover - ShopID
-                  : pending >= 0                         ? pending
-                  : colors                               ? 5
-                                                         : 0;
-    c.figure(s, s.kind, 81, 166, 1.12, swim.phase, preview);
-    heading(t(labels[preview], names[preview]));
+    c.button(HatList, t("Hats", "모자"), 14, 93, 167, 30, !colors, 13);
+    c.button(ColorList, t("Colors", "색상"), 187, 93, 167, 30, colors, 13);
     auto equipped = [&](int i) {
         return i < 5 ? !s.harbor[SeaHat] && a.hat == i + 1 : !s.harbor[SeaSkin] && a.dye == i - 4;
     };
-    bool snack = preview == 10;
-    c.foot(snack ? "+ " + to_string(SeaSnackXP) + " XP   ·   " + to_string(seaClassic(10)) +
-                       t(" pearls", " 진주") + "   ·   " + to_string(3 - s.today.snacks) + "/3"
-                 : t("1 pearl per 20K tokens", "토큰 2만 개마다 진주 1개"),
-           207);
-    for (int j = 0; j < 5; j++) {
-        int i = j + (colors ? 5 : 0), y = 240 + j * 33;
-        c.row(ShopID + i, t(labels[i], names[i]),
-              equipped(i)          ? t("Equipped", "착용 중")
-              : s.owned & (1 << i) ? t("Owned", "보유 중")
-                                   : to_string(seaClassic(i)) + t(" pearls", " 진주"),
-              y, 30, i == preview, 68, 198);
-        if (i == preview) block(im, 17, y + 5, 3, 20, c.accent, 1);
-        c.figure(s, s.kind, 43, y + 15, .37, swim.phase, i);
+    int first = colors ? 5 : 0;
+    int preview = hover >= ShopID + first && hover < ShopID + first + 5 ? hover - ShopID : pending;
+    if (preview < 0) {
+        preview = first;
+        for (int i = first; i < first + 5; i++)
+            if (equipped(i)) preview = i;
     }
-    if (pending == preview) {
-        bool owned = !snack && (s.owned & (1 << preview));
-        bool ok = owned || (s.pearls() >= unsigned(seaClassic(preview)) &&
-                            (!snack || (s.today.snacks < 3 && level < 100)));
-        c.button(ok ? Confirm : 0,
-                 !ok                 ? t("Unavailable", "구매 불가")
-                 : snack             ? t("Feed", "먹이 주기")
-                 : !owned            ? t("Buy & wear", "구매 후 착용")
-                 : equipped(preview) ? t("Remove", "해제")
-                                     : t("Wear", "착용"),
-                 14, 409, 340, 43, ok);
-    } else
-        c.foot(t("Hover to preview · Select to buy or wear",
-                 "올려서 미리 보고 선택해서 구매하거나 착용하세요"),
-               415);
+    block(im, 14, 131, 340, 83, c.cell, 10);
+    c.figure(s, s.kind, 73, 173, 1.02, swim.phase, preview);
+    c.text(t(labels[preview], names[preview]), 131, 140, 110, 30, 14, c.ink, true);
+    c.text(coins, 131, 170, 110, 28, 13, c.accent, true);
+    bool owned = s.owned & (1 << preview);
+    bool ok = owned || s.pearls() >= unsigned(seaClassic(preview));
+    c.button(pending == preview && ok ? Confirm : 0,
+             pending != preview  ? t("Select below", "아래에서 선택")
+             : !ok               ? t("Need pearls", "진주 부족")
+             : equipped(preview) ? t("Remove", "해제")
+             : owned             ? (colors ? t("Apply", "적용") : t("Wear", "착용"))
+             : colors            ? t("Buy & apply", "구매 후 적용")
+                                 : t("Buy & wear", "구매 후 착용"),
+             242, 153, 105, 39, ok, 13);
+    for (int j = 0; j < 5; j++) {
+        int i = first + j, x = 14 + j * 69;
+        bool selected = preview == i;
+        block(im, x, 225, 64, 77, selected ? c.accent : c.cell, 9);
+        if (selected) block(im, x + 2, 227, 60, 73, blend(c.cell, c.accent, .11), 8);
+        view.buttons.push_back({{x, 225, 64, 77}, ShopID + i});
+        c.figure(s, s.kind, x + 32, 250, .55, swim.phase, i);
+        c.text(equipped(i)          ? t("Equipped", "착용 중")
+               : s.owned & (1 << i) ? t("Owned", "보유 중")
+                                    : "◉ " + to_string(seaClassic(i)),
+               x, 273, 64, 24, 12, selected ? c.accent : c.ink, true, 1);
+    }
+    block(im, 14, 315, 340, 1, c.line);
+    c.text(t("XP snack", "경험치 간식"), 18, 323, 180, 24, 14, c.ink, true);
+    c.text("+" + to_string(SeaSnackXP) + " XP  ·  " + to_string(3 - s.today.snacks) + "/3", 18, 347,
+           180, 24, 13, c.hint);
+    bool available = s.today.snacks < 3 && level < 100 && s.pearls() >= SeaSnack;
+    c.button(available ? Snack : 0,
+             level >= 100 ? t("Max level", "최고 레벨")
+             : s.today.snacks >= 3
+                 ? t("Back tomorrow", "내일 다시 만나요")
+                 : t("Feed · ", "먹이 주기 · ") + to_string(SeaSnack) + t(" pearls", " 진주"),
+             201, 327, 153, 42, false, 13);
+    block(im, 14, 382, 340, 1, c.line);
+    auto progress = seaProgress(s.distance, s.priorTokens);
+    c.text(t("Next pearl · ", "다음 진주 · ") + to_string(progress) + " / " + to_string(SeaPearlRate),
+           18, 393, 202, 26, 13, c.hint, true);
+    c.meter(18, 428, 189, progress / double(SeaPearlRate), c.accent);
+    c.button(TokensPage, t("AI usage  ›", "토큰 기록  ›"), 222, 394, 132, 48, false, 13);
 }

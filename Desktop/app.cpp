@@ -126,7 +126,7 @@ void App::Impl::show(Page dest) {
     msgTime = 0;
     if (dest == Page::Map) selected = s.region;
     pinPicker = false;
-    if (dest == Page::Shop && page != Page::Shop) fromShop = page;
+    if (dest == Page::Shop && page != Page::Shop && page != Page::Tokens) fromShop = page;
     if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources)
         showLimits = s.counter == 5 && !ranked(usage.limits()).empty();
     if (dest == Page::Sources && page != Page::Bridge && page != Page::Sources) fromSources = page;
@@ -466,8 +466,14 @@ void App::Impl::act(int id) {
                 s.dismissed = 0;
             break;
         case Snack:
-            pending = 10;
-            return;
+            if (page != Page::Shop || !s.grow || s.pearls() < SeaSnack || s.today.snacks >= 3 ||
+                s.active().level() >= 100)
+                return;
+            ++s.today.snacks;
+            s.spent += SeaSnack;
+            swim.notify(s.earn(SeaSnackXP), true);
+            swim.makeIcon(s);
+            break;
         case Cancel:
             pending = -1;
             return;
@@ -476,13 +482,7 @@ void App::Impl::act(int id) {
                 s.region = selected;
                 messageFor(t("You’ve arrived.", "이 지역으로 이동했어요."));
             } else if (page == Page::Shop && s.grow && pending >= 0) {
-                if (pending == 10 && s.pearls() >= SeaSnack && s.today.snacks < 3 &&
-                    s.active().level() < 100) {
-                    ++s.today.snacks;
-                    s.spent += SeaSnack;
-                    swim.notify(s.earn(SeaSnackXP), true);
-                } else if (pending < 10)
-                    s.equip(pending);
+                if (pending < 10) s.equip(pending);
                 swim.makeIcon(s);
                 pending = -1;
             }
