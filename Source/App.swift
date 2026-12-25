@@ -320,7 +320,7 @@ extension SwiftWhale {
       prefs.bool(forKey: "animate") && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     levelVisible = !prefs.bool(forKey: "hideLevel")
     showGains = !prefs.bool(forKey: "hideXP")
-    tokenDisplay = int("tokenDisplay", 0...3)
+    tokenDisplay = prefs.object(forKey:"tokenDisplay")==nil ? 4 : int("tokenDisplay", 0...4)
     dropSetting = int("dropSetting", 0...3)
     metric = int("metric", 0...3)
     direct = prefs.bool(forKey: "direct")

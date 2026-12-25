@@ -174,7 +174,15 @@ enum {
     AlignCenter,
     AlignBottom,
     AlignUpFine,
-    AlignDownFine
+    AlignDownFine,
+    LimitTab = 770,
+    PinMenu,
+    AutoPins,
+    PinID = 780,
+    Shelf = 800,
+    Basics = 811,
+    HatList,
+    ColorList
 };
 struct Point {
     double x = 0, y = 0;
@@ -291,6 +299,12 @@ struct App::Impl {
     Pulse pulse;
     int range = 0, detail = 0, samples = 0, networkSamples = 0;
     Page fromSources = Page::Settings, fromTokens = Page::Home, fromHelp = Page::Play;
+    bool pinPicker = false, showLimits = false, colors = false;
+    Page fromShop = Page::Profile;
+    std::vector<int> ranked(const Limits &) const;
+    std::string periodLabel(int minutes) const;
+    std::string shortTool(int) const;
+    std::string summary(const Limits &) const;
     void checkDay();
     bool suspended = false;
     double lastIcon = 0;
@@ -319,7 +333,8 @@ struct App::Impl {
     void messageFor(std::string msg);
     void save();
     void checkIfDue(CheckReason reason) {
-        if (updateDue(reason, lastCheck, s.automatic, request.valid() || staging.valid(), swim.updateBadge))
+        if (updateDue(reason, lastCheck, s.automatic, request.valid() || staging.valid(),
+                      swim.updateBadge))
             check();
     }
     void refreshUpdateBadge();
@@ -328,9 +343,7 @@ struct App::Impl {
     void act(int id);
     void show(Page dest);
     void paint(int hover);
-    std::string t(const char *en, const char *ko) const {
-        return s.ko ? ko : en;
-    }
+    std::string t(const char *en, const char *ko) const { return s.ko ? ko : en; }
     std::string species(int i) const;
     std::string region(int i) const;
     std::string buddy(int i) const;

@@ -1,25 +1,44 @@
 case Page::Sources: {
-    c.foot(t("Select a tool to track new local usage.", "도구를 켜면 새로 기록되는 사용량을 읽어요."), 54);
+    c.foot(t("Select a tool to track new local usage.", "도구를 켜면 새로 기록되는 사용량을 읽어요."),
+           54);
     int y = 81;
     for (int i : {0, 1, 2, 3, 5, 6, 4}) {
         bool active = s.sources & (1 << i);
         std::string status = t("Off", "꺼짐");
         switch (usage.status(i)) {
-        case LinkState::Checking: status = t("Checking…", "확인 중"); break;
-        case LinkState::Missing: status = t("No local data", "로컬 기록 없음"); break;
-        case LinkState::Waiting: status = t("Waiting", "활동 대기"); break;
-        case LinkState::Connected: status = t("Connected", "연결됨"); break;
-        case LinkState::NoCounts: status = t("No counts", "수치 없음"); break;
-        case LinkState::Unreadable: status = t("Can't read", "읽기 불가"); break;
-        case LinkState::Bridge: status = t("Bridge active", "브리지 연결됨"); break;
-        default: break;
+        case LinkState::Checking:
+            status = t("Checking…", "확인 중");
+            break;
+        case LinkState::Missing:
+            status = t("No local data", "로컬 기록 없음");
+            break;
+        case LinkState::Waiting:
+            status = t("Waiting", "활동 대기");
+            break;
+        case LinkState::Connected:
+            status = t("Connected", "연결됨");
+            break;
+        case LinkState::NoCounts:
+            status = t("No counts", "수치 없음");
+            break;
+        case LinkState::Unreadable:
+            status = t("Can't read", "읽기 불가");
+            break;
+        case LinkState::Bridge:
+            status = t("Bridge active", "브리지 연결됨");
+            break;
+        default:
+            break;
         }
-        c.row(SourceID + i, i == 4 ? t("Other tools", "기타 도구") : i == 6 ? "Copilot · CLI / VS Code" : tool(i),
+        c.row(SourceID + i,
+              i == 4   ? t("Other tools", "기타 도구")
+              : i == 6 ? "Copilot · CLI / VS Code"
+                       : tool(i),
               status, y, 35, active, 24, 204);
         y += 38;
     }
     c.row(Bridge, t("Local bridge", "로컬 연동"), t("Optional   ›", "선택 사항   ›"), 354, 39);
-    c.button(TokensPage, t("See token usage   ›", "토큰 사용량 보기   ›"), 14, 406, 340, 44, true);
+    c.button(TokensPage, t("See AI usage   ›", "AI 사용량 보기   ›"), 14, 406, 340, 44, true);
     break;
 }
 case Page::Bridge: {
@@ -49,21 +68,56 @@ case Page::Bridge: {
 case Page::Tokens: {
     string periods[] = {t("Today", "오늘"), t("Last 60s", "최근 60초"), t("Since launch", "실행 후")};
     for (int i = 0; i < 3; ++i)
-        c.button(RangeID + i, periods[i], 14 + 116 * i, 56, 108, 35, i == range, 13);
-    auto &counts = range == 0 ? s.today.counts : range == 1 ? pulse.minute : pulse.session;
-    auto sum = total(counts.fresh);
-    c.text(t("New tokens", "새 토큰"), 18, 98, 130, 38, 15, c.ink, true);
-    c.text(compact(sum), 151, 98, 196, 38, 23, c.accent, true, 2);
-    c.text(t("New", "신규"), 174, 132, 89, 24, 12, c.hint, true, 2);
-    c.text(t("Cached", "캐시"), 264, 132, 84, 24, 12, c.hint, true, 2);
-    for (int i = 0; i < 7; ++i) {
-        int k = i < 4 ? i : i < 6 ? i + 1 : 4;
-        int y = 156 + i * 34;
-        block(im, 17, y + 12, 7, 7, mixColors[k], 3);
-        c.text(tool(k), 30, y, 112, 31, 13, c.ink, true);
-        c.meter(143, y + 13, 52, sum ? double(counts.fresh[k]) / sum : 0, mixColors[k]);
-        c.text(compact(counts.fresh[k]), 196, y, 67, 31, 13, c.ink, true, 2);
-        c.text(compact(counts.cached[k]), 264, y, 84, 31, 13, c.hint, false, 2);
+        c.button(RangeID + i, periods[i], 14 + 86 * i, 56, 82, 35, !showLimits && i == range, 12);
+    c.button(LimitTab, t("Limits", "한도"), 272, 56, 82, 35, showLimits, 13);
+    if (showLimits) {
+        auto limits = usage.limits();
+        c.text(t("Tool / window", "도구 / 기간"), 18, 96, 134, 26, 12, c.hint, true);
+        c.text(t("Available", "잔여율"), 154, 96, 86, 26, 12, c.hint, true, 2);
+        c.text(t("Resets", "초기화"), 244, 96, 104, 26, 12, c.hint, true, 2);
+        int y = 125;
+        if (!s.sources)
+            c.foot(t("Connect a tool to see its limits.", "도구를 연결하면 한도가 표시돼요."), 201);
+        for (int i : {0, 1, 2, 3, 5, 6, 4}) {
+            if (!(s.sources & (1u << i))) continue;
+            for (auto w : limits[i].windows) {
+                int m = w.minutes;
+                if (!m) {
+                    if (!limits[i].windows[0].minutes) {
+                        c.text(shortTool(i), 18, y, 130, 29, 13, c.ink, true);
+                        c.text(t("Not reported", "정보 없음"), 160, y, 188, 29, 13, c.hint, false, 2);
+                        y += 30;
+                    }
+                    break;
+                }
+                auto duration = periodLabel(m);
+                c.text(shortTool(i) + "  " + duration, 18, y, 141, 29, 13, c.ink, true);
+                c.meter(162, y + 12, 33, w.left / 100., c.accent);
+                c.text(to_string(w.left) + "%", 196, y, 44, 29, 13, c.accent, true, 2);
+                std::time_t reset = w.reset;
+                char when[24] = "—";
+                if (auto local = std::localtime(&reset))
+                    std::strftime(when, sizeof when, "%m/%d %H:%M", local);
+                c.text(when, 244, y, 104, 29, 13, c.hint, false, 2);
+                y += 30;
+            }
+        }
+    } else {
+        auto &counts = range == 0 ? s.today.counts : range == 1 ? pulse.minute : pulse.session;
+        auto sum = total(counts.fresh);
+        c.text(t("New tokens", "새 토큰"), 18, 98, 130, 38, 15, c.ink, true);
+        c.text(compact(sum), 151, 98, 196, 38, 23, c.accent, true, 2);
+        c.text(t("New", "신규"), 174, 132, 89, 24, 12, c.hint, true, 2);
+        c.text(t("Cached", "캐시"), 264, 132, 84, 24, 12, c.hint, true, 2);
+        for (int i = 0; i < 7; ++i) {
+            int k = i < 4 ? i : i < 6 ? i + 1 : 4;
+            int y = 156 + i * 34;
+            block(im, 17, y + 12, 7, 7, mixColors[k], 3);
+            c.text(tool(k), 30, y, 112, 31, 13, c.ink, true);
+            c.meter(143, y + 13, 52, sum ? double(counts.fresh[k]) / sum : 0, mixColors[k]);
+            c.text(compact(counts.fresh[k]), 196, y, 67, 31, 13, c.ink, true, 2);
+            c.text(compact(counts.cached[k]), 264, y, 84, 31, 13, c.hint, false, 2);
+        }
     }
     c.button(Sources, t("AI tools   ›", "도구 연결   ›"), 14, 406, 166, 46, !s.sources);
     c.button(TokenChart, t("Details   ›", "상세 보기   ›"), 188, 406, 166, 46, s.sources);

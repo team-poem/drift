@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>The busier your computer gets, the faster your whale swims.</strong><br>
-  Track CPU load, memory, network speeds, and your AI agents’ token use. Raise a calf and meet seven companions.
+  Track CPU load, memory, network speeds, and how much of each AI agent’s usage limit you have left. Raise a calf and meet seven companions.
 </p>
 
 ## Download Drift 0.4.0
@@ -45,6 +45,12 @@ Click **View profile → Start growing** to raise a calf. To earn XP as your AI 
 
 By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP.
 
+### Check your AI limits
+
+The Mac menu bar and the Windows and Linux live readings strip show up to two tools. If four tools report limits, you’ll see the two with the lowest percentages available and a **+2**. To choose your own pair, open **Settings → Menu bar → Pin AI tools** on Mac or **Settings → Live readings → Pin tools** on Windows and Linux. Click the AI row in the dashboard and open **Limits** for all reported windows and local reset times.
+
+Drift reads Codex limits from recent local sessions. Claude Code needs a status line hook. Other tools can send a limit report with `--record-limit`. Token counts alone don’t tell Drift how much of a plan is available. [Mac setup](Source/AIUsage.md#remaining-limits-on-macos) · [Windows and Linux setup](Desktop/README.md#remaining-limits)
+
 ![A simulated Codex session earns XP and sends a meal down to a humpback, which catches it and reaches level 4](docs/images/Feeding.gif)
 
 Want to see it without connecting a tool? In Shallow Waters, choose **Play → Drop shrimp**. You can also feed your whale and finish focus timers to help it grow.
@@ -53,11 +59,11 @@ Want to see it without connecting a tool? In Shallow Waters, choose **Play → D
 
 Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
 
-For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Market**.
+For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
 
-### Pearl Market · 0.4.0
+### Pearl Market
 
-Open **Shop → Market** to preview headwear, markings, trails and companions. Check **Today** for three discounts or **Quests** to send your first friend on a two-hour expedition. Play twice and finish a focus timer to earn 15 pearls and 40 XP, even on days you don’t use AI.
+Open **Shop** from the dashboard. Hover over a hat, color or trail to preview it on your swimmer. Click to keep the preview, then confirm to spend pearls. **Deals** lists three discounts each day. Open **Quests** to send your first friend on a two-hour expedition. Play twice and finish a focus timer to earn 15 pearls and 40 XP, even on days you don’t use AI.
 
 Your existing pearls, purchases and progress toward the next pearl carry over. Each new pearl takes 20,000 fresh tokens. [See the rewards and prices](Source/Growth.md#shop)
 

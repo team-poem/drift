@@ -1,5 +1,52 @@
 import AppKit
 
+// A single template keeps the status item legible over both light and dark backgrounds.
+// Reuse the twelve tail frames until a reading or the swimmer changes.
+struct QuotaStack {
+  let level: String
+  let rows: [(String, String)]
+  let start: CGFloat
+  let extra: Int
+  let width: CGFloat
+  static let nameFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+  static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
+  static let levelFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+  init(level: String, rows: [(String, String)], extra: Int = 0) {
+    self.extra = extra
+    self.level = level
+    self.rows = rows
+    start =
+      level.isEmpty ? 28 : 35 + ceil(level.size(withAttributes: [.font: Self.levelFont]).width)
+    let names = rows.map { $0.0.size(withAttributes: [.font: Self.nameFont]).width }.max() ?? 0
+    width =
+      (extra > 0 ? 21 : 0) + start + ceil(names) + 5
+      + ceil("100%".size(withAttributes: [.font: Self.valueFont]).width)
+  }
+  func frame(_ whale: NSImage) -> NSImage {
+    let image = NSImage(size: .init(width: width, height: 20), flipped: true) { _ in
+      whale.draw(
+        in: .init(x: 0, y: 1, width: 24, height: 18), from: .zero, operation: .sourceOver,
+        fraction: 1, respectFlipped: true, hints: nil)
+      func draw(_ text: String, _ x: CGFloat, _ y: CGFloat, _ font: NSFont, right: Bool = false) {
+        let attributes: [NSAttributedString.Key: Any] = [
+          .font: font, .foregroundColor: NSColor.black,
+        ]
+        let left = right ? floor(x - text.size(withAttributes: attributes).width) : x
+        text.draw(at: .init(x: left, y: y), withAttributes: attributes)
+      }
+      draw(level, 27, 2, Self.levelFont)
+      for (index, row) in rows.enumerated() {
+        let top = CGFloat(index * 10) - 1
+        draw(row.0, start, top, Self.nameFont)
+        draw(row.1, width - (extra > 0 ? 21 : 0), top, Self.valueFont, right: true)
+      }
+      if extra > 0 { draw("+\(extra)", width, 3, Self.levelFont, right: true) }
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+}
 extension SwiftWhale {
   var tokenSummary: String {
     guard growing else { return tr("Growth is off", "성장 꺼짐") }
@@ -19,24 +66,45 @@ extension SwiftWhale {
   }
   func updateBar() {
     guard let b = status?.button else { return }
-    if marksShowUpdate != (updates.noticeVersion != nil) { buildMarks() }
+    if marksShowUpdate != (updates.noticeVersion != nil) {
+      buildMarks(refresh: false)
+    }
     let label = barLabel(font: b.font ?? NSFont.systemFont(ofSize: 12))
     if abs(status.length - label.length) > 0.5 { status.length = label.length }
-    if b.title != label.title { b.title = label.title }
+    if let stack = label.stack {
+      if stackKey != label.title {
+        stackedMarks = marks.map { stack.frame($0) }
+        stackKey = label.title
+        b.title = ""
+        b.imagePosition = .imageOnly
+        b.image = stackedMarks.first
+      }
+    } else {
+      if !stackedMarks.isEmpty {
+        stackedMarks.removeAll()
+        stackKey = ""
+        b.imagePosition = .imageLeft
+        b.image = marks.first
+      }
+      if b.title != label.title { b.title = label.title }
+    }
     if b.toolTip != label.hint {
       b.toolTip = label.hint
       b.setAccessibilityLabel("Drift. " + label.hint)
     }
   }
 
-  func barLabel(font: NSFont) -> (title: String, length: Double, hint: String) {
+  func barLabel(font: NSFont) -> (title: String, length: Double, hint: String, stack: QuotaStack?) {
+    var stack: QuotaStack?
     let t = now()
-    let hasTokens = growing && tokenDisplay != 3 && !usage.isEmpty
+    let limits = quotas
+    let hasTokens = growing && tokenDisplay < 3 && !usage.isEmpty
+    let showLimits = tokenDisplay == 4 && !limits.isEmpty
     var parts = [String]()
     var width = 31.0
     var hint = ""
     if growing && levelVisible {
-      parts.append("Lv. \(journey.whale.level)")
+      parts.append("Lv.\(journey.whale.level)")
       width += 48
       hint = levelSummary + "\n"
       if let gain = rewards.visible(at: t) {
@@ -68,6 +136,16 @@ extension SwiftWhale {
       if deadline > 0 || finished > t {
         parts.append(deadline > 0 ? clockText : "✓")
         width += 48
+      } else if showLimits {
+        let rows = limits.prefix(2).map { name, windows in
+          let w = windows[0]
+          return (name + (w.minutes == 300 ? "" : " " + w.label), "\(w.left)%")
+        }
+        if rows.count == 2 {
+          stack = QuotaStack(level: parts.first ?? "", rows: rows, extra: max(0, limits.count - 2))
+        }
+        parts += rows.map { $0.0 + " " + $0.1 }
+        if limits.count > 2 { parts.append("+\(limits.count-2)") }
       } else if showNumber {
         switch metric {
         case 1:
@@ -121,6 +199,15 @@ extension SwiftWhale {
           "\(local(e.provider))   신규 +\(fresh)개   ·   캐시 \(cached)개\n")
       }
     }
+    for (name, windows) in limits {
+      hint +=
+        name + "   "
+        + windows.map { w in
+          let time = DateFormatter.localizedString(
+            from: w.reset, dateStyle: .short, timeStyle: .short)
+          return w.label + " " + String(w.left) + tr("% · resets ", "% · 초기화 ") + time
+        }.joined(separator: "   ") + "\n"
+    }
     if let version = updates.noticeVersion {
       if updates.manualVersion != nil {
         hint = tr("Drift \(version) available on GitHub\n", "GitHub에 Drift \(version) 출시\n") + hint
@@ -133,10 +220,14 @@ extension SwiftWhale {
     }
     if growing { hint += tr("Shop   \(journey.pearls) pearls\n", "상점   진주 \(journey.pearls)개\n") }
     hint += "CPU  \(lastCPUValid ? percent : "–")   ·   " + networkText
-    let title = parts.isEmpty ? "" : " " + parts.joined(separator: "  ·  ")
+    let title = parts.isEmpty ? "" : " " + parts.joined(separator: "   ")
+    if let stack { return (title, stack.width + 10, hint, stack) }
     // Reserve the icon and insets even for a live count wider than the usual slot.
     let measured = ceil(title.size(withAttributes: [.font: font]).width) + 36
-    return (title, parts.isEmpty ? 29 : max(width, measured), hint)
+    let padding = title.split(separator: "%", omittingEmptySubsequences: false).dropLast().reduce(0)
+    { $0 + max(0, 3 - $1.reversed().prefix(while: { $0.isNumber }).count) }
+    let reserved = measured + ceil(Double(padding) * "0".size(withAttributes: [.font: font]).width)
+    return (title, parts.isEmpty ? 29 : max(hasTokens ? width : reserved, measured), hint, nil)
   }
   @objc func barOptions() {
     let m = barMenu()
@@ -153,10 +244,10 @@ extension SwiftWhale {
         ], showNumber ? metric : 4
       ),
       (
-        tr("Tokens from connected tools", "연결한 도구의 토큰 사용량"), 20,
+        tr("AI in the menu bar", "메뉴 막대의 AI 정보"), 20,
         [
           tr("Today with live updates", "오늘 누적 및 실시간 사용량"), tr("Last 60 seconds", "최근 60초"),
-          tr("Since launch", "앱 실행 후 누적"), tr("Off", "끔"),
+          tr("Since launch", "앱 실행 후 누적"), tr("Off", "끔"), tr("Limits left", "남은 한도"),
         ], tokenDisplay
       ),
       (
@@ -207,7 +298,7 @@ extension SwiftWhale {
     case 10...14:
       prefs.set(n != 14, forKey: "number")
       if n != 14 { prefs.set(n - 10, forKey: "metric") }
-    case 20...23: prefs.set(n - 20, forKey: "tokenDisplay")
+    case 20...24: prefs.set(n - 20, forKey: "tokenDisplay")
     case 30...33:
       prefs.set(n - 30, forKey: "dropSetting")
       bait.pending = nil

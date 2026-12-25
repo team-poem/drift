@@ -44,7 +44,7 @@ Hover for a second, stroke its back or trace a circle around it to see a signatu
 
 Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
 
-For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Market**.
+For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
 
 In **Fish Hunt**, guide the whale to the glowing ring. Catch five meals in 20 seconds to earn the daily bonus. In **Hearts**, wait for the whale’s head to reach the pointer, then move at least 80 pixels away to score again. **Play → Moves** lists the eight moves and their unlock levels. Only **Whale song** plays audio.
 
@@ -52,7 +52,7 @@ In **Fish Hunt**, guide the whale to the glowing ring. Catch five meals in 20 se
 
 Choose **View profile → Start growing**. Play, finish a focus timer or connect an AI tool to earn XP. Under **Growth**, check the daily breakdown, see achievements and preview evolution. At level 20, choose the markings for your adult swimmer. At level 50, **Pod → Adopt** lets you name a second swimmer. Use **Swim together** to bring a pod member along.
 
-Every 1,000 new tokens add 1 km. Every 20,000 earn one pearl. Existing balances and purchases carry over. Visit **Shop → Market** for [daily goals, expedition rewards and new gear](../Source/Growth.md#shop). Open **View profile → Shop** for hats, colors and XP snacks. The first companion joins at 1 km. At level 4 and 30 km, Drift takes your pod to Coral Reef. Revisit any open region in **Map** and choose who swims with you in **Friends**.
+Every 1,000 new tokens add 1 km. Every 20,000 earn one pearl. Existing balances and purchases carry over. Open **Shop** from the dashboard for [daily goals, expedition rewards and gear](../Source/Growth.md#shop). Choose **Basics** for hats, colors and XP snacks. Hover to preview an item, click to keep the preview and confirm to buy or equip it. The first companion joins at 1 km. At level 4 and 30 km, Drift takes your pod to Coral Reef. Revisit any open region in **Map** and choose who swims with you in **Friends**.
 
 **View profile → Edit → More → Save PNG** saves a 960 × 1000 card. Token totals and the last 30 days of usage by tool are separate options. Both start off.
 
@@ -83,7 +83,17 @@ Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usa
 
 Log reads are limited to 4 MiB per changed file per scan. Log formats, file rotation and delayed writes can affect the totals. Use your provider’s records for billing.
 
-Open **Tokens today** to compare new and cached tokens by tool for today, the last minute or the current session. **Details** shows a chart, the last hour’s total, progress toward the next XP point and the next food drop. Hover over a bar to inspect one second. OpenCode and Copilot have separate rows. Older combined counts stay under **Other**.
+Open **Tokens today** or **AI limits** to compare new and cached tokens by tool for today, the last minute or the current session. **Details** shows a chart, the last hour’s total, progress toward the next XP point and the next food drop. Hover over a bar to inspect one second. OpenCode and Copilot have separate rows. Older combined counts stay under **Other**.
+
+### Remaining limits
+
+In **Settings → Live readings**, set **AI display** to **Limits**. Drift uses each tool’s shortest active window and shows the two lowest remaining percentages. **+N** counts other tools with recent reports. **Pin tools** gives up to two tools priority. Choose **Automatic** to clear both pins. A missing report leaves the slot open for another tool. With no reports, the strip shows your system reading.
+
+Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. Reports expire after an hour or at reset, whichever comes first. Codex reports come from local sessions. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
+
+For another integration, use [the limit reporting command](../Source/AIUsage.md#send-a-limit-report) with `Drift.exe` or `./drift`. Enable that tool under **Settings → AI tools**. Reporting limits does not earn XP.
+
+### Automatic feeding
 
 By default, every 5,000 fresh tokens today trigger a meal. Bursts share one drop. Drift waits at least 45 seconds between drops and can hold a meal for up to 150 seconds while you work. Moving the pointer won’t cancel a falling meal. The first five catches earn 25 XP each, then 1 XP per catch. Change the interval under **Settings → Live readings → Auto feed**.
 

@@ -30,7 +30,7 @@ final class ShopPage: DeckPage {
 
   override init(_ app: SwiftWhale) {
     super.init(app)
-    setFrameSize(CGSize(width: 344, height: 284))
+    setFrameSize(CGSize(width: 344, height: 324))
     func add(_ b: NSButton, _ frame: CGRect, _ action: Selector) {
       b.isBordered = false
       b.target = self
@@ -38,19 +38,19 @@ final class ShopPage: DeckPage {
       b.frame = frame
       addSubview(b)
     }
-    add(applyButton, CGRect(x: 232, y: 24, width: 94, height: 34), #selector(useItem(_:)))
+    add(applyButton, CGRect(x: 224, y: 61, width: 102, height: 34), #selector(useItem(_:)))
     hats.title = tr("Hats", "모자")
     colors.title = tr("Colors", "색상")
     for (i, segment) in [hats, colors].enumerated() {
       segment.setAccessibilityRole(.radioButton)
       add(
-        segment, CGRect(x: 20 + i * 152, y: 81, width: 152, height: 27),
+        segment, CGRect(x: 20 + i * 152, y: 4, width: 152, height: 27),
         #selector(changeCategory(_:)))
     }
     for i in items.indices {
       let b = ShopButton()
       b.tag = i
-      let rect = CGRect(x: 18 + 63.5 * Double(i), y: 116, width: 54, height: 62)
+      let rect = CGRect(x: 18 + 63.5 * Double(i), y: 126, width: 54, height: 72)
       add(b, rect, #selector(tryOn(_:)))
       itemButtons.append(b)
       addTrackingArea(
@@ -58,8 +58,8 @@ final class ShopPage: DeckPage {
           rect: rect, options: [.activeAlways, .mouseEnteredAndExited],
           owner: self, userInfo: ["item": i]))
     }
-    add(snackButton, CGRect(x: 211, y: 198, width: 115, height: 34), #selector(useItem(_:)))
-    add(connect, CGRect(x: 213, y: 244, width: 113, height: 34), #selector(connectTools))
+    add(snackButton, CGRect(x: 201, y: 222, width: 125, height: 34), #selector(useItem(_:)))
+    add(connect, CGRect(x: 213, y: 274, width: 113, height: 34), #selector(connectTools))
     selectColors(false)
   }
 
@@ -99,7 +99,7 @@ final class ShopPage: DeckPage {
       app.enableGrowth(true)
       update()
     } else if let nav = superview as? DriftTabs {
-      nav.open(.harbor)
+      nav.open(.tokens)
     } else {
       app.showLog(4)
     }
@@ -195,14 +195,14 @@ final class ShopPage: DeckPage {
       "하루에 무리 전체가 간식 \(Journey.dailySnacks)개까지 먹을 수 있어요.")
     connect.title =
       app.growing
-      ? (j.marketReady ? "●  " : "") + tr("Market  ›", "진주 시장  ›")
+      ? tr("Tokens  ›", "토큰 기록  ›")
       : j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작")
     let needed = number(j.tokensToPearl)
     let help = tr(
       "\(needed) more \(j.tokensToPearl == 1 ? "token" : "tokens") for your next pearl.",
       "다음 진주까지 토큰 \(needed)개 남았어요.")
     connect.toolTip =
-      app.growing ? tr("Daily offers, food and quests", "오늘의 할인과 먹이, 탐험을 살펴보세요") : help
+      app.growing ? tr("Token activity", "토큰 기록") : help
     connect.setAccessibilityHelp(help)
     for case let b as ShopButton in subviews { b.needsDisplay = true }
     needsDisplay = true
@@ -225,23 +225,24 @@ final class ShopPage: DeckPage {
         b.title, CGRect(x: 0, y: 6, width: rect.width, height: 18), 12,
         b.state == .on ? ink : sub, .center)
     } else if b === applyButton || b === snackButton || b === connect {
-      tile(rect, 10, surface.withAlphaComponent(b.isEnabled ? 1 : 0.5))
+      let confirm = b === applyButton && b.isEnabled
+      tile(rect, 10, confirm ? rgb(0x7df4db) : surface.withAlphaComponent(b.isEnabled ? 1 : 0.5))
       headline(
         b.title, CGRect(x: 2, y: 9, width: rect.width - 4, height: 19), 12.5,
-        b.isEnabled ? ink : sub, .center)
+        confirm ? rgb(0x113636) : b.isEnabled ? ink : sub, .center)
     } else {
       let item = items[b.tag]
       let chosen = item == selected
       if chosen { tile(rect, 10, teal) }
       let fill = item == preview || chosen ? rgb(dark ? 0x214844 : 0xcceee9) : surface
       tile(rect.insetBy(dx: 1, dy: 1), 9, fill)
-      drawIcon(ShopArt.icon(item).image, CGPoint(x: rect.midX, y: 21), 30)
+      drawIcon(ShopArt.icon(item).image, CGPoint(x: rect.midX, y: 24), 34)
       let name =
         !app.journey.owns(item)
         ? "◉  " + String(item.price)
         : app.journey.equipped(item) ? tr("On", detail(item)) : detail(item)
       headline(
-        name, CGRect(x: 1, y: 41, width: 52, height: 16), 10,
+        name, CGRect(x: 1, y: 48, width: 52, height: 18), 11.5,
         app.journey.equipped(item) ? teal : ink, .center)
     }
     if b.isHighlighted && b.isEnabled { tile(rect, 10, ink.withAlphaComponent(0.1)) }
@@ -266,38 +267,40 @@ final class ShopPage: DeckPage {
     tile(bounds, 0, rgb(dark ? 0x15202f : 0xf5f9fc))
     let j = app.journey
     let image = swimmer
-    drawIcon(image, CGPoint(x: 72, y: 40), 114)
+    tile(.init(x: 14, y: 35, width: 316, height: 79), 12, rgb(dark ? 0x203248 : 0xe4eff8))
+    drawIcon(image, CGPoint(x: 70, y: 75), 108)
     if let item = preview {
-      headline(local(item.title), CGRect(x: 137, y: 18, width: 93, height: 22), 14.5, ink)
+      headline(local(item.title), CGRect(x: 126, y: 53, width: 97, height: 22), 14, ink)
       let short = item.price - j.pearls
       let status =
         !j.owns(item) && short > 0 && app.growing
         ? tr("Need \(short) more", "진주 \(short)개 부족") : detail(item)
-      caption(status, 137, 44, 12, .semibold, j.equipped(item) ? teal : sub)
+      headline(
+        status, CGRect(x: 126, y: 79, width: 97, height: 20), 11.5, j.equipped(item) ? teal : sub)
     } else {
-      caption(tr("Current look", "현재 모습"), 140, 18, 16, .bold, ink)
+      caption(tr("Current look", "현재 모습"), 135, 53, 16, .bold, ink)
       caption(
         hats.state == .on
           ? tr("Pick a hat to try it on.", "모자를 눌러 씌워 보세요.")
-          : tr("Pick a color to preview it.", "색상을 눌러 미리 보세요."), 140, 44, 12, .medium, sub)
+          : tr("Pick a color to preview it.", "색상을 눌러 미리 보세요."), 135, 79, 12, .medium, sub)
     }
-    tile(CGRect(x: 18, y: 79, width: 308, height: 31), 9, rgb(dark ? 0x0e1926 : 0xeef2f6))
-    tile(CGRect(x: 20, y: 189, width: 304, height: 0.7), 0, sub.withAlphaComponent(0.22))
-    drawIcon(ShopArt.icon(.snack).image, CGPoint(x: 35, y: 215), 28)
-    caption(local(ShopItem.snack.title), 60, 196, 13, .semibold, ink)
-    caption(snackInfo, 60, 216, 11.5, .medium, sub)
+    tile(CGRect(x: 18, y: 2, width: 308, height: 31), 9, rgb(dark ? 0x0e1926 : 0xeef2f6))
+    tile(CGRect(x: 20, y: 210, width: 304, height: 0.7), 0, sub.withAlphaComponent(0.22))
+    drawIcon(ShopArt.icon(.snack).image, CGPoint(x: 35, y: 238), 28)
+    caption(local(ShopItem.snack.title), 60, 219, 14, .semibold, ink)
+    caption(snackInfo, 60, 240, 12, .medium, sub)
     if !app.growing {
-      caption(tr("Enable growth to shop.", "성장을 켜면 상점을 쓸 수 있어요."), 19, 253, 12, .medium, sub)
+      caption(tr("Enable growth to shop.", "성장을 켜면 상점을 쓸 수 있어요."), 19, 282, 12, .medium, sub)
     } else if let receipt {
-      headline(receipt, CGRect(x: 19, y: 253, width: 184, height: 19), 11.5, teal)
+      headline(receipt, CGRect(x: 19, y: 282, width: 184, height: 19), 11.5, teal)
     } else {
       let rate = Journey.tokensPerPearl
       let earned = rate - j.tokensToPearl
       let amount = "\(number(earned)) / \(number(rate))"
       caption(
         tr("Next pearl  ·  \(amount)", "다음 진주  ·  \(amount)"),
-        19, 244, 11.5, .medium, sub)
-      meterBar(CGRect(x: 19, y: 265, width: 184, height: 4), Double(earned) / Double(rate), teal)
+        19, 274, 12, .medium, sub)
+      meterBar(CGRect(x: 19, y: 295, width: 184, height: 4), Double(earned) / Double(rate), teal)
     }
   }
 }

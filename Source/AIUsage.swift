@@ -25,6 +25,7 @@ final class AIUsage {
   }
 
   typealias Receive = (String, Int, Int) -> Void
+  var allowance: Allowance?
   var onLinkChange: (() -> Void)?
   private(set) var link: UsageLink = .checking
   private var stream: FSEventStreamRef?
@@ -40,7 +41,10 @@ final class AIUsage {
   ) {
     self.home = home
     self.env = environment.filter {
-      ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME", "XDG_DATA_HOME", "OPENCODE_DATA_DIR"].contains($0.key)
+      [
+        "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME", "XDG_DATA_HOME",
+        "OPENCODE_DATA_DIR",
+      ].contains($0.key)
     }
   }
 
@@ -55,6 +59,13 @@ final class AIUsage {
       DispatchQueue.main.async { [weak self] in
         guard self?.generation == token else { return }
         receive(provider, fresh, cached)
+      }
+    }
+    reader.onQuota = { [weak self] value in
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == token, self.allowance != value else { return }
+        self.allowance = value
+        self.onLinkChange?()
       }
     }
     link = .checking
@@ -103,6 +114,7 @@ final class AIUsage {
 
   func stop() {
     generation += 1
+    allowance = nil
     fallback?.cancel()
     fallback = nil
     guard let stream else { return }
@@ -146,6 +158,35 @@ private struct CursorState {
 }
 
 private final class Reader {
+  var onQuota: ((Allowance?) -> Void)?
+  private var allowanceFile: URL?
+  private var allowanceModified: Date?
+  private var newest = Date.distantPast
+  private func quota(_ row: Record) {
+    guard let p = row["payload"] as? Record, p["type"] as? String == "token_count",
+      let limits = p["rate_limits"] as? Record, let stamp = row["timestamp"] as? String,
+      let date = withFraction.date(from: stamp) ?? withoutFraction.date(from: stamp),
+      date >= newest, date.timeIntervalSinceNow <= 60, date.timeIntervalSinceNow > -3600,
+      let value = Allowance(limits, date: date)
+    else { return }
+    newest = date
+    onQuota?(value)
+  }
+  private func recentQuota(_ entry: URL) {
+    let url = entry.resolvingSymlinksInPath()
+    guard let root = roots["Codex"], url.path.hasPrefix(root + "/"),
+      (try? entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+      let f = try? FileHandle(forReadingFrom: url)
+    else { return }
+    defer { try? f.close() }
+    guard let end = try? f.seekToEnd(), (try? f.seek(toOffset: end - min(end, 262144))) != nil,
+      let data = try? f.read(upToCount: 262144)
+    else { return }
+    for line in data.split(separator: 10).reversed()
+    where line.range(of: Data("rate_limits".utf8)) != nil {
+      if let row = try? JSONSerialization.jsonObject(with: line) as? Record { quota(row) }
+    }
+  }
   var report: ((UsageLink) -> Void)?
   private var status: UsageLink = .checking {
     didSet { if oldValue != status { report?(status) } }
@@ -177,6 +218,9 @@ private final class Reader {
     home: URL, env: [String: String], enabled: Set<String>, start: Date = Date(),
     receive: @escaping AIUsage.Receive
   ) {
+    if enabled.count == 1, let provider = enabled.first, provider != "Codex" {
+      allowanceFile = Allowance.file(home, provider)
+    }
     self.start = start
     self.receive = receive
     withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -296,7 +340,8 @@ private final class Reader {
         // a replaced or shortened conversation starts from its own IDs.
         var start = 0
         if let tip = cursor.snapshotTip, messages.indices.contains(tip.index),
-          (messages[tip.index]["id"] as? String)?.hashValue == tip.id {
+          (messages[tip.index]["id"] as? String)?.hashValue == tip.id
+        {
           start = max(0, tip.index - 127)
         }
         cursor.snapshotTip = nil
@@ -304,7 +349,8 @@ private final class Reader {
         for i in start..<messages.count {
           let message = messages[i]
           guard let id = message["id"] as? String,
-            let count = geminiCount(message), qualifying(message) else { continue }
+            let count = geminiCount(message), qualifying(message)
+          else { continue }
           cursor.snapshotTip = (i, id.hashValue)
           extra = extra + increment(count, provider: source, id: id, include: true)
         }
@@ -340,6 +386,23 @@ private final class Reader {
   // Check a small set of recent files frequently. Older threads can resume in any
   // date folder, so periodically discover changes by mtime, without reading history.
   func poll(now: Date = Date()) {
+    if let file = allowanceFile {
+      let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate
+      if modified != allowanceModified {
+        allowanceModified = modified
+        if modified != nil,
+          let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+          attrs[.type] as? FileAttributeType == .typeRegular, let bytes = attrs[.size] as? Int,
+          bytes < 4096,
+          let data = try? Data(contentsOf: file), data.count < 4096
+        {
+          onQuota?(try? JSONDecoder().decode(Allowance.self, from: data))
+        } else {
+          onQuota?(nil)
+        }
+      }
+    }
     for (provider, store) in stores {
       if provider == "Cursor" && cursorBridge { continue }
       var (fresh, cached) = store.poll(since: start)
@@ -348,8 +411,11 @@ private final class Reader {
         let delta = codeStore.poll(since: start)
         fresh += delta.0
         cached += delta.1
-        if link == .missing || codeStore.state == .connected ||
-          (link != .connected && codeStore.state == .waiting) { link = codeStore.state }
+        if link == .missing || codeStore.state == .connected
+          || (link != .connected && codeStore.state == .waiting)
+        {
+          link = codeStore.state
+        }
       }
       status = link
       if fresh > 0 || cached > 0 {
@@ -359,35 +425,56 @@ private final class Reader {
     }
     if let folder = roots.values.first {
       let fm = FileManager.default
-      if !fm.fileExists(atPath: folder) { status = .missing }
-      else if !fm.isReadableFile(atPath: folder) { status = .unreadable }
-      else if status != .connected { status = .waiting }
-    } else if stores.isEmpty && status == .checking { status = .waiting }
+      if !fm.fileExists(atPath: folder) {
+        status = .missing
+      } else if !fm.isReadableFile(atPath: folder) {
+        status = .unreadable
+      } else if status != .connected {
+        status = .waiting
+      }
+    } else if stores.isEmpty && status == .checking {
+      status = .waiting
+    }
     activePaths = activePaths.filter { now.timeIntervalSince($0.value) < 300 }
     var candidates = Set(activePaths.keys).union(bridges.values)
     let elapsed = lastSweep.map { now.timeIntervalSince($0) } ?? .infinity
     if elapsed < 0 || elapsed >= 20 {
+      let initial = lastSweep == nil
       let since = min(now, lastSweep ?? start).addingTimeInterval(-2)
       lastSweep = now
       for (source, root) in roots {
         let folder = URL(fileURLWithPath: root)
         guard folder.resolvingSymlinksInPath().path == root,
-          let entries = FileManager.default.enumerator(at: folder,
+          let entries = FileManager.default.enumerator(
+            at: folder,
             includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        else { continue }
+        var tails = [(Date, URL)]()
         for case let url as URL in entries {
           if source == "Gemini CLI" && !isGeminiChat(url) { continue }
-          guard url.pathExtension == "jsonl" || (source == "Gemini CLI" && url.pathExtension == "json"),
-            let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+          guard
+            url.pathExtension == "jsonl" || (source == "Gemini CLI" && url.pathExtension == "json"),
+            let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+              .contentModificationDate
           else { continue }
+          if initial, source == "Codex", now.timeIntervalSince(modified) < 3600 {
+            tails.append((modified, url))
+            tails.sort { $0.0 > $1.0 }
+            if tails.count > 5 { tails.removeLast() }
+          }
           if modified >= since { candidates.insert(url.path) }
           if now.timeIntervalSince(modified) < 300 { activePaths[url.path] = modified }
         }
+        for (_, url) in tails { recentQuota(url) }
       }
     }
     for path in candidates {
-      guard let modified = try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date,
-        modified >= start, modified != files[path]?.modified else { continue }
+      guard
+        let modified = try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]
+          as? Date,
+        modified >= start, modified != files[path]?.modified
+      else { continue }
       changed(path)
     }
   }
@@ -430,7 +517,8 @@ private final class Reader {
     }
     var cursor = files[path] ?? CursorState(inode: inode, offset: 0)
     if cursor.inode != inode || cursor.offset > size || snapshot {
-      cursor = CursorState(inode: inode, offset: 0, lastTotal: cursor.lastTotal,
+      cursor = CursorState(
+        inode: inode, offset: 0, lastTotal: cursor.lastTotal,
         sessionHash: cursor.sessionHash, snapshotTip: cursor.snapshotTip)
     }
     if size == 0 {
@@ -451,6 +539,7 @@ private final class Reader {
     var active = [String]()
     func accumulate(_ row: Record) {
       let provider = source == "Other" ? UsageBridge.sharedProvider(row["provider"]) : source
+      if source == "Codex" { quota(row) }
       let value = decode(row, source: provider, cursor: &cursor)
       guard value.positive else { return }
       totals[provider] = (totals[provider] ?? Count()) + value
@@ -472,7 +561,10 @@ private final class Reader {
         }
         let line = data[startIndex..<i]
         if source == "Codex" && line.range(of: Data("\"token_count\"".utf8)) == nil
-          && line.range(of: Data("\"session_meta\"".utf8)) == nil { continue }
+          && line.range(of: Data("\"session_meta\"".utf8)) == nil
+        {
+          continue
+        }
         if source == "Claude Code" && line.range(of: Data("\"usage\"".utf8)) == nil { continue }
         autoreleasepool {
           if let row = try? JSONSerialization.jsonObject(with: line) as? Record {
@@ -521,6 +613,55 @@ private final class Reader {
           try! bytes.write(to: url)
         }
       }
+      let sample = home.appendingPathComponent("quota-test").resolvingSymlinksInPath()
+      let limitFile = sample.appendingPathComponent(".codex/sessions/current.jsonl")
+      let now = Date()
+      let stamp = ISO8601DateFormatter().string(from: now.addingTimeInterval(-10))
+      let resets = Int(now.timeIntervalSince1970) + 120
+      let row: [String: Any] = [
+        "timestamp": stamp,
+        "payload": [
+          "type": "token_count",
+          "rate_limits": [
+            "limit_id": "codex",
+            "primary": ["used_percent": 45, "window_minutes": 300, "resets_at": resets],
+          ],
+        ],
+      ]
+      write(
+        limitFile,
+        String(data: try! JSONSerialization.data(withJSONObject: row), encoding: .utf8)! + "\n")
+      let testReader = Reader(home: sample, env: [:], enabled: ["Codex"]) { _, _, _ in
+        preconditionFailure("Replayed tokens")
+      }
+      var limit: Allowance?
+      testReader.onQuota = { limit = $0 }
+      testReader.poll()
+      precondition(
+        limit?.live(at: now).first?.left == 55
+          && limit?.live(at: now.addingTimeInterval(130)).isEmpty == true)
+      let sampleClaude: [String: Any] = [
+        "session_id": "private",
+        "rate_limits": [
+          "five_hour": ["used_percentage": 100, "resets_at": resets],
+          "seven_day": ["used_percentage": 15, "resets_at": resets + 10000],
+        ],
+      ]
+      try! Allowance.capture(JSONSerialization.data(withJSONObject: sampleClaude), home: sample)
+      let saved = try! Data(contentsOf: Allowance.file(sample))
+      precondition(saved.range(of: Data("private".utf8)) == nil)
+      let claudeReader = Reader(home: sample, env: [:], enabled: ["Claude Code"]) { _, _, _ in
+        preconditionFailure()
+      }
+      claudeReader.onQuota = { limit = $0 }
+      claudeReader.poll()
+      precondition(
+        limit?.live(at: now).map(\.left) == [0, 85]
+          && limit?.live(at: now.addingTimeInterval(3700)).isEmpty == true)
+      precondition(
+        Allowance(
+          ["primary": ["used_percent": -1, "resets_at": resets, "window_minutes": 300]], date: now)
+          == nil)
       let bridge = home.appendingPathComponent("Library/Application Support/Drift/usage.jsonl")
       write(bridge, "{\"id\":\"old\",\"input\":99999}\n")
       let observer = Reader(
@@ -585,8 +726,12 @@ private final class Reader {
       precondition(callbacks == ["Copilot", "OpenCode"])
       precondition(sums["Copilot"]?.fresh == 400 && sums["Copilot"]?.cached == 20)
       precondition(sums["OpenCode"]?.fresh == 895 && sums["OpenCode"]?.cached == 120)
-      precondition(source(for: "OpenCode", enabled: ["Other"]) == "Other" && source(for: "Copilot", enabled: ["Copilot"]) == "Copilot")
-      precondition(source(for: "Cursor", enabled: ["Cursor"]) == "Cursor" && source(for: "Codex", enabled: ["Codex"]) == "Codex")
+      precondition(
+        source(for: "OpenCode", enabled: ["Other"]) == "Other"
+          && source(for: "Copilot", enabled: ["Copilot"]) == "Copilot")
+      precondition(
+        source(for: "Cursor", enabled: ["Cursor"]) == "Cursor"
+          && source(for: "Codex", enabled: ["Codex"]) == "Codex")
       for label in ["Codex", "Cursor", "unspecified"] {
         write(bridge, "{\"id\":\"\(label)\",\"input\":3,\"provider\":\"\(label)\"}\n", true)
       }
@@ -594,7 +739,8 @@ private final class Reader {
       precondition(sums["Other"]?.fresh == 469 && sums["Codex"]?.fresh == 70)
       precondition(sums["Cursor"]?.fresh == 25)
       // Atomically saving a longer session, then renaming it, must credit just the new tail.
-      let replacement = openAI(old, 100, 30, 40) + openAI(new, 210, 90, 60) + openAI(new, 240, 90, 60)
+      let replacement =
+        openAI(old, 100, 30, 40) + openAI(new, 210, 90, 60) + openAI(new, 240, 90, 60)
       try! Data(replacement.utf8).write(to: codex, options: .atomic)
       observer.changed(codex.path)
       let renamed = codex.deletingLastPathComponent().appendingPathComponent("moved.jsonl")
@@ -611,7 +757,10 @@ private final class Reader {
       let history = (0..<4096).map {
         "{\"timestamp\":\"\(old)\",\"type\":\"gemini\",\"id\":\"\($0)\",\"tokens\":{\"input\":30}}"
       }.joined(separator: ",")
-      write(gemini, "{\"messages\":[\(history),{\"timestamp\":\"\(new)\",\"type\":\"gemini\",\"id\":\"g2\",\"tokens\":{\"input\":55}}]}")
+      write(
+        gemini,
+        "{\"messages\":[\(history),{\"timestamp\":\"\(new)\",\"type\":\"gemini\",\"id\":\"g2\",\"tokens\":{\"input\":55}}]}"
+      )
       observer.changed(gemini.path)
       observer.changed(gemini.path)
       precondition(sums["Gemini CLI"]?.fresh == 90)
@@ -629,7 +778,10 @@ private final class Reader {
       let resumed = home.appendingPathComponent(".codex/sessions/2023/01/01/another.jsonl")
       write(resumed, openAI(old, 50, 10, 10) + openAI(new, 110, 30, 20))
       write(claude, anthropic(new, "later", 5), true)
-      write(gemini, "{\"messages\":[{\"timestamp\":\"\(new)\",\"type\":\"gemini\",\"id\":\"g3\",\"tokens\":{\"input\":22}}]}")
+      write(
+        gemini,
+        "{\"messages\":[{\"timestamp\":\"\(new)\",\"type\":\"gemini\",\"id\":\"g3\",\"tokens\":{\"input\":22}}]}"
+      )
       try! UsageBridge.append(["cursor", "new-03", "10", "5"], home: home)
       observer.poll(now: Date().addingTimeInterval(21))
       for url in [resumed, claude, gemini, cursor] { observer.changed(url.path) }

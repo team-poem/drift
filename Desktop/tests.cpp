@@ -4,6 +4,8 @@
 #include "play_tests.hpp"
 #include "native.hpp"
 #include <fstream>
+#include <thread>
+#include <map>
 #include <iostream>
 #include <set>
 #include <cassert>
@@ -97,17 +99,17 @@ void dashboard() {
             app.back();
         }
         app.choose(Shop);
-        app.choose(MarketOpen);
+
         for (int i = 0; i < 9; i++) {
+            app.choose(Shelf + i);
             checkPanel(app.panel());
             for (int row = 0; row < 4; row++) {
+                checkPanel(app.panel(MarketRow + row));
                 app.choose(MarketRow + row);
                 checkPanel(app.panel());
-                app.choose(MarketList);
             }
-            app.choose(MarketRight);
         }
-        app.back();
+        app.choose(Basics);
         app.choose(ShopID);
         checkPanel(app.panel());
         app.back();
@@ -189,6 +191,33 @@ void readingTests() {
     assert(obscures(box, input.sample, {-120, 100, 368, 476}));
     assert(whaleSong().size() == 88244);
 }
+void limitRoutes() {
+    Sandbox h;
+    State state;
+    state.midnight();
+    state.begin();
+    state.sources = 1 | 4 | 8 | 16;
+    assert(state.save(h.dir));
+    auto reset = std::to_string(std::time(nullptr) + 1000);
+    for (auto [name, pct] : std::map<std::string, std::string>{
+             {"claude", "97"}, {"other", "44"}, {"cursor", "7"}, {"gemini", "0"}})
+        assert(recordLimit({"--record-limit", name, "300", pct, reset}, h.dir) == 0);
+    App app(h.dir, h.dir, false, h);
+    for (int i = 0; i < 250 && !hasLabel(app.readings(), "+2"); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    assert(hasLabel(app.readings(), "+2"));
+    assert(app.tooltip().find("Gemini 0%  Cursor 7%  +2") != std::string::npos);
+    app.choose(TokensPage);
+    checkPanel(app.panel());
+    assert(hasLabel(app.panel(), "97%") && hasLabel(app.panel(), "44%"));
+    for (int id : {int(Home), int(Settings), int(Bar), int(PinMenu), int(PinID), PinID + 4, PinID + 2})
+        app.choose(id);
+    assert(app.tooltip().find("Claude 97%  Other 44%  +2") != std::string::npos);
+    State loaded;
+    assert(loaded.load(h.dir) && loaded.pins == std::vector<int>({0, 4}));
+    app.choose(AutoPins);
+    assert(hasLabel(app.readings(), "Cursor"));
+}
 void desktopRoutes() {
     struct MockHost : Sandbox {
         int sounds = 0;
@@ -221,6 +250,13 @@ void desktopRoutes() {
     press(Bar);
     press(BarReading);
     assert(hasLabel(app.readings(), "RAM 63%"));
+    press(PinMenu);
+    press(PinID);
+    press(PinID + 1);
+    press(AutoPins);
+    press(Back);
+    press(BarCounter);
+    press(BarCounter);
     press(BarCounter);
     assert(hasLabel(app.readings(), "/min"));
     for (int i = 0; i < 4; ++i)
@@ -246,6 +282,7 @@ void desktopRoutes() {
     press(Back);
     press(Home);
     press(TokensPage);
+    press(LimitTab);
     press(RangeID + 2);
     press(TokenChart);
     assert(hasLabel(app.panel(), "5000 tokens"));
@@ -424,6 +461,7 @@ void updates() {
 } // namespace
 int main() {
     readingTests();
+    limitRoutes();
     desktopRoutes();
     rewards();
     updates();

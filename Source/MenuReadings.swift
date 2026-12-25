@@ -22,20 +22,24 @@ extension MenuSheet {
       control("metric\(i)", value, 10, 106.5 + 37 * Double(i), 324, 37, .hit) { $0.open(.system) }
     }
     control("tokens", MenuPage.tokens.title, 10, 224, 324, 50, .hit, detail: app.tokenSummary) {
+      $0.nav.showLimits = $0.app.tokenDisplay == 4 && !$0.app.quotas.isEmpty
       $0.open(.tokens)
     }
     let show = app.paused ? tr("Show", "보이기") : tr("Hide", "숨기기")
-    let items: [(String, String, MenuPage?)] = [
+    var items: [(String, String, MenuPage?)] = [
       ("gamecontroller", MenuPage.play.title, .play), ("map", MenuPage.map.title, .map),
       ("timer", app.deadline > 0 ? app.clockText : MenuPage.focus.title, .focus),
       (app.paused ? "eye" : "eye.slash", show, nil),
       ("gearshape", MenuPage.settings.title, .settings),
     ]
+    if app.growing { items.insert(("bag", MenuPage.shop.title, .shop), at: 2) }
+    let stride = app.growing ? 55.0 : 64.5
     for (i, item) in items.enumerated() {
       let target = item.2
       control(
-        target.map { String(describing: $0) } ?? "visibility", item.1, 11 + 64.5 * Double(i), 276,
-        64, 54, .footer, symbol: item.0, highlight: i == 2 && app.deadline > 0
+        target.map { String(describing: $0) } ?? "visibility", item.1,
+        (app.growing ? 7 : 11) + stride * Double(i), 276,
+        floor(stride), 54, .footer, symbol: item.0, highlight: target == .focus && app.deadline > 0
       ) { sheet in
         if let target {
           sheet.open(target)
@@ -92,8 +96,10 @@ extension MenuSheet {
       line(tr("Growth off", "성장 꺼짐"), lead, 60, 13, .medium, rgb(0xcbe7f7))
     }
     drawIcon(whale, CGPoint(x: profileX, y: 34), 111)
+    let limits = app.tokenDisplay == 4 ? app.quotas : []
     for (i, name) in [
-      "CPU", tr("Memory", "메모리"), tr("Network", "네트워크"), tr("Tokens today", "오늘 쓴 토큰"),
+      "CPU", tr("Memory", "메모리"), tr("Network", "네트워크"),
+      limits.isEmpty ? tr("Tokens today", "오늘 쓴 토큰") : tr("AI left", "남은 한도"),
     ].enumerated() {
       let y = [125.0, 162, 199, 249][i]
       line(name, lead, y, 13, .medium, ink)
@@ -115,7 +121,14 @@ extension MenuSheet {
       line(app.networkText, 298, 199, 12, .medium, sub, 1, 190)
     }
     divider(223)
-    if app.growing && (!app.sources.isEmpty || j.newToday > 0) {
+    if !limits.isEmpty {
+      for (i, entry) in limits.prefix(2).enumerated() {
+        let (name, values) = entry
+        let x = limits.count == 1 ? 298.0 : (limits.count > 2 ? 177 : 198) + Double(i) * 100
+        line(name + " " + String(values[0].left) + "%", x, 249, 12.5, .semibold, teal, 1, 98)
+      }
+      if limits.count > 2 { line("+\(limits.count-2)", 306, 249, 12, .bold, teal, 1, 27) }
+    } else if app.growing && (!app.sources.isEmpty || j.newToday > 0) {
       let raw = app.pulse.history
       let series = stride(from: 0, to: raw.count, by: 2).map {
         Double(raw[$0]) + Double(raw[$0 + 1])
@@ -162,19 +175,29 @@ extension MenuSheet {
       control("network", app.networkText, 12, 198, 320, 78, .hit) { $0.open(.diagnostics) }
     } else {
       link(tr("Details", "상세 보기")) { $0.open(.activity) }
-      for (i, t) in [tr("Today", "오늘"), tr("Last 60s", "최근 60초"), tr("Since launch", "실행 후")]
-        .enumerated()
-      {
+      for (i, t) in [
+        tr("Today", "오늘"), tr("Last 60s", "최근 60초"), tr("Session", "실행 후"), tr("Limits", "한도"),
+      ]
+      .enumerated() {
         control(
-          "period\(i)", t, 22 + 100 * Double(i), 59, 100, 28, .segment, highlight: nav.period == i
-        ) { $0.nav.period = i }
+          "period\(i)", t, 22 + 75 * Double(i), 59, 75, 28, .segment,
+          highlight: nav.showLimits ? i == 3 : nav.period == i
+        ) {
+          $0.nav.showLimits = i == 3
+          if i < 3 { $0.nav.period = i }
+        }
+      }
+      let extra = nav.showLimits ? max(0, quotaRows.count - 4) * 30 : 0
+      setFrameSize(.init(width: 344, height: 332 + extra))
+      if !nav.showLimits {
+        control(
+          "tokenDetail", tr("Token activity", "토큰 기록"), 14, 92, 316, 181, .hit,
+          detail: app.tokenSummary
+        ) { $0.open(.activity) }
       }
       control(
-        "tokenDetail", tr("Token activity", "토큰 기록"), 14, 92, 316, 181, .hit,
-        detail: app.tokenSummary
-      ) { $0.open(.activity) }
-      control(
-        "sources", app.growing ? MenuPage.sources.title : startTitle, 17, 280, 310, 36, .button,
+        "sources", app.growing ? MenuPage.sources.title : startTitle, 17, 280 + Double(extra), 310,
+        36, .button,
         symbol: "link"
       ) {
         if !$0.app.growing { $0.startGrowth() }
@@ -216,8 +239,52 @@ extension MenuSheet {
     }
     if rates == nil { hint(app.networkText, 251) }
   }
+  var quotaRows: [(String, Allowance.Window?)] {
+    let values = Dictionary(uniqueKeysWithValues: app.quotas)
+    var rows = [(String, Allowance.Window?)]()
+    for key in AIUsage.providers where app.growing && app.sources.contains(key) {
+      let name = Allowance.key(key)
+      if let windows = values[name] {
+        for w in windows { rows.append((name, w)) }
+      } else {
+        rows.append((name, nil))
+      }
+    }
+    return rows
+  }
   private func drawTokens() {
     tile(.init(x: 20, y: 57, width: 304, height: 32), 9, rule)
+    if nav.showLimits {
+      line(tr("Remaining", "남은 한도"), 20, 110, 13, .semibold, ink)
+      line(tr("Resets", "초기화"), 323, 110, 12, .medium, sub, 1)
+      var y = 140.0
+      let date = DateFormatter()
+      date.dateFormat = "M/d HH:mm"
+      let rows = quotaRows
+      for (name, window) in rows {
+        if let w = window {
+          line(name + "  " + w.label, 20, y, 12, .medium, ink, 0, 123)
+          meterBar(.init(x: 145, y: y - 2, width: 38, height: 5), Double(w.left) / 100, teal)
+          line("\(w.left)%", 230, y, 13, .semibold, teal, 1)
+          line(date.string(from: w.reset), 323, y, 11, .medium, sub, 1)
+        } else {
+          line(name, 20, y, 12, .medium, ink)
+          line(tr("Not reported", "정보 없음"), 323, y, 12, .medium, sub, 1)
+        }
+        y += 30
+      }
+      if rows.isEmpty {
+        hint(tr("No recent limits available.", "최근에 받은 한도 정보가 없어요."), 171)
+        hint(
+          tr(
+            "Use Codex or connect Claude Code’s status line.", "Codex를 사용하거나 Claude 상태 표시줄을 연결하세요."),
+          196)
+      }
+      hint(
+        tr("Only limits reported in the last hour appear.", "최근 1시간 안에 도구가 알려 준 한도만 표시해요."),
+        bounds.height - 68)
+      return
+    }
     let flow = app.pulse
     let data =
       nav.period == 0 ? j.today : nav.period == 1 ? flow.minuteByProvider : flow.sessionByProvider
@@ -248,7 +315,9 @@ extension MenuSheet {
       let y = 175.0 + Double(i) * (keys.count < 4 ? 34 : 28)
       tile(.init(x: 22, y: y - 4, width: 8, height: 8), 4, rgb(providerColor(key)))
       line(local(key), 40, y, 13, .medium, ink)
-      let missing = app.usage[AIUsage.source(for: key, enabled: app.sources)]?.isWatching != true && data[key] == nil
+      let missing =
+        app.usage[AIUsage.source(for: key, enabled: app.sources)]?.isWatching != true
+        && data[key] == nil
       line(
         missing ? tr("Unavailable", "사용 불가") : number(data[key] ?? 0), 323, y, 13, .semibold,
         missing ? sub : ink, 1, 158)

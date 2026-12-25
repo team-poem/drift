@@ -10,9 +10,9 @@ enum MenuPage: CaseIterable {
     case .home: return tr("Overview", "요약")
     case .whale: return tr("My whale", "내 고래")
     case .growth: return tr("Growth", "성장 기록")
-    case .tokens: return tr("Token usage", "토큰 사용량")
+    case .tokens: return tr("AI usage", "AI 사용량")
     case .play: return tr("Play", "놀이")
-    case .harbor: return tr("Market","진주 시장")
+    case .harbor: return tr("Shop", "상점")
     case .shop: return tr("Shop", "상점")
     case .map: return tr("Map", "지도")
     case .settings: return tr("Settings", "설정")
@@ -45,6 +45,7 @@ final class DriftTabs: NSView {
   private(set) var page: NSView?
   private var header: MenuSheet?
   var period = 0, minutes = 25
+  var showLimits = false
   override var isFlipped: Bool { true }
   required init?(coder: NSCoder) { nil }
   init(_ app: SwiftWhale) {
@@ -54,6 +55,9 @@ final class DriftTabs: NSView {
     reload()
   }
   func open(_ target: MenuPage) {
+    if (target == .harbor && current == .shop) || (target == .shop && current == .harbor) {
+      path.removeLast()
+    }
     if let index = path.firstIndex(of: target) {
       path.removeSubrange((index + 1)...)
     } else {
@@ -93,7 +97,7 @@ final class DriftTabs: NSView {
     if !(content is MenuSheet) {
       header = MenuSheet(self, headerWidth: content.frame.width)
       addSubview(header!)
-      content.setFrameOrigin(.init(x: 0, y: 48))
+      content.setFrameOrigin(.init(x: 0, y: header!.frame.height))
     }
     addSubview(content)
     page = content
@@ -119,13 +123,16 @@ final class DriftTabs: NSView {
 
 final class MenuControl: NSButton {
   enum Style {
-    case hit, profile, waterLink, row, button, primary, accent, footer, link, back, segment
+    case shopTab, product, hit, profile, waterLink, row, button, primary, accent, footer, link,
+      back, segment
   }
   // The custom art owns both sides of each color pair, even inside a vibrant popover.
   override var allowsVibrancy: Bool { false }
   var style: Style = .hit
   var detail = "", symbol = "", trailing = "", emphasized = false
   var onTap: ((MenuSheet) -> Void)?
+  var productID: Int32 = 0
+  var onHover: ((Bool) -> Void)?
   var tracking: NSTrackingArea?
   private var hovering = false
   private static let guideIcons = Dictionary(
@@ -144,10 +151,12 @@ final class MenuControl: NSButton {
   }
   override func mouseEntered(with event: NSEvent) {
     hovering = true
+    onHover?(true)
     needsDisplay = true
   }
   override func mouseExited(with event: NSEvent) {
     hovering = false
+    onHover?(false)
     needsDisplay = true
   }
   // The full banner stays clickable. Give its action and the reef navigation
@@ -182,6 +191,22 @@ final class MenuControl: NSButton {
     let mint = sheet.teal
     let accent = rgb(sheet.dark ? 0x284055 : 0xdce8f2)
     switch style {
+    case .shopTab:
+      if hovering { tile(bounds, 7, accent) }
+      sheet.line(
+        title, w / 2, y - 1, 12.5, emphasized ? .bold : .medium, emphasized ? mint : sub, 0.5, w - 2
+      )
+      if emphasized { tile(.init(x: 7, y: bounds.height - 3, width: w - 14, height: 2.5), 1, mint) }
+    case .product:
+      let active = hovering || isHighlighted || emphasized
+      if active { tile(bounds, 8, mint.withAlphaComponent(emphasized ? 0.16 : 0.09)) }
+      if emphasized { tile(.init(x: 0, y: 7, width: 3, height: 21), 1.5, mint) }
+      sheet.productIcon(productID, at: y)
+      let end = w - 10
+      let valueWidth = min(153, sheet.measure(detail, 12.5) + 3)
+      sheet.line(title, 42, y, 13.5, .semibold, text, 0, end - valueWidth - 49)
+      sheet.line(
+        detail, end, y, 12.5, .semibold, active || detail.contains("−") ? mint : sub, 1, valueWidth)
     case .hit: break
     case .profile, .waterLink:
       drawWaterButton(sheet)

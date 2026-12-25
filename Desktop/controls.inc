@@ -8,7 +8,8 @@ case Page::Settings: {
     c.row(Sources, t("AI tools", "AI 도구"), t("Connections   ›", "연결 관리   ›"), 216, 35);
     bool login = host.startsAtLogin();
     c.row(Login, t("Open at login", "로그인 시 실행"), on(login), 256, 35, login);
-    c.row(Update, t("Updates", "업데이트"), update ? latest + "   ›" : DRIFT_VERSION "   ›", 296, 35, update);
+    c.row(Update, t("Updates", "업데이트"), update ? latest + "   ›" : DRIFT_VERSION "   ›", 296, 35,
+          update);
     c.button(Light, s.light ? t("Light", "라이트") : t("Dark", "다크"), 14, 343, 106, 42);
     c.button(Power, s.eco ? "24 FPS" : "48 FPS", 130, 343, 108, 42);
     c.button(About, t("About", "앱 소개"), 248, 343, 106, 42);
@@ -68,6 +69,20 @@ case Page::Swimming: {
     break;
 }
 case Page::Bar: {
+    if (pinPicker) {
+        c.foot(t("Pin up to two tools in display order", "표시할 순서대로 두 개까지 고정하세요"), 52);
+        for (int i = 0; i < 7; i++) {
+            auto it = std::find(s.pins.begin(), s.pins.end(), i);
+            bool pinned = it != s.pins.end();
+            c.row(pinned || s.pins.size() < 2 ? PinID + i : 0, tool(i),
+                  pinned              ? "✓ " + to_string(1 + (it - s.pins.begin()))
+                  : s.pins.size() < 2 ? "+"
+                                      : "—",
+                  88 + i * 43, 39, pinned);
+        }
+        c.button(AutoPins, t("Automatic", "자동 선택"), 14, 400, 340, 46, s.pins.empty());
+        break;
+    }
     string locations[] = {t("Top right", "오른쪽 위"), t("Bottom right", "오른쪽 아래"),
                           t("Bottom left", "왼쪽 아래"), t("Top left", "왼쪽 위"), on(false)};
     string metrics[] = {on(false),
@@ -76,12 +91,15 @@ case Page::Bar: {
                         t("Download", "다운로드"),
                         t("Upload", "업로드"),
                         t("Both rates", "다운로드와 업로드")};
-    string counters[] = {on(false), t("Today + live", "오늘과 실시간"),
-                         t("Last 60 seconds", "최근 60초"), t("Since launch", "앱 실행 후"),
-                         t("Today", "오늘")};
+    string counters[] = {on(false),
+                         t("Today + live", "오늘과 실시간"),
+                         t("Last 60 seconds", "최근 60초"),
+                         t("Since launch", "앱 실행 후"),
+                         t("Today", "오늘"),
+                         t("Limits", "한도")};
     c.row(BarCorner, t("Position", "표시 위치"), locations[s.corner], 58, 38, true);
     c.row(BarReading, t("System reading", "시스템 정보"), metrics[s.reading], 101, 38);
-    c.row(BarCounter, t("Token count", "토큰 수"), counters[s.counter], 144, 38);
+    c.row(BarCounter, t("AI display", "AI 표시"), counters[s.counter], 144, 38);
     c.row(BarLevel, t("Whale level", "고래 레벨"), on(s.barLevel), 187, 38, s.barLevel);
     c.row(ShowXP, t("Show XP above whale", "고래 위에 경험치 표시"), on(s.showXP), 230, 38, s.showXP,
           26, 259);
@@ -89,9 +107,12 @@ case Page::Bar: {
           s.animateIcon, 26, 259);
     c.row(Drop, t("Auto feed", "자동 먹이"),
           s.drop ? compact(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 316, 38);
-    c.foot(t("The strip lets clicks through and hides", "표시줄 아래의 앱도 바로 클릭할 수 있어요."),
-           378);
-    c.foot(t("when the pointer gets close.", "포인터를 가까이 대면 표시줄이 사라져요."), 401);
+    string pins;
+    for (int i : s.pins)
+        pins += (pins.empty() ? "" : " · ") + shortTool(i);
+    c.row(PinMenu, t("Pin tools", "도구 고정"), (pins.empty() ? t("Auto", "자동") : pins) + "  ›", 359,
+          38, false, 26, 125);
+    c.foot(t("The strip hides near the pointer.", "포인터를 가까이 대면 표시줄이 사라져요."), 410);
     break;
 }
 case Page::Play: {

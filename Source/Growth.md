@@ -2,7 +2,7 @@
 
 Click the menu bar whale, then choose **View profile** to open **My whale**. Choose **Preview growth stages** to see how your calf will grow. To begin right away, choose **Start growing** on the **My whale** screen, open **Edit**, name your calf, and click **Done**.
 
-You can reach level 100 without AI. Try **My whale → Feed**, then finish a five-minute **Focus** timer. That’s 55 XP. Play once more to complete the daily goal and claim 15 pearls and 40 XP in **Shop → Market → Quests**. To travel beyond Shallow Waters, [connect a local source](AIUsage.md) so Drift can count new tokens.
+You can reach level 100 without AI. Try **My whale → Feed**, then finish a five-minute **Focus** timer. That’s 55 XP. Play once more to complete the daily goal and claim 15 pearls and 40 XP in **Quests** in the shop. To travel beyond Shallow Waters, [connect a local source](AIUsage.md) so Drift can count new tokens.
 
 ## See what you earned
 
@@ -10,7 +10,7 @@ A teal bar above your swimmer shows the XP you just earned and your progress tow
 
 The gold bar shows extra XP when your swimmer catches food that drops automatically from the menu bar. The food has to reach your swimmer’s mouth. Missing a drop costs nothing. **Tokens today → Details → Drop food** counts as play and **Fish Hunt** has its own daily goal.
 
-Open **Tokens today → Details** to see how close you are to another XP point and how much the next catch is worth. **My whale → Growth → XP details** shows today’s XP from each activity. To hide the floating bar, clear **Settings → Menu bar → Show XP above whale**.
+Select **Tokens today** or **AI left** and open **Details** to see how close you are to another XP point and how much the next catch is worth. **My whale → Growth → XP details** shows today’s XP from each activity. To hide the floating bar, clear **Settings → Menu bar → Show XP above whale**.
 
 ## How XP works
 
@@ -49,7 +49,9 @@ Click **Feed · 30 pearls** to give the active swimmer 80 XP immediately. The co
 
 ### Market
 
-Choose **Shop → Market**. Use the arrows to browse all nine pages. Pick an item to see a preview and its price. Buying gear equips it across the pod. Classic hats and colors stay in your collection. Equip a classic item to switch back. Upgrade game gear or add gold sparks to a cosmetic item once for 60 pearls plus half its list price, rounded down.
+Open **Shop** from the dashboard and switch categories along the top. Hover over an item to preview it. Click to keep the preview while you compare prices, then use the action button to buy or equip it.
+
+Buying gear equips it across the pod. Classic hats and colors stay in your collection. Equip a classic item to switch back. Upgrade game gear or add gold sparks to a cosmetic item once for 60 pearls plus half its list price, rounded down.
 
 | Offer | Cost in pearls | What you get |
 | --- | ---: | --- |
@@ -68,7 +70,7 @@ Choose **Shop → Market**. Use the arrows to browse all nine pages. Pick an ite
 
 Equip one item per game. In **Deep dive**, choose a highlighted lane each turn and survive 12 rows of urchins. In **Shell pairs**, find all six pairs in 12 guesses. Your first win in each game earns six pearls per day while growth is on.
 
-A dot on the Market and Quests buttons means a reward is ready. Expedition rewards wait for you until you claim them.
+Check **Quests** for available rewards. Expedition rewards wait for you until you claim them.
 
 ## Choose a theme and a size
 

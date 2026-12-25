@@ -515,7 +515,16 @@ bool State::load(const fs::path &folder) {
             s.typing = integer(j.at("typing"), 2);
             s.afterCross = integer(j.at("afterCross"), 4);
             s.reading = integer(j.at("reading"), 5);
-            s.counter = integer(j.at("counter"), 4);
+            s.counter = integer(j.at("counter"), 5);
+            if (!j.contains("pins") && s.counter == 1) s.counter = 5;
+            if (j.contains("pins") && j["pins"].is_array()) {
+                for (const auto &v : j["pins"]) {
+                    if (!v.is_number_integer() || v < 0 || v > 6) continue;
+                    int i = v.get<int>();
+                    if (s.pins.empty() || s.pins.front() != i) s.pins.push_back(i);
+                    if (s.pins.size() == 2) break;
+                }
+            }
             s.corner = integer(j.at("corner"), 4);
             if (j.contains("bestSlalom")) {
                 s.lastSlalom = integer(j.at("lastSlalom"), maxInt);
@@ -646,6 +655,7 @@ bool State::save(const fs::path &folder) {
                   {"afterCross", afterCross},
                   {"reading", reading},
                   {"counter", counter},
+                  {"pins", pins},
                   {"corner", corner},
                   {"lastSlalom", lastSlalom},
                   {"bestSlalom", bestSlalom},

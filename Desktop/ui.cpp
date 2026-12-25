@@ -1,6 +1,7 @@
 #include "drift_version.h"
 #include "internal.hpp"
 #include <cstdio>
+#include <ctime>
 
 namespace drift {
 namespace {
@@ -111,9 +112,9 @@ void App::Impl::paint(int hover) {
     auto on = [&](bool v) { return v ? t("On", "켬") : t("Off", "끔"); };
     auto sub = [&](std::string str, int y) { c.text(str, 18, y, 330, 24, 12, c.hint, true); };
     bool update = !latest.empty() && latest != "error";
-    const char *en[] = {"Overview", "My whale", "Settings", "Play & focus", "Map",     "Token usage",
+    const char *en[] = {"Overview", "My whale", "Settings", "Play & focus", "Map",     "AI usage",
                         "Shop",     "System",   "Friends",  "Updates",      "Displays"};
-    const char *ko[] = {"요약", "내 고래", "설정", "놀이와 집중", "지도",     "토큰 사용량",
+    const char *ko[] = {"요약", "내 고래", "설정", "놀이와 집중", "지도",     "AI 사용량",
                         "상점", "시스템",  "동료", "업데이트",    "화면 연결"};
     string title;
     switch (page) {
@@ -216,14 +217,19 @@ void App::Impl::paint(int hover) {
         reading(203, t("Memory", "메모리"), percent(stats.memory), 0x7bafff, MemoryPage, stats.memory);
         reading(251, t("Network", "네트워크"), "↓ " + rate(stats.down) + "   ↑ " + rate(stats.up), 0,
                 NetworkPage, -1);
-        reading(299, t("Tokens today", "오늘 쓴 토큰"),
-                s.grow && (s.sources || s.today.fresh()) ? compact(s.today.fresh())
-                                                         : t("Connect", "연결하기"),
-                0, TokensPage, -1);
-        c.button(Play, t("Play", "놀이"), 14, 360, 76, 42);
-        c.button(Map, t("Map", "지도"), 97, 360, 76, 42);
-        c.button(Toggle, hide ? t("Show", "표시") : t("Hide", "숨기기"), 180, 360, 76, 42);
-        c.button(Settings, t("Settings", "설정"), 263, 360, 91, 42);
+        if (auto line = summary(usage.limits()); s.counter == 5 && !line.empty()) {
+            reading(299, t("AI limits", "AI 한도"), "", 0, TokensPage, -1);
+            c.text(line, 95, 299, 230, 46, 13, c.accent, true, 2);
+        } else
+            reading(299, t("Tokens today", "오늘 쓴 토큰"),
+                    s.grow && (s.sources || s.today.fresh()) ? compact(s.today.fresh())
+                                                             : t("Connect", "연결하기"),
+                    0, TokensPage, -1);
+        c.button(Play, t("Play", "놀이"), 14, 360, 60, 42, false, 13);
+        c.button(Map, t("Map", "지도"), 79, 360, 60, 42, false, 13);
+        c.button(Shop, t("Shop", "상점"), 144, 360, 60, 42, false, 13);
+        c.button(Toggle, hide ? t("Show", "표시") : t("Hide", "숨기기"), 209, 360, 62, 42, false, 13);
+        c.button(Settings, t("Settings", "설정"), 276, 360, 78, 42, false, 13);
         if (update)
             c.button(staging.valid() ? Update
                      : signedUpdate  ? Install
@@ -338,47 +344,6 @@ void App::Impl::paint(int hover) {
     }
     case Page::Shop: {
 #include "market.inc"
-        const char *labels[] = {"Santa hat", "Sailor cap", "Coral beanie", "Crown",
-                                "Straw hat", "Lagoon",     "Sunset",       "Aurora",
-                                "Honey",     "Midnight",   "XP snack"};
-        const char *names[] = {"산타 모자", "선원 모자", "산호 비니", "왕관", "밀짚모자",   "라군",
-                               "노을",      "오로라",    "꿀빛",      "한밤", "경험치 간식"};
-        int preview =
-            pending >= 0 ? pending : (hover >= ShopID && hover < ShopID + 10 ? hover - ShopID : -1);
-        c.figure(s, s.kind, 99, 111, 1.4, swim.phase, preview);
-        c.meter(187, 146, 148, seaProgress(s.distance, s.priorTokens) / double(SeaPearlRate), c.accent);
-        c.text(coins, 182, 76, 153, 32, 17, c.accent, true, 2);
-        c.text(t("1 per 20K tokens", "2만 토큰마다 1개"), 167, 110, 168, 23, 13, c.hint, false, 2);
-        if (pending >= 0) {
-            bool snack = pending == 10;
-            int cost = seaClassic(pending);
-            bool ok = s.pearls() >= unsigned(cost) && (!snack || (s.today.snacks < 3 && level < 100));
-            c.text(t(labels[pending], names[pending]), 14, 203, 340, 46, 21, c.ink, true, 1);
-            c.foot(to_string(cost) + t(" pearls", " 진주") + (snack ? "   ·   +80 XP" : ""), 255);
-            c.button(Cancel, t("Cancel", "취소"), 14, 349, 142, 46);
-            c.button(ok ? Confirm : 0,
-                     ok ? (snack ? t("Feed", "먹이 주기") : t("Buy & wear", "구매 후 착용"))
-                        : t("Unavailable", "구매 불가"),
-                     165, 349, 189, 46, ok);
-        } else {
-            for (int i = 0; i < 10; i++) {
-                bool use =
-                    i < 5 ? !s.harbor[SeaHat] && a.hat == i + 1 : !s.harbor[SeaSkin] && a.dye == i - 4;
-                string note = use                  ? "  ✓"
-                              : s.owned & (1 << i) ? ""
-                                                   : "   ·  " + to_string(seaClassic(i));
-                c.button(ShopID + i, t(labels[i], names[i]) + note, i < 5 ? 14 : 188, 170 + i % 5 * 44,
-                         166, 38, use, 13);
-            }
-            auto snack = s.today.snacks >= 3 ? t("Back tomorrow", "내일 다시 만나요")
-                         : level == 100      ? t("Max level", "최고 레벨")
-                                             : t("Snack · 30   ", "간식 · 진주 30개   ") +
-                                                   to_string(3 - s.today.snacks) + "/3";
-            c.button(s.today.snacks >= 3 || level >= 100 ? 0 : Snack, snack, 14, 405, 166, 45, false,
-                     13);
-            c.button(MarketOpen, (s.marketReady() ? "●  " : "") + t("Market  ›", "진주 시장  ›"), 188,
-                     405, 166, 45, true);
-        }
         break;
     }
     case Page::Update: {
@@ -387,9 +352,9 @@ void App::Impl::paint(int hover) {
         string status =
             staging.valid()
                 ? t("Keep Drift open until it restarts.", "다시 열릴 때까지 앱을 켜 두세요.")
-            : installError    ? t("Couldn’t install. Retry or download manually.",
-                                  "설치 실패. 재시도하거나 직접 내려받으세요.")
-            : request.valid() ? t("Checking…", "확인 중…")
+            : installError      ? t("Couldn’t install. Retry or download manually.",
+                                    "설치 실패. 재시도하거나 직접 내려받으세요.")
+            : request.valid()   ? t("Checking…", "확인 중…")
             : latest == "error" ? t("Couldn’t check for updates.", "업데이트를 확인할 수 없습니다.")
             : update            ? latest + t(" available", " 출시")
             : checked ? t("No newer build for this platform.", "이 환경에 맞는 새 버전이 없습니다.")

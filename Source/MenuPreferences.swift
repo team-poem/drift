@@ -53,7 +53,7 @@ extension MenuSheet {
     }
   }
   private func barToggle(_ key: String, _ title: String, _ value: Bool, _ y: Double, _ tag: Int) {
-    row(key, title, onOff(value), y, 36, arrow: "") { sheet in
+    row(key, title, onOff(value), y, 32, arrow: "") { sheet in
       sheet.app.changeBar(tag)
     }
   }
@@ -118,23 +118,45 @@ extension MenuSheet {
         $0.app.recall()
       }
     case .bar:
+      let pins = app.pins
+      let names = pins.map(Allowance.key)
+      row(
+        "pin", tr("Pin AI tools", "AI 고정"),
+        names.isEmpty ? tr("Auto", "자동") : names.joined(separator: ", "), 135, 32,
+        arrow: "chevron.down"
+      ) { sheet in
+        let keys = pins + AIUsage.providers.filter { !pins.contains($0) }
+        let options =
+          [tr("Automatic · lowest first", "자동 · 잔여율 낮은 순")]
+          + keys.map { (pins.contains($0) ? "✓ " : "") + Allowance.key($0) }
+        sheet.pick("pin", options, pins.isEmpty ? 0 : -1, available: pins.count == 2 ? 3 : nil) {
+          s, i in
+          if i == 0 {
+            s.app.pins = []
+          } else {
+            let key = keys[i - 1]
+            s.app.pins = pins.contains(key) ? pins.filter { $0 != key } : pins + [key]
+          }
+          s.app.changeBar(24)
+        }
+      }
       for (i, group) in app.barGroups.enumerated() {
         let key = ["metric", "usage", "drops"][i]
-        let label = [group.name, tr("Tokens", "토큰 사용량"), tr("Auto feed", "자동 먹이")][i]
+        let label = [group.name, tr("AI display", "AI 표시"), tr("Auto feed", "자동 먹이")][i]
         row(
-          key, label, group.options[group.selected], [79.0, 118, 231][i], 38, arrow: "chevron.down"
+          key, label, group.options[group.selected], [67.0, 101, 237][i], 32, arrow: "chevron.down"
         ) { sheet in
           sheet.pick(key, group.options, group.selected) { $0.app.changeBar(group.tag + $1) }
         }
       }
-      barToggle("level", tr("Whale level", "고래 레벨"), app.levelVisible, 156, 0)
-      barToggle("xp", tr("Show XP above whale", "고래 위에 XP 표시"), app.showGains, 193, 41)
-      row("tail", tr("Animate tail", "꼬리 움직이기"), onOff(app.animate), 269, 36, arrow: "") {
+      barToggle("level", tr("Whale level", "고래 레벨"), app.levelVisible, 169, 0)
+      barToggle("xp", tr("Show XP above whale", "고래 위에 XP 표시"), app.showGains, 203, 41)
+      row("tail", tr("Animate tail", "꼬리 움직이기"), onOff(app.animate), 271, 32, arrow: "") {
         $0.app.changeSetting("animate", $0.app.animate ? 0 : 1)
       }
       barToggle(
         "ambient", tr("Occasional moves while idle", "쉴 때 가끔 고유 동작"),
-        app.prefs.bool(forKey: "ambientPlay"), 306, 40)
+        app.prefs.bool(forKey: "ambientPlay"), 305, 32)
     case .edit: editControls()
     case .general: generalControls()
     case .sources:
@@ -143,8 +165,10 @@ extension MenuSheet {
         let name = key == "Other" ? tr("Other tools", "기타 도구") : local(key)
         let status = app.usage[key]?.link ?? .checking
         let value = app.growing ? (on ? status.title : onOff(false)) : tr("Paused", "일시 정지")
-        row(key, key == "Copilot" ? "Copilot · CLI / VS Code" : name, value, 64 + 32 * Double(i), 32,
-            arrow: on ? "checkmark" : "", highlight: on && status == .connected, enabled: app.growing) {
+        row(
+          key, key == "Copilot" ? "Copilot · CLI / VS Code" : name, value, 64 + 32 * Double(i), 32,
+          arrow: on ? "checkmark" : "", highlight: on && status == .connected, enabled: app.growing
+        ) {
           $0.app.setSource(key, !on)
         }
       }
@@ -255,7 +279,7 @@ extension MenuSheet {
     case .general:
       for i in 0..<4 { divider(99 + 41 * Double(i)) }
       hint(app.updates.status, 244)
-    case .bar: for y in [98.0, 137, 174, 211, 250, 287] { divider(y) }
+    case .bar: for y in [84.0, 118, 152, 186, 220, 254, 288] { divider(y) }
     default: break
     }
   }

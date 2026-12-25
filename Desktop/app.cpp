@@ -125,6 +125,10 @@ void App::Impl::show(Page dest) {
     pending = -1;
     msgTime = 0;
     if (dest == Page::Map) selected = s.region;
+    pinPicker = false;
+    if (dest == Page::Shop && page != Page::Shop) fromShop = page;
+    if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources)
+        showLimits = s.counter == 5 && !ranked(usage.limits()).empty();
     if (dest == Page::Sources && page != Page::Bridge && page != Page::Sources) fromSources = page;
     if (dest == Page::HowTo && page != Page::HowTo) fromHelp = page;
     if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources) fromTokens = page;
@@ -144,6 +148,33 @@ void App::Impl::show(Page dest) {
 void App::Impl::act(int id) {
     checkDay();
     msgTime = 0;
+    if (page == Page::Bar) {
+        if (id == PinMenu) {
+            pinPicker = true;
+            return;
+        }
+        if (pinPicker && id == Back) {
+            pinPicker = false;
+            return;
+        }
+        if (pinPicker && (id == AutoPins || (id >= PinID && id < PinID + 7))) {
+            int i = id - PinID;
+            auto pin = std::find(s.pins.begin(), s.pins.end(), i);
+            if (id == AutoPins)
+                s.pins.clear();
+            else if (pin != s.pins.end())
+                s.pins.erase(pin);
+            else if (s.pins.size() < 2)
+                s.pins.push_back(i);
+            s.counter = 5;
+            save();
+            return;
+        }
+    }
+    if (page == Page::Tokens && id == LimitTab) {
+        showLimits = true;
+        return;
+    }
     if (page == Page::Play) {
         if (id == Back && reefGame.mode) {
             reefGame = {};
@@ -169,34 +200,22 @@ void App::Impl::act(int id) {
             return;
         }
     }
-    if (page == Page::Shop && s.grow && (id == Back || (id >= MarketOpen && id < MarketRow + 4))) {
-        if ((id == Back || id == MarketList) && marketID >= 0) {
-            marketID = -1;
+    if (page == Page::Shop && s.grow) {
+        if (id == MarketStyle) id = Shelf + 1;
+        if (id == MarketFood) id = Shelf + 5;
+        if (id == Basics || id == ColorList || id == HatList || (id >= Shelf && id <= Shelf + 8)) {
+            marketPage = id < Basics ? id - Shelf : -1;
+            colors = id == ColorList;
+            marketID = pending = -1;
             return;
         }
-        if (id == Back && marketPage >= 0) {
-            marketPage = -1;
-            return;
-        }
-        if (id != Back) {
-            if (id == MarketOpen)
-                marketPage = 0;
-            else if (id == MarketLeft)
-                marketPage = (marketPage + 8) % 9;
-            else if (id == MarketRight)
-                marketPage = (marketPage + 1) % 9;
-            else if (id == MarketGear)
-                marketPage = 8;
-            else if (id == MarketStyle)
-                marketPage = 1;
-            else if (id == MarketFood)
-                marketPage = 5;
-            else if (id == MarketQuest)
-                marketPage = 7;
-            else if (id >= MarketRow && marketPage >= 0) {
+        if (marketPage >= 0) {
+            if (id >= MarketRow && id < MarketRow + 4) {
                 marketDay = s.today.date;
                 marketID = seaItem(marketDay, marketPage, id - MarketRow);
-            } else if ((id == MarketBuy || id == MarketShine) && marketID >= 0) {
+                return;
+            }
+            if ((id == MarketBuy || id == MarketShine) && marketID >= 0) {
                 if (marketDay != s.today.date) {
                     marketID = -1;
                     return;
@@ -208,8 +227,8 @@ void App::Impl::act(int id) {
                     if (marketID == 24 && !s.harbor[SeaReturn]) marketID = 27;
                     save();
                 }
+                return;
             }
-            return;
         }
     }
 #include "growth_actions.inc"
@@ -228,6 +247,7 @@ void App::Impl::act(int id) {
         return;
     }
     if (id >= RangeID && id < RangeID + 3) {
+        showLimits = false;
         range = id - RangeID;
         return;
     }
@@ -257,13 +277,8 @@ void App::Impl::act(int id) {
         selected = id - RegionID;
         return;
     } else if (id >= ShopID && id < ShopID + 10 && s.grow) {
-        int item = id - ShopID;
-        if (!(s.owned & (1 << item))) {
-            pending = item;
-            return;
-        }
-        s.equip(item);
-        swim.makeIcon(s);
+        pending = id - ShopID;
+        return;
     } else
         switch (id) {
         case Install:
@@ -297,7 +312,7 @@ void App::Impl::act(int id) {
             s.reading = (s.reading + 1) % 6;
             break;
         case BarCounter:
-            s.counter = (s.counter + 1) % 5;
+            s.counter = (s.counter + 1) % 6;
             break;
         case BarLevel:
             s.barLevel = !s.barLevel;
@@ -468,6 +483,7 @@ void App::Impl::act(int id) {
                     swim.notify(s.earn(SeaSnackXP), true);
                 } else if (pending < 10)
                     s.equip(pending);
+                swim.makeIcon(s);
                 pending = -1;
             }
             break;
@@ -532,7 +548,7 @@ void App::Impl::act(int id) {
             return;
         }
         case Back:
-            if (pending != -1) {
+            if (pending != -1 && page != Page::Shop) {
                 pending = -1;
                 return;
             }
@@ -555,7 +571,7 @@ void App::Impl::act(int id) {
             else if (page == Page::Friends)
                 show(Page::Map);
             else if (page == Page::Shop)
-                show(Page::Profile);
+                show(fromShop);
             else if (page == Page::Alignment || page == Page::Update)
                 show(Page::Settings);
             else
@@ -640,9 +656,11 @@ std::string App::tooltip() const {
     auto &s = p->s;
     auto line = "Drift   CPU " + std::to_string(int(p->stats.cpu * 100)) + "%   " +
                 p->t("Memory ", "메모리 ") + std::to_string(int(p->stats.memory * 100)) + "%";
-    if (s.grow)
-        line += "\nLv. " + std::to_string(s.active().level()) + "   " + compact(s.today.fresh()) +
-                p->t(" tokens", " 토큰");
+    if (s.grow) {
+        auto limits = s.counter == 5 ? p->summary(p->usage.limits()) : "";
+        line += "\nLv. " + std::to_string(s.active().level()) + "   " +
+                (limits.empty() ? compact(s.today.fresh()) + p->t(" tokens", " 토큰") : limits);
+    }
     if (p->timer > 0)
         line += "   " + std::to_string(int(std::ceil(p->timer / 60))) + p->t(" min", "분");
     if (!p->latest.empty() && p->latest != "error") line += "   ↑ " + p->latest;
@@ -687,10 +705,11 @@ bool App::korean() const {
 int commandLine(const std::vector<std::string> &args, const fs::path &folder) {
     if (args.empty()) return -1;
     if (args[0] == "--show" || args[0] == "--smoke-test") return args.size() == 1 ? -1 : 64;
+    if (args[0] == "--record-limit" || args[0] == "--claude-limits") return recordLimit(args, folder);
     if (args[0] == "--record-usage") return recordUsage({args.begin() + 1, args.end()}, folder);
     if (args[0] == "--help") {
         std::puts("Drift [--show | --self-test | --version | --record-usage provider id input output "
-                  "[cached]]");
+                  "[cached] | --claude-limits | --record-limit provider minutes percent reset]");
         return 0;
     }
     if (args[0] == "--version") {
@@ -716,7 +735,8 @@ int commandLine(const std::vector<std::string> &args, const fs::path &folder) {
         swim.animate(s, {}, 1. / 48);
         if (std::count(swim.body.hits.begin(), swim.body.hits.end(), 1) < 75) return 1;
     }
-    std::puts("Drift " DRIFT_VERSION ": six swimmers, click masks, growth, shop and two displays passed.");
+    std::puts("Drift " DRIFT_VERSION
+              ": six swimmers, click masks, growth, shop and two displays passed.");
     return 0;
 }
 } // namespace drift

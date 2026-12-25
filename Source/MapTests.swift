@@ -211,6 +211,18 @@
         journey.tokens("Gemini CLI", 10_890, 523)
       }
       sampleReadings()
+      buildMarks()
+      let reset = Int(Date().addingTimeInterval(7200).timeIntervalSince1970)
+      usage["Codex"]?.allowance = Allowance(
+        [
+          "primary": ["used_percent": 32, "window_minutes": 300, "resets_at": reset],
+          "secondary": ["used_percent": 19, "window_minutes": 10080, "resets_at": reset + 86400],
+        ], date: Date())
+      usage["Claude Code"]?.allowance = Allowance(
+        [
+          "five_hour": ["used_percentage": 58, "resets_at": reset + 600],
+          "seven_day": ["used_percentage": 8, "resets_at": reset + 120000],
+        ], date: Date(), claude: true)
       prefs.register(defaults: ["size": 100, "alpha": 88, "mode": 1, "pace": 100, "lane": 3])
       lane = 3
       lookState = growthLook
@@ -293,6 +305,28 @@
             tabs.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
             tabs.update()
             capture(tabs, "\(language)-\(mode)-\(route)")
+            if route == .home {
+              let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+              let bar = barLabel(font: font)
+              let preview = TestBackdrop(
+                frame: .init(x: 0, y: 0, width: bar.length + 10, height: 28))
+              preview.appearance = tabs.appearance
+              let button = NSButton(frame: preview.bounds.insetBy(dx: 7, dy: 0))
+              button.isBordered = false
+              button.title = bar.stack == nil ? bar.title : ""
+              button.font = font
+              button.image = bar.stack?.frame(marks[0]) ?? marks.first
+              button.imagePosition = bar.stack == nil ? .imageLeft : .imageOnly
+              preview.addSubview(button)
+              capture(preview, "\(language)-\(mode)-bar-preview")
+            }
+            if route == .tokens {
+              tabs.showLimits = true
+              tabs.update()
+              capture(tabs, "\(language)-\(mode)-limits")
+              tabs.showLimits = false
+              tabs.update()
+            }
             if route == .play, let sheet = tabs.page as? MenuSheet {
               for game: Int32 in [1, 2] {
                 sheet.startReef(game)
@@ -303,6 +337,7 @@
             }
             if route == .harbor, let sheet = tabs.page as? MenuSheet {
               for id: Int32 in [0, 2, 6, 10, 13, 21, 24, 25, 27, 28, 31] {
+                sheet.chooseShelf(id / 4 + 1)
                 sheet.marketID = id
                 tabs.update()
                 capture(tabs, "\(language)-\(mode)-market-\(id)")

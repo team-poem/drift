@@ -33,7 +33,7 @@ extension MenuSheet {
     {
       link(tr("Gear ›", "놀이 장비 ›")) { sheet in
         sheet.open(.harbor)
-        (sheet.nav.page as? MenuSheet)?.marketPage = 8
+        (sheet.nav.page as? MenuSheet)?.chooseShelf(8)
       }
     }
     if reefGame.ended != 0 {

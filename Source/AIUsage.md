@@ -22,7 +22,7 @@ For custom directories, Drift uses `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CL
 
 ## What counts
 
-Click **Tokens today** on the dashboard. Switch between **Today**, **Last 60s**, and **Since launch** to compare tools. Open **Details** to see the live chart, cached reads, and how many more tokens will earn your next XP point.
+Click **Tokens today** or **AI left** on the dashboard. Switch between **Today**, **Last 60s**, and **Session** to compare tools. Open **Details** to see the live chart, cached reads, and how many more tokens will earn your next XP point.
 
 After you reach the daily limit of 900 XP from token use, new tokens still count toward food drops, distance, and [pearls](Growth.md#shop). A successful automatic catch earns [extra XP](Growth.md#how-xp-works). Choose how often to drop food in [Settings → Menu bar → Auto feed](README.md#track-token-use-and-automatic-food-drops).
 
@@ -51,7 +51,7 @@ To test the OpenCode bridge, turn off **OpenCode** and enable **Other tools** fi
 /Applications/Drift.app/Contents/MacOS/Drift --record-usage opencode "$(uuidgen)" 1200 200 300
 ```
 
-Open **Tokens today → Details** and look for the increase in the **OpenCode** row. The example reports 1,200 input tokens and 200 output tokens. Drift subtracts 300 cache hits, leaving 1,100 new tokens.
+Click **Tokens today** or **AI left**, then open **Details** and look for the increase in the **OpenCode** row. The example reports 1,200 input tokens and 200 output tokens. Drift subtracts 300 cache hits, leaving 1,100 new tokens.
 
 After the source, pass the request ID, the input count including cache hits, the output count, and optionally the cache hits. Use a unique ID for each request and keep it unchanged if you retry the report. Report each request through one source only.
 
@@ -71,3 +71,27 @@ Use a nonempty string for `id` and nonnegative integers for the counts. Omit `ca
 ## Privacy
 
 Local session logs can contain prompts and replies alongside token counts. Drift parses records on your Mac and discards the text. While monitoring, it keeps file positions, counters, and a bounded set of hashed message IDs in memory. It saves aggregate usage and whale progress locally. The bridge files hold the IDs, tool names, and counts your integration supplies. Keep prompts and API keys out of those files and command arguments. The monitor needs no API key and makes no network requests. If you prefer to keep Drift away from session files, enable only **Other tools** and have your integration write counts alone.
+
+## Remaining limits on macOS
+
+Select **Settings → Menu bar → AI display → Limits left**. Drift shows remaining capacity for the shortest active window. The menu bar omits the duration for the usual five-hour window. In **AI usage → Limits**, each row shows its period and local reset time. Reports expire after one hour or at reset, whichever comes first. Tools that only provide token counts still appear in the token views.
+
+**Codex** supplies usage percentages in local token events. On launch Drift checks up to 256 KiB at the end of each of the five most recently modified session files from the past hour. This does not award XP for past activity.
+
+**Claude Code** can supply five-hour and seven-day limits through its [status line](https://code.claude.com/docs/en/statusline). If you already use a shell status line with the input JSON stored in a variable named `input`, add this after reading the input. Keep the rest of your script unchanged. Adjust the app path if needed.
+
+```sh
+printf '%s' "$input" | /Applications/Drift.app/Contents/MacOS/Drift --claude-limits || true
+```
+
+This optional command reads the status JSON locally. It writes only the report time, window durations, remaining percentages and reset times to `~/Library/Application Support/Drift/claude-limits.json`. Drift reads this file when Claude Code tracking is enabled. Remove the command to stop writing it. Drift never edits your Claude settings.
+
+## Send a limit report
+
+If your tool supplies a remaining percentage and reset time, your integration can run this command on each update. Use `/Applications/Drift.app/Contents/MacOS/Drift` on macOS, `Drift.exe` on Windows or `./drift` on Linux.
+
+```text
+Drift --record-limit <tool> <window_minutes> <percent_remaining> <reset_epoch_seconds>
+```
+
+Use `claude`, `gemini`, `cursor`, `opencode`, `copilot` or `other`. Codex uses its own session records. Pass whole numbers for the duration in minutes, the percentage available (0–100) and the future reset time in Unix seconds. Each report replaces that tool’s previous windows. Enable the tool in **Settings → AI tools** to see it in **AI usage → Limits**. This command does not change token totals or XP.

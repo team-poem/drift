@@ -1,6 +1,46 @@
 import AppKit
 
 extension MenuSheet {
+  // Small artwork is shared by all shop views, independently of the preview outfit.
+  private static let productIcons: [Int32: NSImage] = {
+    var result = [Int32: NSImage]()
+    for id: Int32 in [0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 26, 27] {
+      var pixels = [UInt32](repeating: 0, count: 112 * 60)
+      var slots = [Int64](repeating: 0, count: Int(SeaFields))
+      slots[Int(SeaOwned)] = 1 << id
+      slots[Int(seaProduct(id).slot)] = Int64(id + 1)
+      seaPaint(&pixels, slots, 0, 0, 0, 1, 0, 0)
+      let rect: CGRect
+      switch Int(seaProduct(id).slot) {
+      case SeaHat: rect = CGRect(x: 18, y: 30 - [13, 7, 9, 13][Int(id)], width: 24, height: 16)
+      case SeaPet: rect = CGRect(x: 57, y: 46, width: 16, height: 11)
+      default: rect = CGRect(x: 92, y: 21, width: 20, height: 20)
+      }
+      if let crop = bitmap(pixels)?.cropping(to: rect) {
+        result[id] = NSImage(cgImage: crop, size: rect.size)
+      }
+    }
+    return result
+  }()
+  func productIcon(_ id: Int32, at y: Double) {
+    if let icon = Self.productIcons[id] {
+      drawIcon(icon, .init(x: 21, y: y), 24)
+      return
+    }
+    if id >= 28 {
+      reefIcon(id - 20, 21, y, 22)
+      return
+    }
+    let symbols: [Int32: String] = [
+      4: "drop.fill", 5: "drop.fill", 6: "drop.fill", 7: "drop.fill", 14: "water.waves",
+      15: "snowflake", 16: "fish.fill", 17: "water.waves", 18: "leaf.fill", 19: "bolt.fill",
+      20: "heart.fill", 21: "star.fill", 22: "sparkles", 23: "bubbles.and.sparkles",
+      24: "sailboat.fill", 25: "checkmark.seal",
+    ]
+    let colors = [0x279cdb, 0xa676ed, 0x5279d8, 0xe89b24]
+    let tint = (4...7).contains(id) ? rgb(colors[Int(id) - 4]) : teal
+    glyph(symbols[id] ?? "circle", 21, y, 15, tint, .semibold)
+  }
   private var ko: Int32 { DriftLanguage.korean ? 1 : 0 }
   private func label(_ p: SeaProduct) -> String { String(cString: ko == 1 ? p.ko : p.en) }
   private func status(_ id: Int32, _ c: SeaContext) -> String {
@@ -19,31 +59,77 @@ extension MenuSheet {
     }
     return String(cString: seaVerb(a, ko))
   }
+  func shopTabs() {
+    let page = route == .shop ? -1 : Int(marketPage)
+    let current = (1...4).contains(page) ? 1 : page == 6 ? 5 : page
+    let titles = [
+      tr("Basics", "기본"), tr("Style", "꾸미기"), tr("Care", "성장"), tr("Gear", "장비"),
+      tr("Quests", "탐험"), tr("Deals", "할인"),
+    ]
+    for (i, p) in [-1, 1, 5, 8, 7, 0].enumerated() {
+      control(
+        "cat\(p)", titles[i], 10 + 54 * Double(i), 53, 54, 30, .shopTab, highlight: current == p
+      ) { sheet in
+        if p == -1 {
+          if sheet.route != .shop { sheet.open(.shop) }
+          return
+        }
+        if sheet.route == .shop { sheet.open(.harbor) }
+        (sheet.nav.page as? MenuSheet)?.chooseShelf(Int32(p))
+      }
+    }
+  }
+  func chooseShelf(_ page: Int32) {
+    marketPage = page
+    marketID = nil
+    hoveredProduct = nil
+    update()
+  }
   func marketControls() {
     let c = j.marketContext
+    shopTabs()
     link(tr("\(number(j.pearls)) pearls", "진주 \(number(j.pearls))개")) { $0.open(.tokens) }
-    guard let id = marketID else {
-      control("prev", "‹", 14, 54, 44, 32) { $0.marketPage = ($0.marketPage + 8) % 9 }
-      control("next", "›", 286, 54, 44, 32) { $0.marketPage = ($0.marketPage + 1) % 9 }
-      for i in Int32(0)..<4 {
-        let n = seaItem(c.day, marketPage, i)
-        let title = label(seaProduct(n)) + (seaPolished(j.harbor, n) != 0 ? " ✦" : "")
-        row(
-          "item\(i)", title, status(n, c), 111 + 44 * Double(i), 42,
-          highlight: seaSale(c.day, n) != 0
-        ) { $0.marketID = n }
-      }
-      for (i, p) in [0, 1, 5, 7, 8].enumerated() {
+    let style = (1...4).contains(marketPage)
+    if style || (5...6).contains(marketPage) {
+      let names =
+        style
+        ? [tr("Hats", "특별 모자"), tr("Patterns", "무늬"), tr("Trails", "물결"), tr("Friends", "친구·계절")]
+        : [tr("Food & boosts", "먹이·부스트"), tr("Care & moves", "돌봄·묘기")]
+      let w = 312.0 / Double(names.count)
+      for (i, name) in names.enumerated() {
+        let page = Int32(i + (style ? 1 : 5))
         control(
-          "cat\(p)",
-          [
-            tr("Today", "오늘"), tr("Style", "꾸미기"), tr("Food", "먹이"),
-            (j.marketReady ? "● " : "") + tr("Quests", "탐험"), tr("Gear", "장비"),
-          ][i], 14 + 64 * Double(i), 282, 60, 35, marketPage == p ? .primary : .button
-        ) { $0.marketPage = Int32(p) }
+          "sub\(page)", name, 16 + w * Double(i), 88, w - 2, 27,
+          marketPage == page ? .accent : .segment
+        ) { $0.chooseShelf(page) }
       }
-      return
     }
+    let ids = (0..<4).map { seaItem(c.day, marketPage, Int32($0)) }
+    if let marketID, !ids.contains(marketID) { self.marketID = nil }
+    if let hoveredProduct, !ids.contains(hoveredProduct) { self.hoveredProduct = nil }
+    for (i, n) in ids.enumerated() {
+      let b = control(
+        "item\(i)", label(seaProduct(n)) + (seaPolished(j.harbor, n) != 0 ? " ✦" : ""),
+        14, 207 + 36 * Double(i), 316, 35, .product, detail: status(n, c),
+        highlight: marketID == n
+      ) { sheet in
+        sheet.marketID = n
+        sheet.hoveredProduct = nil
+      }
+      b.productID = n
+      b.onHover = { [weak self] inside in
+        guard let self else { return }
+        let prior = self.hoveredProduct
+        if inside {
+          self.hoveredProduct = n
+        } else if self.hoveredProduct == n {
+          self.hoveredProduct = nil
+        }
+        guard self.hoveredProduct != prior else { return }
+        self.update()
+      }
+    }
+    guard let id = marketID, hoveredProduct == nil || hoveredProduct == id else { return }
     let a = seaAction(j.harbor, c, id)
     let cost = a == SeaBuy || a == SeaStart || a == SeaUse ? seaPrice(c.day, id) : 0
     func buy(_ sheet: MenuSheet, _ polish: Bool) {
@@ -55,35 +141,35 @@ extension MenuSheet {
       sheet.app.lookState.dye = sheet.j.dye
       sheet.app.refreshJourney()
     }
-    control("list", tr("‹  List", "‹  목록"), 14, 272, 92, 42) { $0.marketID = nil }
+    let available = app.growing && a <= SeaClaim && cost <= c.balance
     let title =
       cost > c.balance
       ? tr("Need \(Int64(cost)-c.balance) more", "진주 \(Int64(cost)-c.balance)개 부족")
       : String(cString: seaVerb(a, ko))
-    let available = app.growing && a <= SeaClaim && cost <= c.balance
+    let upgrade = seaOwned(j.harbor, id) != 0 && seaPolished(j.harbor, id) == 0
     control(
-      "order", title, 114, 272, 216, 42, available ? .primary : .button,
-      enabled: available
+      "order", title, upgrade ? 173 : 14, 358, upgrade ? 157 : 316, 42,
+      available ? .primary : .button, enabled: available
     ) { buy($0, false) }
-    if seaOwned(j.harbor, id) != 0 && seaPolished(j.harbor, id) == 0 {
+    if upgrade {
       let price = seaUpgrade(id)
-      control(
-        "shine",
-        id >= 28
-          ? String(cString: reefUpgrade(id, ko)) + tr(" · \(price) pearls", " · 진주 \(price)개")
-          : tr("Add gold sparks · \(price) pearls", "금빛 반짝임 강화 · 진주 \(price)개"), 14, 227, 316,
-        34, enabled: app.growing && price <= c.balance
+      let b = control(
+        "shine", tr("Upgrade · \(price)", "강화 · 진주 \(price)개"), 14, 358, 153, 42, .button,
+        enabled: app.growing && price <= c.balance
       ) { buy($0, true) }
+      b.toolTip =
+        id >= 28 ? String(cString: reefUpgrade(id, ko)) : tr("Add gold sparks", "금빛 반짝임 추가")
     }
   }
   func drawMarket() {
-    guard let id = marketID else {
-      line(
-        String(cString: seaCategory(marketPage, ko)) + "   \(marketPage+1)/9", 172, 70, 14, .bold,
-        ink, 0.5, 218)
-      divider(271)
-      return
+    if !((1...6).contains(marketPage)) {
+      line(String(cString: seaCategory(marketPage, ko)), 18, 102, 14, .bold, ink)
+      if marketPage == 7 && j.marketReady {
+        line(tr("Reward ready", "받을 보상 있음"), 325, 102, 12, .semibold, teal, 1)
+      }
     }
+    let id = hoveredProduct ?? marketID ?? seaItem(j.marketContext.day, marketPage, 0)
+    tile(.init(x: 14, y: 121, width: 316, height: 79), 12, rgb(dark ? 0x203248 : 0xe4eff8))
     let p = seaProduct(id)
     var state = j.harbor
     if p.slot != 0 {
@@ -95,17 +181,44 @@ extension MenuSheet {
     if state[Int(SeaHat)] != 0 { look.hat = nil }
     if state[Int(SeaSkin)] != 0 { look.dye = nil }
     if id >= 28 {
-      reefIcon(id - 20, 172, 95, 66)
+      reefIcon(id - 20, 76, 161, 58)
+    } else if (16...21).contains(id) || id == 24 || id == 25 {
+      let icon =
+        id == 24
+        ? "sailboat.fill"
+        : id == 25
+          ? "checkmark.seal"
+          : ["fish.fill", "water.waves", "leaf.fill", "bolt.fill", "heart.fill", "star.fill"][
+            Int(id - 16)]
+      tile(.init(x: 45, y: 132, width: 58, height: 58), 16, teal.withAlphaComponent(0.12))
+      glyph(icon, 74, 161, 28, teal)
     } else {
-      drawIcon(look.icon(skin: app.skin, kind: app.kind, preview: id), CGPoint(x: 172, y: 95), 155)
+      if let cached = previewCache, cached.0 == look, cached.1 == app.skin, cached.2 == app.kind,
+        cached.3 == id
+      {
+        drawIcon(cached.4, CGPoint(x: 75, y: 160), 121)
+      } else {
+        let icon = look.icon(skin: app.skin, kind: app.kind, preview: id)
+        previewCache = (look, app.skin, app.kind, id, icon)
+        drawIcon(icon, CGPoint(x: 75, y: 160), 121)
+      }
     }
-    line(label(p), 172, 151, 17, .bold, ink, 0.5)
-    hint(String(cString: ko == 1 ? p.hint : p.info), 178)
-    line(status(id, j.marketContext), 172, 205, 13, .semibold, teal, 0.5)
-    if id >= 28 {
-      if controls["shine"] == nil { hint(String(cString: reefUpgrade(id, ko)), 241) }
-    } else if seaPolished(state, id) != 0 {
-      hint(tr("✦ Gold sparks", "✦ 금빛 반짝임 강화 완료"), 241)
+    line(label(p), 142, 142, 16, .bold, ink, 0, 188)
+    let description = String(cString: ko == 1 ? p.hint : p.info)
+    if measure(description, 12) > 177 {
+      let style = NSMutableParagraphStyle()
+      style.lineBreakMode = .byWordWrapping
+      description.draw(
+        in: .init(x: 142, y: 159, width: 180, height: 34),
+        withAttributes: [
+          .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: sub,
+          .paragraphStyle: style,
+        ])
+    } else {
+      line(description, 142, 170, 12, .medium, sub, 0, 180)
+    }
+    if controls["order"] == nil {
+      hint(tr("Hover to preview. Click to select.", "마우스를 올려 미리 보고 클릭해서 선택하세요."), 379)
     }
   }
 }

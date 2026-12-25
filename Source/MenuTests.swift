@@ -29,10 +29,49 @@
           if growing {
             app.journey.rename(tr("WhalesOverTheWideOceans", "산호초에서 수영하는 신나는 고래 한 마리"))
             let bar = app.barLabel(font: font)
-            let fields = bar.title.components(separatedBy: "  ·  ")
+            precondition(bar.title == " Lv.\(app.journey.whale.level)   CPU 21%")
+            let reset = Int(Date().addingTimeInterval(1200).timeIntervalSince1970)
+            app.usage["Codex"]?.allowance = Allowance(
+              ["primary": ["used_percent": 32, "window_minutes": 300, "resets_at": reset]],
+              date: Date())
+            let remaining = app.barLabel(font: font)
+            precondition(
+              remaining.title.contains("Codex 68%") && !remaining.title.contains("CPU")
+                && remaining.hint.contains("CPU"), remaining.title)
+            precondition(
+              remaining.stack == nil && !remaining.title.contains("남음")
+                && !remaining.title.contains("left"))
+            app.usage["Claude Code"] = AIUsage(home: app.testHome, environment: [:])
+            app.usage["Claude Code"]?.allowance = Allowance(
+              ["five_hour": ["used_percentage": 0, "resets_at": reset]], date: Date(), claude: true)
+            let pair = app.barLabel(font: font)
+            precondition(
+              pair.stack?.rows.count == 2 && pair.length < 155 && pair.stack?.rows[1].1 == "100%")
+            app.levelVisible = false
+            let compact = app.barLabel(font: font)
+            precondition(compact.length < pair.length && compact.stack?.level == "")
+            app.levelVisible = true
+            app.usage["Cursor"] = AIUsage(home: app.testHome, environment: [:])
+            app.usage["Cursor"]?.allowance = Allowance(
+              ["primary": ["used_percent": 99, "window_minutes": 300, "resets_at": reset]],
+              date: Date())
+            let trio = app.barLabel(font: font)
+            precondition(
+              trio.stack?.rows.first?.0 == "Cursor" && trio.stack?.extra == 1
+                && trio.title.hasSuffix("+1"))
+            app.pins = ["Claude Code", "Codex", "Cursor"]
+            precondition(
+              app.pins.count == 2 && app.quotas.prefix(2).map { $0.0 } == ["Claude", "Codex"])
+            app.pins = []
+            app.usage["Cursor"] = nil
+            app.usage["Claude Code"] = nil
+            app.usage["Codex"]?.allowance = nil
+            app.tokenDisplay = 0
+            let fields = app.barLabel(font: font).title.components(separatedBy: "   ")
+            app.tokenDisplay = 4
             precondition(
               fields == [
-                " Lv. \(app.journey.whale.level)", "CPU 21%", tr("507K tok", "507K 토큰"),
+                " Lv.\(app.journey.whale.level)", "CPU 21%", tr("507K tok", "507K 토큰"),
               ])
             precondition(bar.length >= bar.title.size(withAttributes: [.font: font]).width + 36)
           }
@@ -189,7 +228,7 @@
         precondition(tabs.current == target)
         let page = tabs.page!
         if let sheet = page as? MenuSheet {
-          precondition(tabs.frame.size == CGSize(width: 344, height: 332))
+          precondition(tabs.frame.size == CGSize(width: 344, height: target == .harbor ? 410 : 332))
           let controls = Array(sheet.controls.values)
           for (i, b) in controls.enumerated() {
             precondition(sheet.bounds.contains(b.frame))
@@ -209,6 +248,10 @@
       precondition(app.growing && app.sources.isEmpty)
       check(.whale)
       click("back")
+      click("shop")
+      check(.shop)
+      tabs.back()
+      check(.home)
       for key in ["metric0", "metric1", "metric2"] {
         click(key)
         check(.system)
@@ -304,24 +347,31 @@
       shop.applyButton.performClick(nil)
       precondition(
         app.journey.pearls == before - ShopItem.santa.price && app.journey.equipped(.santa))
-      shop.connect.performClick(nil)
+      let header = tabs.subviews.compactMap { $0 as? MenuSheet }.first!
+      header.controls["cat1"]!.performClick(nil)
       check(.harbor)
       click("cat1")
+      let store = tabs.page as! MenuSheet
+      let balance = app.journey.pearls
+      for i in 0..<4 {
+        let item = store.controls["item\(i)"]!
+        item.onHover?(true)
+        precondition(store.hoveredProduct == Int32(i) && store.controls["order"] == nil)
+        item.onHover?(false)
+      }
+      precondition(balance == app.journey.pearls && app.journey.equipped(.santa))
       click("item0")
       click("order")
       precondition(app.journey.hat == nil && app.journey.owns(.santa))
       click("shine")
-      precondition(seaPolished(app.journey.harbor,0) != 0)
-      click("list")
+      precondition(seaPolished(app.journey.harbor, 0) != 0)
       click("cat8")
       click("item0")
       click("order")
       click("shine")
-      precondition(app.journey.harbor[Int(SeaDiveGear)]==29)
-      click("list")
+      precondition(app.journey.harbor[Int(SeaDiveGear)] == 29)
       click("cat7")
       click("item1")
-      tabs.back()
       tabs.back()
       click("pod")
       check(.pod)
@@ -336,21 +386,23 @@
       click("play")
       check(.play)
       click("dive")
-      let gameSheet=tabs.page as! MenuSheet
-      let wallet=app.journey.pearls
+      let gameSheet = tabs.page as! MenuSheet
+      let wallet = app.journey.pearls
       for attempt in 1...2 {
-        precondition(gameSheet.reefGame.lives==4)
+        precondition(gameSheet.reefGame.lives == 4)
         for _ in 0..<12 {
-          let tile=(Int32(0)..<5).first { reefCan(&gameSheet.reefGame,$0) != 0 && reefTile(&gameSheet.reefGame,$0) != 3 }!
+          let tile = (Int32(0)..<5).first {
+            reefCan(&gameSheet.reefGame, $0) != 0 && reefTile(&gameSheet.reefGame, $0) != 3
+          }!
           click("tile\(tile)")
         }
-        precondition(gameSheet.reefGame.won==1 && app.journey.pearls==wallet+6)
-        if attempt==1 { click("replay") }
+        precondition(gameSheet.reefGame.won == 1 && app.journey.pearls == wallet + 6)
+        if attempt == 1 { click("replay") }
       }
       click("back")
       click("pairs")
       click("tile0")
-      precondition(gameSheet.reefGame.first==0)
+      precondition(gameSheet.reefGame.first == 0)
       click("back")
       click("back")
       check(.growth)

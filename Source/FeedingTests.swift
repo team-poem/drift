@@ -99,6 +99,7 @@
       sampleDate.addTimeInterval(4)
       receiveUsage("Gemini CLI", 875, 190)
       sampleDate = Date()
+      prefs.set(0, forKey: "tokenDisplay")
       receiveUsage("Copilot", 264, 50)
       deadline = 0
       precondition(journey.newToday == 14489 && journey.today["OpenCode"] == 1)
@@ -108,6 +109,34 @@
       updateBar()
       precondition(
         status.button!.title.contains("Lv.") && status.button!.title.contains("Copilot +264"))
+      tokenDisplay = 4
+      let reset = Int(Date().timeIntervalSince1970) + 1800
+      usage["Codex"]?.allowance = Allowance(
+        ["primary": ["used_percent": 12, "window_minutes": 300, "resets_at": reset]], date: Date())
+      usage["Claude Code"]?.allowance = Allowance(
+        ["five_hour": ["used_percentage": 99, "resets_at": reset]], date: Date(), claude: true)
+      updateBar()
+      let button = status.button!
+      precondition(
+        button.imagePosition == .imageOnly && stackedMarks.count == 12 && status.length < 155)
+      let cachedFrame = mark(at: 0)
+      updateBar()
+      precondition(cachedFrame === mark(at: 0) && mark(at: 11).isTemplate)
+      buildMarks()
+      precondition(cachedFrame !== mark(at: 0) && button.imagePosition == .imageOnly)
+      deadline = Date().timeIntervalSince1970 + 90
+      updateBar()
+      precondition(
+        button.imagePosition == .imageLeft && stackedMarks.isEmpty && button.title.contains(":"))
+      deadline = 0
+      updateBar()
+      precondition(stackedMarks.count == 12)
+      usage["Claude Code"]?.allowance = nil
+      updateBar()
+      precondition(button.title.contains("Codex 88%") && button.imagePosition == .imageLeft)
+      usage["Codex"]?.allowance = nil
+      tokenDisplay = 0
+      updateBar()
       let windowsBefore = windows.count
       let header = DriftTabs(self)
       func grab(_ id: Int, _ name: String, _ dark: Bool, colors: Bool = false) {

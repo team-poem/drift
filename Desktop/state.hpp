@@ -76,7 +76,7 @@ struct State {
     int index = 0, partner = -1, workDays = 0, focusCount = 0, achievements = 0;
     int kind = 0, region = 0, owned = 0, dismissed = 0, pace = 1, size = 1, drop = 2;
     int growthMode = 0, skin = 0, opacity = 3, lane = 0, nearby = 0, typing = 1, afterCross = 0;
-    int reading = 1, counter = 1, corner = 0;
+    int reading = 1, counter = 5, corner = 0;
     int lastSlalom = 0, bestSlalom = 0;
     int lastHunt = 0, bestHunt = 0, lastHearts = 0, bestHearts = 0;
     bool ko = false, grow = false, click = true, automatic = true, react = true, light = false,
@@ -84,6 +84,7 @@ struct State {
          animateIcon = true;
     bool autoEvolve = true, tint = true, quietEvolution = false, showTotals = false, showMix = false;
     bool levelUp = false, evolved = false; // Consumed by the animation loop, never persisted.
+    std::vector<int> pins;
     unsigned sources = 0;
     std::uint64_t distance = 0, spent = 0;
     Day today;

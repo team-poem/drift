@@ -44,7 +44,9 @@ extension SwiftWhale {
     b.action = #selector(openDashboard)
     b.sendAction(on: [.leftMouseUp, .rightMouseUp])
   }
-  func buildMarks() {
+  func buildMarks(refresh:Bool=true) {
+    stackedMarks.removeAll()
+    stackKey = ""
     marks.removeAll(keepingCapacity: true)
     let badge = updates.noticeVersion != nil
     marksShowUpdate = badge
@@ -147,6 +149,8 @@ extension SwiftWhale {
       marks.append(image)
     }
     status?.button?.image = marks.first
+    status?.button?.imagePosition = .imageLeft
+    if refresh { updateBar() }
   }
   var remaining: Int { max(0, Int(ceil(deadline - Date().timeIntervalSince1970))) }
   var clockText: String { String(format: "%02d:%02d", remaining / 60, remaining % 60) }

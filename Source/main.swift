@@ -23,7 +23,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var signatureImage: CGImage?
   var lastCPUValid = false, systemLoad = 0.0, userLoad = 0.0
   var received = 0.0, sent = 0.0
-  var levelVisible = true, tokenDisplay = 0, dropSetting = 0, metric = 0
+  var levelVisible = true, tokenDisplay = 4, dropSetting = 0, metric = 0
   var resultWasRing=false
   var resultWasHunt = false, bonusUntil = 0.0
   var nextIdlePlay = 0.0
@@ -38,6 +38,8 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var companionFacing = false, song: NSSound?
   var status: NSStatusItem!
   var marks = [NSImage]()
+  var stackedMarks = [NSImage]()
+  var stackKey = ""
   var marksShowUpdate = false
   var panel: NSPanel?
   var windows = [NSPanel?]()
@@ -86,7 +88,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var measurement = Measurement()
   var turnAtEdge = true
   var swimmingPose = Swimming()
-  func mark(at index: Int32) -> NSImage { marks[Int(index)] }
+  func mark(at index: Int32) -> NSImage { (stackedMarks.isEmpty ? marks : stackedMarks)[Int(index)] }
   func resetHistory() {
     history.removeAll(keepingCapacity: true)
     traffic = Traffic()
@@ -192,7 +194,15 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     exit(0)
   }
 #endif
-if CommandLine.arguments.dropFirst().first == "--record-usage" {
+if CommandLine.arguments.dropFirst().first == "--record-limit" {
+  do {try Allowance.record(Array(CommandLine.arguments.dropFirst(2)),home:FileManager.default.homeDirectoryForCurrentUser)} catch {exit(64)}
+  exit(0)
+} else if CommandLine.arguments.dropFirst().first == "--claude-limits" {
+  do {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    try Allowance.capture(data,home: FileManager.default.homeDirectoryForCurrentUser)
+  } catch { exit(1) }
+} else if CommandLine.arguments.dropFirst().first == "--record-usage" {
   let arguments = Array(CommandLine.arguments.dropFirst(2))
   if arguments == ["--help"] || arguments == ["-h"] {
     print(UsageBridge.help)

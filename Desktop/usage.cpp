@@ -10,6 +10,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <iostream>
+#include <fstream>
+#include <cmath>
 #include <deque>
 #include <map>
 #include <memory>
@@ -129,7 +132,7 @@ struct File {
     explicit File(const fs::path &path, bool append = false) {
         int mode = append ? O_WRONLY | O_CREAT | O_APPEND : O_RDONLY;
         handle = ::open(path.c_str(), mode | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
-        struct stat info {};
+        struct stat info{};
         if (handle < 0 || fstat(handle, &info) || !S_ISREG(info.st_mode)) return;
         id = info.st_ino;
         size = Number(info.st_size);
@@ -189,9 +192,7 @@ class Changes {
     void reset() {}
 #endif
   public:
-    ~Changes() {
-        reset();
-    }
+    ~Changes() { reset(); }
     void sawUsage() {
 #ifdef _WIN32
         const auto now = steady_clock::now();
@@ -264,7 +265,7 @@ Number count(const Json &row, const char *key) {
 }
 
 // Compare ISO 8601 timestamps in UTC, preserving fractional seconds and explicit offsets.
-bool recent(View iso, system_clock::time_point start) {
+bool recent(View iso, system_clock::time_point start, std::int64_t *stamp = nullptr) {
     if (iso.size() < 20 || iso.size() > 40 || iso[4] != '-' || iso[7] != '-' || iso[10] != 'T' ||
         iso[13] != ':' || iso[16] != ':')
         return false;
@@ -312,6 +313,7 @@ bool recent(View iso, system_clock::time_point start) {
     const auto epoch = timegm(&t);
 #endif
     if (epoch < 0 || day != t.tm_mday) return false;
+    if (stamp) *stamp = epoch - offset;
     const auto at = start.time_since_epoch();
     const auto whole = duration_cast<seconds>(at);
     return epoch - offset > whole.count() ||
@@ -357,9 +359,10 @@ static fs::path database(int kind, const fs::path &home) {
         return value && fs::path(value).is_absolute() ? fs::path(value) : fallback;
     };
     if (kind == OpenCode)
-        return directory("OPENCODE_DATA_DIR", directory("XDG_DATA_HOME", home / ".local/share") / "opencode") / "opencode.db";
-    if (kind == Copilot)
-        return directory("COPILOT_HOME", home / ".copilot") / "session-store.db";
+        return directory("OPENCODE_DATA_DIR",
+                         directory("XDG_DATA_HOME", home / ".local/share") / "opencode") /
+               "opencode.db";
+    if (kind == Copilot) return directory("COPILOT_HOME", home / ".copilot") / "session-store.db";
     if (kind != Cursor && kind != DriftCodeDB) return {};
 #ifdef _WIN32
     auto base = directory("APPDATA", home / "AppData/Roaming");
@@ -382,7 +385,8 @@ struct DatabaseReader {
     Count read(int kind, system_clock::time_point start) {
         std::error_code ec;
         if (!fs::is_regular_file(fs::symlink_status(db, ec))) {
-            state = ec && ec != std::errc::no_such_file_or_directory ? LinkState::Unreadable : LinkState::Missing;
+            state = ec && ec != std::errc::no_such_file_or_directory ? LinkState::Unreadable
+                                                                     : LinkState::Missing;
             stamp = {};
             return {};
         }
@@ -400,15 +404,74 @@ struct DatabaseReader {
             stamp = time;
             walStamp = log;
             recheck = steady_clock::now() + seconds(recentWrite ? 3 : 20);
-        } else recheck = {};
+        } else
+            recheck = {};
         if (value.fresh || value.cached) nativeMode = true;
-        state = !value.ok ? LinkState::Unreadable : value.missingCounts ? LinkState::NoCounts :
-                nativeMode ? LinkState::Connected : LinkState::Waiting;
+        state = !value.ok             ? LinkState::Unreadable
+                : value.missingCounts ? LinkState::NoCounts
+                : nativeMode          ? LinkState::Connected
+                                      : LinkState::Waiting;
         return {value.fresh, value.cached};
     }
 };
 
+constexpr const char *keys[] = {"claude", "codex", "gemini", "cursor", "other", "opencode", "copilot"};
+fs::path reportPath(const fs::path &folder, int i) {
+    return folder / (std::string(keys[i]) + "-limits.json");
+}
+LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = false) {
+    LimitReport report;
+    auto now = std::time(nullptr);
+    if (stamp <= now - 3600 || stamp > now + 60 || !limits.is_object()) return report;
+    if (!text(limits, "limit_id").empty() && text(limits, "limit_id") != "codex") return report;
+    int n = 0;
+    for (int i = 0; i < 2; ++i) {
+        auto &v =
+            field(limits, claude ? (i ? "seven_day" : "five_hour") : (i ? "secondary" : "primary"));
+        auto &used = field(v, claude ? "used_percentage" : "used_percent");
+        auto &end = field(v, "resets_at");
+        if (!used.is_number() || !end.is_number_integer()) continue;
+        auto reset = end.get<std::int64_t>();
+        auto pct = used.get<double>();
+        int minutes = claude ? (i ? 10080 : 300) : int(count(v, "window_minutes"));
+        if (minutes < 1 || minutes > 525600 || pct < 0 || pct > 100 || reset <= stamp ||
+            reset > stamp + 366 * 86400)
+            continue;
+        report.recorded = stamp;
+        report.windows[n++] = {minutes, int(std::floor(100 - pct)), reset};
+    }
+    if (n == 2 && report.windows[0].minutes > report.windows[1].minutes)
+        std::swap(report.windows[0], report.windows[1]);
+    return report;
+}
 class Reader {
+    bool initial = true;
+    fs::file_time_type lastReport{};
+    void codexReport(const Json &row) {
+        const auto &payload = field(row, "payload");
+        if (text(payload, "type") != "token_count" || !field(payload, "rate_limits").is_object())
+            return;
+        std::int64_t stamp = 0;
+        if (!recent(text(row, "timestamp"), system_clock::now() - hours(1), &stamp) ||
+            stamp < report.recorded)
+            return;
+        auto value = parseLimits(field(payload, "rate_limits"), stamp);
+        if (value.recorded) report = value;
+    }
+    void tailReport(const fs::path &path) {
+        File f(path);
+        if (!f.valid || !f.size) return;
+        std::string bytes(std::min<Number>(f.size, 262144), ' ');
+        if (!f.read(f.size - bytes.size(), bytes.data(), bytes.size())) return;
+        View view(bytes);
+        for (auto end = view.find('\n'); end != View::npos; end = view.find('\n')) {
+            auto line = view.substr(0, end);
+            if (line.find("rate_limits") != View::npos && line.find("token_count") != View::npos)
+                codexReport(Json::parse(line.begin(), line.end(), nullptr, false));
+            view.remove_prefix(end + 1);
+        }
+    }
+
     DatabaseReader mainDB, codeDB;
     bool received = false, bridgeMode = false;
     const Source source;
@@ -450,6 +513,7 @@ class Reader {
             return {};
         }
         if (text(payload, "type") != "token_count") return {};
+        codexReport(row);
         const auto &info = field(payload, "info");
         const auto total = codexTokens(field(info, "total_token_usage"));
         return update(position.session, total, recent(text(row, "timestamp"), start),
@@ -595,12 +659,35 @@ class Reader {
     }
 
   public:
+    LimitReport report;
+    void loadReport(const fs::path &folder) {
+        if (source == Codex) return;
+        auto file = reportPath(folder, source);
+        std::error_code ec;
+        auto modified = fs::last_write_time(file, ec);
+        if (ec) {
+            lastReport = {};
+            report = {};
+            return;
+        }
+        if (modified == lastReport) return;
+        File f(file);
+        if (!f.valid || !f.size || f.size > 4096) return;
+        std::string bytes(f.size, ' ');
+        if (!f.read(0, bytes.data(), f.size)) return;
+        auto json = Json::parse(bytes, nullptr, false);
+        auto &stamp = field(json, "recorded");
+        if (!stamp.is_number_integer()) return;
+        report = parseLimits(json, stamp.get<std::int64_t>());
+        lastReport = modified;
+    }
     Count bridges[2]{}; // OpenCode and Copilot share the usage.jsonl reader.
     std::atomic_bool active{true};
     LinkState state = LinkState::Checking;
     Reader(Source kind, fs::path path, const fs::path &home)
-        : mainDB(database(kind, home)), codeDB(kind == Copilot ? database(DriftCodeDB, home) : fs::path{}),
-          source(kind), root(std::move(path)) {
+        : mainDB(database(kind, home)),
+          codeDB(kind == Copilot ? database(DriftCodeDB, home) : fs::path{}), source(kind),
+          root(std::move(path)) {
         // Bridges have no mandatory timestamps. Capture EOF before enable() returns.
         if (source == Cursor || source == Other) {
             File file(root);
@@ -630,13 +717,15 @@ class Reader {
             if (bridgeMode || (source == Other && (bridges[0].fresh || bridges[1].fresh))) {
                 bridgeMode = true;
                 state = LinkState::Bridge;
-            }
-            else if (source == Other) state = LinkState::Waiting;
+            } else if (source == Other)
+                state = LinkState::Waiting;
             return delta;
         }
         auto delta = scanLogs();
         received |= delta.fresh || delta.cached;
-        state = !directory(root) ? LinkState::Missing : received ? LinkState::Connected : LinkState::Waiting;
+        state = !directory(root) ? LinkState::Missing
+                : received       ? LinkState::Connected
+                                 : LinkState::Waiting;
         return delta;
     }
     Count scanLogs() {
@@ -652,6 +741,7 @@ class Reader {
         }
         const auto next = fs::file_time_type::clock::now() - seconds(1);
         std::error_code ec;
+        std::set<std::pair<fs::file_time_type, fs::path>> tails;
         for (fs::recursive_directory_iterator
                  it(root, fs::directory_options::skip_permission_denied, ec),
              end;
@@ -666,8 +756,21 @@ class Reader {
                     changes.watch(path);
                 continue;
             }
-            if (fs::is_regular_file(type)) result.add(consume(path));
+            if (fs::is_regular_file(type)) {
+                if (source == Codex && initial && path.extension() == ".jsonl") {
+                    std::error_code err;
+                    auto modified = fs::last_write_time(path, err);
+                    if (!err && modified > next - hours(1)) {
+                        tails.emplace(modified, path);
+                        if (tails.size() > 5) tails.erase(tails.begin());
+                    }
+                }
+                result.add(consume(path));
+            }
         }
+        for (auto &entry : tails)
+            tailReport(entry.second);
+        initial = false;
         if (!ec) since = next;
         if (result.fresh || result.cached) changes.sawUsage();
         return result;
@@ -683,6 +786,7 @@ struct Usage::Impl {
     unsigned mask = 0;
     std::array<std::shared_ptr<Reader>, SourceCount> readers;
     Tokens pending;
+    Limits reports;
     std::array<LinkState, SourceCount> states{};
     std::thread worker;
 
@@ -708,11 +812,13 @@ struct Usage::Impl {
                 lock.unlock();
                 Count delta;
                 try {
+                    current[i]->loadReport(folder);
                     delta = current[i]->scan();
                 } catch (const fs::filesystem_error &) {
                 } // A tool can rotate files during enumeration.
                 lock.lock();
                 if (current[i] == readers[i]) {
+                    reports[i] = current[i]->report;
                     states[i] = current[i]->state;
                     pending.fresh[i] += delta.fresh;
                     pending.cached[i] += delta.cached;
@@ -745,10 +851,12 @@ void Usage::enable(unsigned mask) {
     if (mask == p->mask) return;
     for (unsigned i = 0; i < SourceCount; ++i) {
         if (!((mask ^ p->mask) & (1u << i))) continue;
+        p->reports[i] = {};
         auto &reader = p->readers[i];
         p->states[i] = (mask & (1u << i)) ? LinkState::Checking : LinkState::Off;
         if (mask & (1u << i))
-            reader = std::make_shared<Reader>(Source(i), location(Source(i), p->folder, p->home), p->home);
+            reader =
+                std::make_shared<Reader>(Source(i), location(Source(i), p->folder, p->home), p->home);
         else {
             reader->active = false;
             reader.reset();
@@ -768,6 +876,69 @@ LinkState Usage::status(unsigned index) const {
     return p->states.at(index);
 }
 
+Limits Usage::limits() const {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    auto reports = p->reports;
+    auto now = std::time(nullptr);
+    for (auto &r : reports) {
+        if (r.recorded <= now - 3600 || r.recorded > now + 60) r = {};
+        for (auto &w : r.windows)
+            if (w.reset <= now) w = {};
+        if (!r.windows[0].minutes) std::swap(r.windows[0], r.windows[1]);
+    }
+    return reports;
+}
+int recordLimit(const std::vector<std::string> &args, const fs::path &folder) {
+    int index = Claude;
+    LimitReport report;
+    auto now = std::time(nullptr);
+    if (args.size() == 1 && args[0] == "--claude-limits") {
+        auto row = Json::parse(std::cin, nullptr, false);
+        if (!row.is_object()) return 64;
+        report = parseLimits(field(row, "rate_limits"), now, true);
+    } else if (args.size() == 5 && args[0] == "--record-limit") {
+        for (index = 0; index < SourceCount && args[1] != keys[index]; ++index) {
+        }
+        if (index == SourceCount || index == Codex) return 64;
+        std::int64_t values[3]{};
+        for (int i = 0; i < 3; i++) {
+            auto &v = args[i + 2];
+            auto end = v.data() + v.size();
+            auto parsed = std::from_chars(v.data(), end, values[i]);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || values[i] < 0) return 64;
+        }
+        if (values[1] > 100) return 64;
+        report = parseLimits(Json{{"primary",
+                                   {{"window_minutes", values[0]},
+                                    {"used_percent", 100 - values[1]},
+                                    {"resets_at", values[2]}}}},
+                             now);
+        if (!report.recorded) return 64;
+    } else
+        return 64;
+    Json out = {{"recorded", report.recorded}};
+    for (int i = 0; i < 2; i++) {
+        auto w = report.windows[i];
+        if (w.minutes)
+            out[i ? "secondary" : "primary"] = {
+                {"window_minutes", w.minutes}, {"used_percent", 100 - w.left}, {"resets_at", w.reset}};
+    }
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    if (ec) return 1;
+    auto dest = reportPath(folder, index);
+    auto temp = dest;
+    temp += "." + std::to_string(steady_clock::now().time_since_epoch().count()) + ".tmp";
+    std::ofstream output(temp, std::ios::binary);
+    output << out.dump();
+    output.close();
+    if (output) fs::rename(temp, dest, ec);
+    if (!output || ec) {
+        fs::remove(temp, ec);
+        return 1;
+    }
+    return 0;
+}
 Tokens Usage::poll() {
     std::unique_lock<std::mutex> lock(p->mutex, std::try_to_lock);
     if (!lock) return {};

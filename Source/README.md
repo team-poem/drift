@@ -6,7 +6,7 @@ Once you’ve [installed Drift 0.4.0](#updates), click your swimmer on the deskt
 | --- | --- |
 | **View profile** or the swimmer at the top | **My whale** for feeding, appearance, growth, and the shop |
 | **CPU**, **Memory**, or **Network** | **System** for charts and current readings |
-| **Tokens today** | **Token usage** for a breakdown by AI tool |
+| **Tokens today** or **AI left** | **AI usage** for token counts and remaining limits by tool |
 | **Settings** in the bottom row | [Display alignment](#line-up-your-displays), swimming, menu bar options, AI tools, language, and general settings |
 
 To see how a calf grows before you start, choose **My whale → Preview growth stages**. Choose **Start growing** when you’re ready. See [Raise a whale in Drift](Growth.md) for XP, evolution, and how to pause growth.
@@ -87,7 +87,7 @@ Trace a circle a little wider than your swimmer over one or two seconds. You can
 
 Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
 
-For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Market**.
+For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
 
 Open **Play → Fish Hunt**. Use the pointer to guide your swimmer to the food inside the glowing ring. The menu bar keeps score for 20 seconds. With growth on, catching five in a single round earns a daily bonus. For one chase without a timer, choose the food in **Play**, such as **Drop shrimp**.
 
@@ -115,7 +115,9 @@ These adjustments affect only Drift. Drift remembers the displays, their resolut
 
 ## Customize the menu bar
 
-Open **Settings → Menu bar**. Choose a **System reading**, toggle **Whale level**, and select a counter under **Tokens**. **Today with live updates** briefly shows the tool and the number of new tokens. With **Whale level** on, you’ll also see the XP you earned. **Last 60 seconds** rolls forward each second. **Since launch** resets when you quit the app.
+Open **Settings → Menu bar**. Choose a **System reading**, toggle **Whale level**, and choose what to show under **AI display**. **Limits left** shows the shortest active window for each supported tool. The menu bar shows one tool on a single line or stacks two beside your level. By default it picks the two lowest remaining percentages and shows how many more tools have data. **Pin AI tools** gives up to two tools priority in the order you choose. Select a checked tool to unpin it or choose **Auto** to clear both. Hover over the whale to see reset times. Click the AI row on the dashboard and select **Limits** to compare windows. When there’s no recent limit data, Drift shows your system reading. [Connect a source](AIUsage.md#remaining-limits-on-macos).
+
+**Today with live updates** briefly shows the tool and the number of new tokens. With **Whale level** on, you’ll also see the XP you earned. **Last 60 seconds** rolls forward each second. **Since launch** resets when you quit the app.
 
 **Show XP above whale** displays a small progress bar when you earn XP. It turns gold for automatic catches. If you turn it off, you can still track XP in the menu bar and **My whale**. Reduce Motion also hides this bar.
 
@@ -123,7 +125,7 @@ Turn on **Occasional moves while idle** for a species-specific move every few mi
 
 ### Track token use and automatic food drops
 
-Choose [which tools to count](AIUsage.md) in **Settings → AI tools**. Click **Tokens today** on the dashboard to compare tools. Open **Details** and hover over the graph to see each second’s count. The one-hour total covers activity since launch if you started Drift less than an hour ago. **Next drop** shows how close you are to the next meal or why it’s waiting.
+Choose [which tools to count](AIUsage.md) in **Settings → AI tools**. Click **Tokens today** or **AI left** on the dashboard to compare tools. Open **Details** and hover over the graph to see each second’s count. The one-hour total covers activity since launch if you started Drift less than an hour ago. **Next drop** shows how close you are to the next meal or why it’s waiting.
 
 By default, Drift drops food every 5,000 new tokens. Open **Settings → Menu bar → Auto feed** to switch to 1,000 or 20,000 tokens or turn drops off. Drift combines bursts and allows at most one automatic drop every 45 seconds.
 
@@ -147,9 +149,9 @@ Select **Focus**, choose 5, 15, 25, or 50 minutes, and click **Start focus**. Th
 
 ## Shop
 
-With growth on, open **My whale → Shop**. Your balance appears at the top. The bar at the bottom tracks progress toward your next pearl. You earn one pearl for every 20,000 new tokens. Open **Market** for rotating deals, companions and quests.
+With growth on, click **Shop** at the bottom of the dashboard or open **My whale → Shop**. Your balance appears at the top. The bar at the bottom tracks progress toward your next pearl. You earn one pearl for every 20,000 new tokens. Use **Style** for additional outfits and companions, **Care** for food and boosts, **Gear** for game equipment, **Quests** for expeditions and **Deals** for daily discounts. Hover over a tile to preview it and click to hold the preview. Check the selected item and price before confirming a purchase.
 
-Choose **Hats** or **Colors** to browse five items in each category. Hover over an item to preview it. Click its tile to keep the preview on your swimmer. You spend pearls only when you click **Buy & wear** or **Buy & apply**. All swimmers in your pod can use the purchase.
+In **Basics**, choose **Hats** or **Colors** to browse five items in each category. Hover over an item to preview it. Click its tile to keep the preview on your swimmer. You spend pearls only when you click **Buy & wear** or **Buy & apply**. All swimmers in your pod can use the purchase.
 
 To put on an item you own, select it and click **Wear** or **Apply**. Click **Remove** to take it off. Each swimmer can wear one hat and one color at a time.
 

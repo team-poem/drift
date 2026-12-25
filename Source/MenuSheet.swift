@@ -9,8 +9,9 @@ final class MenuSheet: DeckPage {
   #if DRIFT_TEST
     var lastAboutURL: URL?
   #endif
-  var reefGame=ReefRound()
-  var marketPage: Int32 = 0, marketID: Int32?
+  var reefGame = ReefRound()
+  var marketPage: Int32 = 0, marketID: Int32?, hoveredProduct: Int32?
+  var previewCache: (WhaleLook, Int, Int, Int32, NSImage)?
   var nameField: NSTextField?
   var memory: Double?
   private var sprite: NSImage?
@@ -45,7 +46,10 @@ final class MenuSheet: DeckPage {
     route = nav.current
     headerOnly = headerWidth != nil
     super.init(nav.app)
-    setFrameSize(.init(width: headerWidth ?? 344, height: headerOnly ? 48 : 332))
+    setFrameSize(
+      .init(
+        width: headerWidth ?? 344,
+        height: route == .shop ? 86 : route == .harbor ? 410 : headerOnly ? 48 : 332))
     update()
   }
   func measure(_ s: String, _ size: Double) -> Double {
@@ -163,7 +167,7 @@ final class MenuSheet: DeckPage {
       control(
         "back", title, onWater ? 10 : 5, 2, w, 43, onWater ? .waterLink : .back,
         symbol: "chevron.left"
-      ) { if $0.reefGame.mode != 0 { $0.reefGame=ReefRound() } else { $0.nav.back() } }
+      ) { if $0.reefGame.mode != 0 { $0.reefGame = ReefRound() } else { $0.nav.back() } }
     }
     switch route {
     case .play where reefGame.mode != 0: reefControls()
@@ -174,6 +178,7 @@ final class MenuSheet: DeckPage {
     case .map: link(tr("Guide", "도감") + "  \(j.discoveries.count) / 7  ›") { $0.open(.guide) }
     case .harbor: marketControls()
     case .shop:
+      shopTabs()
       let n = number(j.pearls)
       control("pearls", tr("\(n) pearls", "진주 \(n)개"), width - 114, 2, 106, 43, .link) {
         $0.open(.tokens)

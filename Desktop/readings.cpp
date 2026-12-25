@@ -4,6 +4,37 @@
 namespace drift {
 using std::string;
 using std::to_string;
+string App::Impl::periodLabel(int m) const {
+    return m % 60     ? to_string(m) + t("m", "분")
+           : m % 1440 ? to_string(m / 60) + t("h", "시간")
+                      : to_string(m / 1440) + t("d", "일");
+}
+string App::Impl::shortTool(int i) const {
+    return i == 0 ? "Claude" : i == 2 ? "Gemini" : tool(i);
+}
+std::vector<int> App::Impl::ranked(const Limits &limits) const {
+    std::vector<int> list;
+    if (!s.grow) return list;
+    for (int i = 0; i < 7; ++i)
+        if ((s.sources & (1u << i)) && limits[i].windows[0].minutes) list.push_back(i);
+    auto rank = [&](int i) {
+        return std::make_tuple(std::find(s.pins.begin(), s.pins.end(), i), limits[i].windows[0].left,
+                               shortTool(i));
+    };
+    std::sort(list.begin(), list.end(), [&](int a, int b) { return rank(a) < rank(b); });
+    return list;
+}
+string App::Impl::summary(const Limits &limits) const {
+    auto list = ranked(limits);
+    string result;
+    for (int i : list) {
+        if (!result.empty()) result += "  ";
+        result += shortTool(i) + " " + to_string(limits[i].windows[0].left) + "%";
+        if (i != list.front()) break;
+    }
+    if (list.size() > 2) result += "  +" + to_string(list.size() - 2);
+    return result;
+}
 string App::Impl::tool(int i) const {
     const char *labels[] = {"Claude Code", "Codex",    "Gemini CLI", "Cursor",
                             "Other",       "OpenCode", "Copilot"};
@@ -115,8 +146,38 @@ const Panel &App::readings() {
         left += width + 12;
     };
     if (s.barLevel && s.grow) add("Lv." + to_string(s.active().level()), 0x87efdf);
-    add(p->metric(), 0xf4f9ff);
-    add(p->live(), 0xf8dc99);
+    auto limits = p->usage.limits();
+    auto list = p->ranked(limits);
+    if (s.counter == 5 && !list.empty() && !p->swim.game && p->swim.result <= 0 && p->timer <= 0 &&
+        p->finished <= 0) {
+        auto label = [&](int i) {
+            int m = limits[i].windows[0].minutes;
+            return p->shortTool(i) + (m == 300 ? "" : " " + p->periodLabel(m));
+        };
+        if (list.size() == 1)
+            add(label(list[0]) + " " + to_string(limits[list[0]].windows[0].left) + "%", 0xf4f9ff);
+        else {
+            int w = std::max(p->host.readingWidth(label(list[0]), s.ko),
+                             p->host.readingWidth(label(list[1]), s.ko)) +
+                    3;
+            int numbers = p->host.readingWidth("100%", s.ko) + 2;
+            for (int row = 0; row < 2; ++row) {
+                int i = list[row];
+                bar.texts.push_back({{left, row * 13, w, 13}, label(i), 0xf4f9ff, 11, true, 0});
+                bar.texts.push_back({{left + w, row * 13, numbers, 13},
+                                     to_string(limits[i].windows[0].left) + "%",
+                                     0x87efdf,
+                                     11,
+                                     true,
+                                     2});
+            }
+            left += w + numbers + 6;
+            if (list.size() > 2) add("+" + to_string(list.size() - 2), 0xf8dc99);
+        }
+    } else {
+        add(p->metric(), 0xf4f9ff);
+        if (s.counter != 5) add(p->live(), 0xf8dc99);
+    }
     if (!p->latest.empty() && p->latest != "error") add("↑", 0x87efdf);
     auto &img = bar.background;
     if (bar.texts.empty() || corner() == 4) {
