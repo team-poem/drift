@@ -157,6 +157,10 @@ bool hasLabel(const Panel &panel, const std::string &needle) {
                        [&](const Text &t) { return t.value.find(needle) != std::string::npos; });
 }
 void readingTests() {
+    assert(compactTokens(999) == "999" && compactTokens(1000) == "1K");
+    assert(compactTokens(1250) == "1.3K" && compactTokens(999500) == "1M");
+    assert(compactTokens(2400000) == "2.4M" && compactTokens(999500000) == "1B");
+    assert(compactTokens(1000000000) == "1B" && compactTokens(2400000000ULL) == "2.4B");
     Pulse pulse;
     Tokens first, second;
     first.fresh[0] = 3;
@@ -291,7 +295,7 @@ void desktopRoutes() {
     press(LimitTab);
     press(RangeID + 2);
     press(TokenChart);
-    assert(hasLabel(app.panel(), "5000 tokens"));
+    assert(hasLabel(app.panel(), "5K tokens"));
     press(Back);
     press(Home);
     press(NetworkPage);

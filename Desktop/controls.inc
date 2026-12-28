@@ -106,7 +106,7 @@ case Page::Bar: {
     c.row(AnimateIcon, t("Animate tray icon", "트레이 아이콘 움직임"), on(s.animateIcon), 273, 38,
           s.animateIcon, 26, 259);
     c.row(Drop, t("Auto feed", "자동 먹이"),
-          s.drop ? compact(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 316, 38);
+          s.drop ? compactTokens(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 316, 38);
     string pins;
     for (int i : s.pins)
         pins += (pins.empty() ? "" : " · ") + shortTool(i);

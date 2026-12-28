@@ -378,7 +378,7 @@ final class WhaleCard: NSView {
       CGRect(x: 24, y: 354, width: 432, height: 34), 19, .white, .center)
     if totals {
       headline(
-        number(w.totalTokens) + tr(" tokens", " 토큰"), CGRect(x: 20, y: 391, width: 440, height: 25),
+        UsagePulse.compact(w.totalTokens) + tr(" tokens", " 토큰"), CGRect(x: 20, y: 391, width: 440, height: 25),
         15,
         .white, .center)
     }

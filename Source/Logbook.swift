@@ -195,12 +195,12 @@ final class Logbook: NSObject, NSWindowDelegate {
         let count = today.filter { AIUsage.source(for: $0.key, enabled: app.sources) == source }.values.reduce(0, +)
         if app.sources.contains(source) {
           let state = app.usage[source]?.link.title ?? tr("Paused", "일시 정지")
-          l.stringValue = count == 0 ? state : state + " · " + number(count)
+          l.stringValue = count == 0 ? state : state + " · " + UsagePulse.compact(count)
         } else {
-          l.stringValue = count > 0 ? number(count) + tr(" · Off", " · 꺼짐") : tr("Off", "꺼짐")
+          l.stringValue = count > 0 ? UsagePulse.compact(count) + tr(" · Off", " · 꺼짐") : tr("Off", "꺼짐")
         }
       }
-      let total = number(today.values.reduce(0, +))
+      let total = UsagePulse.compact(today.values.reduce(0, +))
       amount?.stringValue = tr("\(total) tokens today", "오늘 \(total)토큰")
     }
   }
@@ -380,7 +380,7 @@ final class Logbook: NSObject, NSWindowDelegate {
       button(
         tr("Achievements (\(j.achievements.count))", "업적 (\(j.achievements.count))"), 20, 14, 193,
         #selector(badges))
-      text(tr("20,000 new tokens = 1 km", "신규 토큰 1,000개 = 1 km"), 247, 21, 264, 12).alignment =
+      text(tr("1K new tokens = 1 km", "신규 토큰 1K개 = 1 km"), 247, 21, 264, 12).alignment =
         .right
     case 3:
       text(tr("Your pod", "내 무리"), 24, 350, 450, 16, true)

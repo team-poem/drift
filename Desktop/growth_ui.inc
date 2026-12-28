@@ -95,7 +95,7 @@ case Page::XPDetails: {
         c.text("+" + to_string(xp) + " XP", 251, y, 97, 35, 13, xp ? c.accent : c.hint, true, 2);
         block(im, 18, y + 35, 330, 1, c.line);
     };
-    xpRow(0, t("AI tools", "AI 도구"), compact(d.fresh()) + t(" tokens", " 토큰"), d.tokenXP());
+    xpRow(0, t("AI tools", "AI 도구"), compactTokens(d.fresh()) + t(" tokens", " 토큰"), d.tokenXP());
     xpRow(1, t("Auto catches", "자동 먹이"), to_string(d.catches) + t(" caught", "개"), d.catchXP());
     xpRow(2, t("Play", "놀이"), to_string(d.plays) + " / 3", d.playXP());
     xpRow(3, t("Focus sessions", "집중 타이머"), to_string(d.sessions) + " / 3", d.focusXP());

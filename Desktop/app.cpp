@@ -659,7 +659,7 @@ std::string App::tooltip() const {
     if (s.grow) {
         auto limits = s.counter == 5 ? p->summary(p->usage.limits()) : "";
         line += "\nLv. " + std::to_string(s.active().level()) + "   " +
-                (limits.empty() ? compact(s.today.fresh()) + p->t(" tokens", " 토큰") : limits);
+                (limits.empty() ? compactTokens(s.today.fresh()) + p->t(" tokens", " 토큰") : limits);
     }
     if (p->timer > 0)
         line += "   " + std::to_string(int(std::ceil(p->timer / 60))) + p->t(" min", "분");

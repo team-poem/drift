@@ -30,6 +30,7 @@ void meal(Image &im, int region);
 void ocean(Image &im, int height, int region);
 void notice(Image &im, int xp, double percent, bool extra);
 std::string compact(double value);
+std::string compactTokens(std::uint64_t count);
 std::string rate(double bytes);
 std::string publishedVersion(const std::string &body, const std::string &platform);
 

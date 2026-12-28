@@ -91,7 +91,7 @@ final class TokenPage: DeckPage {
       region: app.growing ? app.habitat : nil)
     let tint = rgb(0x80f2d5)
     caption(tr("NEW TOKENS TODAY", "오늘 사용한 새 토큰"), 18, 11, 10, .bold, tint)
-    headline(number(j.newToday), CGRect(x: 17, y: 25, width: 199, height: 34), 25, .white)
+    headline(UsagePulse.compact(j.newToday), CGRect(x: 17, y: 25, width: 199, height: 34), 25, .white)
     caption(
       tr("60s    ", "60초    ") + UsagePulse.compact(flow.minute), 341, 13, 12, .semibold, .white,
       true)
@@ -110,8 +110,8 @@ final class TokenPage: DeckPage {
     let info: String
     if hovering {
       info = tr(
-        "\(59-index)s ago   ·   \(number(series[index])) new tokens",
-        "\(59-index)초 전   ·   새 토큰 \(number(series[index]))개")
+        "\(59-index)s ago   ·   \(UsagePulse.compact(series[index])) new tokens",
+        "\(59-index)초 전   ·   새 토큰 \(UsagePulse.compact(series[index]))개")
     } else if !app.growing {
       info = tr("Enable growth to connect your AI tools", "성장을 켜면 AI 도구를 연결할 수 있어요")
     } else if enabled.isEmpty {
@@ -121,8 +121,8 @@ final class TokenPage: DeckPage {
         e.age < 60
         ? tr("\(Int(e.age))s", "\(Int(e.age))초") : tr("\(Int(e.age/60))m", "\(Int(e.age/60))분")
       info = tr(
-        "\(local(e.provider))   +\(number(e.fresh))   ·   \(age) ago",
-        "\(local(e.provider))   +\(number(e.fresh))   ·   \(age) 전")
+        "\(local(e.provider))   +\(UsagePulse.compact(e.fresh))   ·   \(age) ago",
+        "\(local(e.provider))   +\(UsagePulse.compact(e.fresh))   ·   \(age) 전")
     } else {
       info = tr("Waiting for usage from your connected tools", "연결한 도구의 사용 기록을 기다리는 중")
     }
@@ -133,7 +133,7 @@ final class TokenPage: DeckPage {
           j.newToday == 0
           ? tr("First token   +50 XP", "첫 토큰   +50 XP")
           : tr(
-            "\(number(n)) \(n == 1 ? "token" : "tokens") to +1 XP", "토큰 \(number(n))개 더 쓰면 +1 XP")
+            "\(UsagePulse.compact(n)) \(n == 1 ? "token" : "tokens") to +1 XP", "토큰 \(UsagePulse.compact(n))개 더 쓰면 +1 XP")
       } else {
         goal = tr("Daily token XP limit", "오늘 토큰 XP 한도 도달")
       }
@@ -162,16 +162,16 @@ final class TokenPage: DeckPage {
           c)
       }
       caption(
-        n > 0 ? number(n) : watching ? status : tr("Off", "꺼짐"), 333, y, 12, .semibold,
+        n > 0 ? UsagePulse.compact(n) : watching ? status : tr("Off", "꺼짐"), 333, y, 12, .semibold,
         n > 0 ? ink : sub,
         true)
     }
     let excluded =
       period.selectedSegment == 2
       ? tr(
-        "\(number(flow.sessionCached)) cached reads since launch",
-        "실행 후 캐시 읽기 \(number(flow.sessionCached))개")
-      : tr("\(number(j.cachedToday)) cached reads today", "오늘 캐시 읽기 \(number(j.cachedToday))개")
+        "\(UsagePulse.compact(flow.sessionCached)) cached reads since launch",
+        "실행 후 캐시 읽기 \(UsagePulse.compact(flow.sessionCached))개")
+      : tr("\(UsagePulse.compact(j.cachedToday)) cached reads today", "오늘 캐시 읽기 \(UsagePulse.compact(j.cachedToday))개")
     caption(excluded + tr(" excluded", " 제외"), 26, 371, 10, .medium, sub)
     let threshold = app.threshold
     let next = threshold > 0 ? threshold - j.newToday % threshold : 0
@@ -187,7 +187,7 @@ final class TokenPage: DeckPage {
     } else if app.bait.pending != nil {
       status = tr("Waiting for a quiet moment", "작업이 끝나길 기다리는 중")
     } else {
-      status = tr("\(number(next)) tokens to go", "토큰 \(number(next))개 남음")
+      status = tr("\(UsagePulse.compact(next)) tokens to go", "토큰 \(UsagePulse.compact(next))개 남음")
     }
     caption(tr("Next drop", "다음 먹이"), 20, 403, 12, .bold, ink)
     caption(status, 340, 403, 12, .medium, teal, true)

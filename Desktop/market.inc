@@ -142,7 +142,9 @@ if (marketPage >= 0) {
              201, 327, 153, 42, false, 13);
     block(im, 14, 382, 340, 1, c.line);
     auto progress = seaProgress(s.distance, s.priorTokens);
-    c.text(t("Next pearl · ", "다음 진주 · ") + to_string(progress) + " / " + to_string(SeaPearlRate),
+    // Don't round up to the next pearl before it is earned.
+    auto shown = progress >= 1000 ? progress / 100 * 100 : progress;
+    c.text(t("Next pearl · ", "다음 진주 · ") + compactTokens(shown) + " / " + compactTokens(SeaPearlRate),
            18, 393, 202, 26, 13, c.hint, true);
     c.meter(18, 428, 189, progress / double(SeaPearlRate), c.accent);
     c.button(TokensPage, t("AI usage  ›", "토큰 기록  ›"), 222, 394, 132, 48, false, 13);

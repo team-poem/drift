@@ -197,7 +197,7 @@ final class ShopPage: DeckPage {
       app.growing
       ? tr("Tokens  ›", "토큰 기록  ›")
       : j.hasStarted ? tr("Resume growth", "성장 재개") : tr("Start growing", "키우기 시작")
-    let needed = number(j.tokensToPearl)
+    let needed = UsagePulse.compact(j.tokensToPearl)
     let help = tr(
       "\(needed) more \(j.tokensToPearl == 1 ? "token" : "tokens") for your next pearl.",
       "다음 진주까지 토큰 \(needed)개 남았어요.")
@@ -296,7 +296,9 @@ final class ShopPage: DeckPage {
     } else {
       let rate = Journey.tokensPerPearl
       let earned = rate - j.tokensToPearl
-      let amount = "\(number(earned)) / \(number(rate))"
+      // Keep partial progress below 20K until a pearl is earned.
+      let progress = earned >= 1000 ? earned / 100 * 100 : earned
+      let amount = "\(UsagePulse.compact(progress)) / \(UsagePulse.compact(rate))"
       caption(
         tr("Next pearl  ·  \(amount)", "다음 진주  ·  \(amount)"),
         19, 274, 12, .medium, sub)

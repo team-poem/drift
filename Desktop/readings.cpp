@@ -107,13 +107,13 @@ string App::Impl::live() const {
                 if (s.barLevel && last.xp && age >= 2) return "+" + to_string(last.xp) + " XP";
                 auto largest = std::max_element(counts.begin(), counts.end());
                 string label = *largest == total(counts) ? tool(int(largest - counts.begin())) : "AI";
-                return label + " +" + compact(total(counts));
+                return label + " +" + compactTokens(total(counts));
             }
         }
     }
-    if (s.counter == 2) return compact(total(pulse.minute.fresh)) + t(" /min", " /분");
+    if (s.counter == 2) return compactTokens(total(pulse.minute.fresh)) + t(" /min", " /분");
     auto value = s.counter == 3 ? total(pulse.session.fresh) : s.today.fresh();
-    return compact(value) + t(" tok", " 토큰");
+    return compactTokens(value) + t(" tok", " 토큰");
 }
 string App::Impl::dropStatus() const {
     if (!s.sources || !s.drop) return t("Off", "끔");
@@ -125,7 +125,7 @@ string App::Impl::dropStatus() const {
         return t("Waiting for idle", "잠시 대기 중");
     }
     auto n = dropInterval[s.drop];
-    return to_string(n - s.today.fresh() % n) + t(" tokens", " 토큰");
+    return compactTokens(n - s.today.fresh() % n) + t(" tokens", " 토큰");
 }
 int App::corner() const {
     return suspended() ? 4 : p->s.corner;
@@ -245,7 +245,7 @@ void App::Impl::exportCard() {
         char distance[64];
         std::snprintf(distance, sizeof(distance), "%.1f km", a.totalTokens / 1000.);
         center(daysTogether(a) + "    ·    " + distance, 697, 34);
-        center(to_string(a.totalTokens) + t(" tokens", " 토큰"), 776, 29);
+        center(compactTokens(a.totalTokens) + t(" tokens", " 토큰"), 776, 29);
     } else {
         center(daysTogether(a) + t("    ·    Bond ", "    ·    친밀도 ") + to_string(a.bond) + "%", 705,
                36);

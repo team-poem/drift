@@ -222,7 +222,7 @@ void App::Impl::paint(int hover) {
             c.text(line, 95, 299, 230, 46, 13, c.accent, true, 2);
         } else
             reading(299, t("Tokens today", "오늘 쓴 토큰"),
-                    s.grow && (s.sources || s.today.fresh()) ? compact(s.today.fresh())
+                    s.grow && (s.sources || s.today.fresh()) ? compactTokens(s.today.fresh())
                                                              : t("Connect", "연결하기"),
                     0, TokensPage, -1);
         c.button(Play, t("Play", "놀이"), 14, 360, 60, 42, false, 13);

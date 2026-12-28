@@ -1,5 +1,6 @@
 #include "internal.hpp"
 #include <cstdio>
+#include <string_view>
 namespace drift {
 void Image::clear(int width, int height) {
     w = width;
@@ -181,6 +182,19 @@ void notice(Image &im, int xp, double percent, bool extra) {
     }
     block(im, origin, y + 17, x - origin - 2, 3, 0x28496a);
     block(im, origin, y + 17, int((x - origin - 2) * unit(percent)), 3, col);
+}
+// Match UsagePulse.compact on macOS, including promotion at 999.5K.
+std::string compactTokens(std::uint64_t count) {
+    if (count < 1000) return std::to_string(count);
+    double n = double(count);
+    for (char unit : std::string_view("KMBTPE")) {
+        n /= 1000;
+        if (n >= 999.5) continue;
+        int tenths = int(std::round(n * 10));
+        if (n >= 100 || tenths % 10 == 0) return std::to_string(int(std::round(n))) + unit;
+        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + unit;
+    }
+    return std::to_string(count);
 }
 std::string compact(double value) {
     const char *names[] = {"", "K", "M", "B", "T", "Q"};

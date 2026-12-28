@@ -141,6 +141,8 @@ final class UsagePulse {
       date.addTimeInterval(-240)
       precondition(pulse.hour == 0 && pulse.minute == 0 && pulse.session == 1180)
       precondition(compact(999) == "999" && compact(1000) == "1K" && compact(1250) == "1.3K")
+      precondition(compact(2_400_000) == "2.4M" && compact(1_000_000_000) == "1B")
+      precondition(compact(999_500_000) == "1B" && compact(2_400_000_000) == "2.4B")
       precondition(compact(999_500) == "1M" && compact(1_100_000) == "1.1M")
       print("Usage windows, per-tool session totals, recent events and compact counts passed.")
     }

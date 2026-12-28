@@ -137,7 +137,7 @@ extension MenuSheet {
         Double(raw[$0]) + Double(raw[$0 + 1])
       }
       let maxValue = max(1, series.max() ?? 1)
-      let amount = number(j.newToday)
+      let amount = UsagePulse.compact(j.newToday)
       let span = max(0, min(100, 179 - measure(amount, 16)))
       if let latest = app.pulse.latest, latest.fresh > 0, latest.age < 3, span > 58 {
         line("+" + UsagePulse.compact(latest.fresh), 115, 249, 12, .bold, teal, 0, span)
@@ -292,7 +292,7 @@ extension MenuSheet {
     let data =
       nav.period == 0 ? j.today : nav.period == 1 ? flow.minuteByProvider : flow.sessionByProvider
     let total = [j.newToday, flow.minute, flow.session][nav.period]
-    line(number(total), 21, 119, 26, .bold, ink, 0, 189)
+    line(UsagePulse.compact(total), 21, 119, 26, .bold, ink, 0, 189)
     line(tr("Cache excluded", "캐시 읽기 제외"), 323, 120, 11.5, .medium, sub, 1, 110)
     let keys = AIUsage.allProviders.filter {
       data[$0, default: 0] > 0 || (app.growing && app.sources.contains($0))
@@ -322,7 +322,7 @@ extension MenuSheet {
         app.usage[AIUsage.source(for: key, enabled: app.sources)]?.isWatching != true
         && data[key] == nil
       line(
-        missing ? tr("Unavailable", "사용 불가") : number(data[key] ?? 0), 323, y, 13, .semibold,
+        missing ? tr("Unavailable", "사용 불가") : UsagePulse.compact(data[key] ?? 0), 323, y, 13, .semibold,
         missing ? sub : ink, 1, 158)
     }
     if keys.count > 4 { line(tr("Show all tools  ›", "도구 전체 보기  ›"), 21, 259, 12, .semibold, teal) }

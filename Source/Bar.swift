@@ -50,8 +50,8 @@ struct QuotaStack {
 extension SwiftWhale {
   var tokenSummary: String {
     guard growing else { return tr("Growth is off", "성장 꺼짐") }
-    let today = number(journey.newToday)
-    let minute = number(pulse.minute)
+    let today = UsagePulse.compact(journey.newToday)
+    let minute = UsagePulse.compact(pulse.minute)
     return tr("\(today) today   ·   \(minute) in 60s", "오늘 \(today)개   ·   최근 60초 \(minute)개")
   }
   var levelSummary: String {
@@ -192,8 +192,8 @@ extension SwiftWhale {
     if hasTokens {
       hint += tr("Tokens   ", "토큰   ") + tokenSummary + "\n"
       if let e = pulse.latest {
-        let fresh = number(e.fresh)
-        let cached = number(e.cached)
+        let fresh = UsagePulse.compact(e.fresh)
+        let cached = UsagePulse.compact(e.cached)
         hint += tr(
           "\(e.provider)   +\(fresh) new   ·   \(cached) cached\n",
           "\(local(e.provider))   신규 +\(fresh)개   ·   캐시 \(cached)개\n")
@@ -253,8 +253,8 @@ extension SwiftWhale {
       (
         tr("Drop food", "먹이 떨어뜨리기"), 30,
         [
-          tr("Every 5,000 tokens", "5,000토큰마다"), tr("Every 1,000 tokens", "1,000토큰마다"),
-          tr("Every 20,000 tokens", "20,000토큰마다"), tr("Off", "끔"),
+          tr("Every 5K tokens", "5K토큰마다"), tr("Every 1K tokens", "1K토큰마다"),
+          tr("Every 20K tokens", "20K토큰마다"), tr("Off", "끔"),
         ], dropSetting
       ),
     ]

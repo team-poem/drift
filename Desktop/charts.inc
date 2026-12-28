@@ -106,7 +106,7 @@ case Page::Tokens: {
         auto &counts = range == 0 ? s.today.counts : range == 1 ? pulse.minute : pulse.session;
         auto sum = total(counts.fresh);
         c.text(t("New tokens", "새 토큰"), 18, 98, 130, 38, 15, c.ink, true);
-        c.text(compact(sum), 151, 98, 196, 38, 23, c.accent, true, 2);
+        c.text(compactTokens(sum), 151, 98, 196, 38, 23, c.accent, true, 2);
         c.text(t("New", "신규"), 174, 132, 89, 24, 12, c.hint, true, 2);
         c.text(t("Cached", "캐시"), 264, 132, 84, 24, 12, c.hint, true, 2);
         for (int i = 0; i < 7; ++i) {
@@ -115,8 +115,8 @@ case Page::Tokens: {
             block(im, 17, y + 12, 7, 7, mixColors[k], 3);
             c.text(tool(k), 30, y, 112, 31, 13, c.ink, true);
             c.meter(143, y + 13, 52, sum ? double(counts.fresh[k]) / sum : 0, mixColors[k]);
-            c.text(compact(counts.fresh[k]), 196, y, 67, 31, 13, c.ink, true, 2);
-            c.text(compact(counts.cached[k]), 264, y, 84, 31, 13, c.hint, false, 2);
+            c.text(compactTokens(counts.fresh[k]), 196, y, 67, 31, 13, c.ink, true, 2);
+            c.text(compactTokens(counts.cached[k]), 264, y, 84, 31, 13, c.hint, false, 2);
         }
     }
     c.button(Sources, t("AI tools   ›", "도구 연결   ›"), 14, 406, 166, 46, !s.sources);
@@ -131,7 +131,7 @@ case Page::TokenChart: {
     c.text(tracking ? to_string(59 - inspect) + t(" seconds ago", "초 전")
                     : t("Last 60 seconds", "최근 60초"),
            18, 57, 166, 38, 15, c.ink, true);
-    c.text(to_string(tracking ? bins[inspect] : total(pulse.minute.fresh)), 180, 57, 166, 38, 17,
+    c.text(compactTokens(tracking ? bins[inspect] : total(pulse.minute.fresh)), 180, 57, 166, 38, 17,
            c.accent, true, 2);
     block(im, 14, 101, 340, 92, c.cell, 10);
     for (int i = 0; i < 60; ++i) {
@@ -141,15 +141,15 @@ case Page::TokenChart: {
         if (i == inspect) block(im, x, 106, w - 1, 78, c.line);
         block(im, x, 183 - height, w - 1, height, i == inspect ? 0xe9a63e : c.accent);
     }
-    c.row(0, t("Last hour", "최근 1시간"), compact(pulse.hour), 204, 32);
+    c.row(0, t("Last hour", "최근 1시간"), compactTokens(pulse.hour), 204, 32);
     c.row(0, t("Next token XP", "다음 경험치까지"),
-          s.today.untilXP() ? to_string(s.today.untilXP()) + t(" tokens", " 토큰")
+          s.today.untilXP() ? compactTokens(s.today.untilXP()) + t(" tokens", " 토큰")
                             : t("Daily cap", "오늘 한도 도달"),
           241, 32);
     c.row(0, t("Next catch", "먹이 보너스"), "+" + to_string(s.nextCatchXP()) + " XP", 278, 32);
     c.row(0, t("Next drop", "다음 먹이"), dropStatus(), 315, 32);
     c.row(Drop, t("Auto feed", "자동 먹이"),
-          s.drop ? compact(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 352, 36, true);
+          s.drop ? compactTokens(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 352, 36, true);
     c.button(Feed, t("Drop food", "먹이 주기"), 14, 402, 166, 44, true);
     c.button(XPDetails, t("XP details   ›", "경험치 상세   ›"), 188, 402, 166, 44);
     break;
