@@ -189,6 +189,12 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     SwiftWhale().verifyOverlays(orderWindows: true)
     exit(0)
   }
+  if CommandLine.arguments.contains("--verify-popover") {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+    SwiftWhale().verifyPopoverLayout()
+    exit(0)
+  }
   if CommandLine.arguments.contains("--verify-map") {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.prohibited)

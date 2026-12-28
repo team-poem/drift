@@ -106,11 +106,13 @@ final class DriftTabs: NSView {
   private func resizeToFit() {
     guard let page else { return }
     let size = CGSize(width: page.frame.width, height: page.frame.maxY)
-    if frame.size != size { setFrameSize(size) }
+    // A visible popover reads its size from the view. Resizing the view first
+    // can make the window skip its resize and clip the top of the next page.
     if let p = app.popover, p.contentViewController?.view === self, p.contentSize != size {
       p.contentViewController?.preferredContentSize = size
       p.contentSize = size
     }
+    if frame.size != size { setFrameSize(size) }
   }
   func update() {
     header?.update()

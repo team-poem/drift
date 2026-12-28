@@ -161,8 +161,9 @@ extension MenuSheet {
         ? stageName(w.stage, w.species) + "  ·  " + regionName(app.habitat)
         : tr("Growth off", "성장 꺼짐")
       let wrap = app.growing && measure(subtitle, 12) > 164
-      line(
-        app.growing ? w.name : speciesName(app.kind), 20, wrap ? 56 : 62, 21, .bold, .white, 0, 164)
+      drawSwimmerName(
+        app.growing ? w.name : speciesName(app.kind),
+        CGRect(x: 20, y: wrap ? 39 : 44, width: 164, height: wrap ? 30 : 34), 21, .white)
       if wrap {
         line(stageName(w.stage, w.species), 21, 76, 12, .medium, rgb(0xd7efff), 0, 164)
         line(regionName(app.habitat), 21, 92, 12, .medium, rgb(0xd7efff), 0, 164)
@@ -200,7 +201,7 @@ extension MenuSheet {
     case .pod:
       line(tr("Active whale", "키우는 고래"), 21, 72, 12, .medium, sub)
       drawIcon(whale, .init(x: 68, y: 113), 98)
-      line(w.name, 135, 102, 16, .bold, ink, 0, 158)
+      drawSwimmerName(w.name, CGRect(x: 135, y: 84, width: 170, height: 35), 16, ink)
       line("Lv. \(w.level)  ·  " + speciesName(app.kind), 135, 127, 12, .medium, sub, 0, 182)
       glyph("chevron.right", 319, 111, 11, sub)
       divider(157)
@@ -228,7 +229,7 @@ extension MenuSheet {
       line(time, 172, 100, 41, .bold, ink, 0.5)
       hint(
         tr(
-          "Automatic food drops and nearby life pause during focus.",
+          "Focus pauses auto-feeding and nearby life.",
           "집중하는 동안 자동 먹이와 주변 생물이 잠시 쉬어요."), 144)
       tile(.init(x: 19, y: 174, width: 306, height: 38), 10, rule)
       if app.growing {

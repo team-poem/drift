@@ -232,6 +232,8 @@ On success, the test prints `Map preview, travel, persistence, seven foods, both
 
 ### Check window stacking
 
+Run `--verify-popover` in a macOS login session to check that the menu window follows the page size when opening the shop, viewing limits and details, and returning to the dashboard. Add `--snapshots` to save the English and Korean previews in the current directory. The test uses a transparent popover with synthetic data.
+
 In a macOS login session, run the test executable with `--verify-overlays`. It briefly orders transparent, nonactivating panels and reads their levels from WindowServer. Both swimmer panels should appear above a floating panel, with the food above both swimmers. The test also checks that WindowServer reports read access for both swimmers and the food, and that changing the usable screen area keeps the swim active. To check the final image on an unlocked Mac, start a food drop in **Play** and take a full-screen screenshot during the chase.
 
 ### Check the desktop app and rendering

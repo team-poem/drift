@@ -142,6 +142,17 @@ final class MenuSheet: DeckPage {
       id, title, 12, y - h / 2, width - 24, h, .row, detail: value, symbol: icon, trailing: arrow,
       highlight: highlight, enabled: enabled, action)
   }
+  func pearlBalance() {
+    let n = number(j.pearls)
+    let label = tr("\(n) pearls", "진주 \(n)개")
+    let width = 125.0
+    let title = measure(label, 12) <= width - 14 ? label : "◉ " + n
+    let button = control("pearls", title, self.width - width - 8, 2, width, 43, .link) {
+      $0.open(.tokens)
+    }
+    button.toolTip = label
+    button.setAccessibilityLabel(label)
+  }
   func link(_ text: String, _ action: @escaping (MenuSheet) -> Void) {
     if onWater {
       let w = ceil(measure(text, 12)) + 48
@@ -179,10 +190,7 @@ final class MenuSheet: DeckPage {
     case .harbor: marketControls()
     case .shop:
       shopTabs()
-      let n = number(j.pearls)
-      control("pearls", tr("\(n) pearls", "진주 \(n)개"), width - 114, 2, 106, 43, .link) {
-        $0.open(.tokens)
-      }
+      pearlBalance()
     case .whale, .growth, .pod, .play, .focus, .guide: lifeControls()
     default: break
     }

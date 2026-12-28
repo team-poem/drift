@@ -70,6 +70,41 @@ func levelMeter(_ rect: CGRect, _ whale: WhaleProfile, _ gain: XPNotice?) {
     CGRect(x: end - width, y: rect.minY, width: width, height: rect.height),
     rect.height / 2, gain.bonus ? rgb(0xffd168) : .white)
 }
+// A name can contain 24 graphemes. Keep short names large and give long
+// names a second line before reducing the type further.
+func swimmerNameLayout(_ name: String, in box: CGSize, size: CGFloat) -> ([String], NSFont) {
+  let whole = [name]
+  let middle = name.index(name.startIndex, offsetBy: name.count / 2)
+  let halves = [String(name[..<middle]), String(name[middle...])]
+  var size = size
+  while size >= 8 {
+    let font = NSFont.systemFont(ofSize: size, weight: .bold)
+    func fits(_ lines: [String]) -> Bool {
+      let sizes = lines.map { $0.size(withAttributes: [.font: font]) }
+      return sizes.allSatisfy { ceil($0.width) <= box.width }
+        && sizes.reduce(0) { $0 + ceil($1.height) } <= box.height
+    }
+    if fits(whole) { return (whole, font) }
+    if size <= 14 && fits(halves) { return (halves, font) }
+    size -= 1
+  }
+  return (halves, NSFont.systemFont(ofSize: 8, weight: .bold))
+}
+
+func drawSwimmerName(
+  _ name: String, _ rect: CGRect, _ size: CGFloat, _ color: NSColor, centered: Bool = false
+) {
+  let (lines, font) = swimmerNameLayout(name, in: rect.size, size: size)
+  let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+  let heights = lines.map { ceil($0.size(withAttributes: attrs).height) }
+  var y = floor(rect.midY - heights.reduce(0, +) / 2)
+  for (line, height) in zip(lines, heights) {
+    let x = centered ? rect.midX - line.size(withAttributes: attrs).width / 2 : rect.minX
+    line.draw(at: CGPoint(x: x, y: y), withAttributes: attrs)
+    y += height
+  }
+}
+
 func headline(
   _ string: String, _ rect: CGRect, _ size: Double, _ color: NSColor,
   _ align: NSTextAlignment = .left
@@ -151,7 +186,7 @@ final class WhalePage: NSView {
         ? "LV. \(w.level)   /   " + stageName(w.stage, w.species).uppercased() : tr("WHALE ODYSSEY", "고래의 여정"),
       20, 19,
       11, .bold, rgb(0x8df2df))
-    headline(
+    drawSwimmerName(
       app.growing || paused ? w.name : tr("Meet your calf", "아기 고래와 첫 만남"),
       CGRect(x: 19, y: 38, width: 188, height: 37), 24,
       .white)
@@ -329,7 +364,7 @@ final class WhaleCard: NSView {
       let offset = Double(i) - Double(friends.count - 1) * 0.5
       drawIcon(buddyIcon(id), CGPoint(x: 240 + 54 * offset, y: 207 + 4 * sin(1.4 * offset)), 44)
     }
-    headline(w.name, CGRect(x: 24, y: 232, width: 432, height: 48), 34, .white, .center)
+    drawSwimmerName(w.name, CGRect(x: 24, y: 232, width: 432, height: 48), 34, .white, centered: true)
     headline(
       "Lv. \(w.level)  ·  \(stageName(w.stage, w.species))  ·  \(seaName(w.route)) \(speciesName(w.species))",
       CGRect(x: 10, y: 280, width: 460, height: 32), 16, rgb(0x87f2df), .center)

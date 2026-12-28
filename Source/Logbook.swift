@@ -31,7 +31,7 @@ final class LifeScene: NSView {
           "미리보기   /   Lv. \(Journey.milestones[stage])")
         : "LV. \(w.level)   /   " + stageName(w.stage, w.species).uppercased(), 24, 19, 11, .bold,
       rgb(0x80eeda))
-    headline(title, CGRect(x: 22, y: 38, width: 258, height: 36), 26, .white)
+    drawSwimmerName(title, CGRect(x: 22, y: 38, width: 258, height: 36), 26, .white)
     caption(
       tr("\(seaName(route)) theme", "\(seaName(route)) 테마") + "  ·  " + speciesName(kind), 24, 76,
       13, .medium, rgb(0xd4efff))

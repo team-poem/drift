@@ -88,7 +88,7 @@ extension MenuSheet {
   func marketControls() {
     let c = j.marketContext
     shopTabs()
-    link(tr("\(number(j.pearls)) pearls", "진주 \(number(j.pearls))개")) { $0.open(.tokens) }
+    pearlBalance()
     let style = (1...4).contains(marketPage)
     if style || (5...6).contains(marketPage) {
       let names =

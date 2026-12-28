@@ -77,8 +77,7 @@ extension MenuSheet {
     let name = app.growing ? w.name : speciesName(app.kind)
     let lead = 21.0
     let labelWidth = 156.0
-    let nameSize = measure(name, 20) <= labelWidth ? 20.0 : 17.0
-    line(name, 20, app.growing ? 24 : 33, nameSize, .bold, .white, 0, labelWidth)
+    drawSwimmerName(name, CGRect(x: 20, y: app.growing ? 4 : 13, width: 170, height: 35), 20, .white)
     if app.growing {
       let level = "Lv. \(w.level)"
       let badgeWidth = ceil(measure(level, 12)) + 16
@@ -122,10 +121,14 @@ extension MenuSheet {
     }
     divider(223)
     if !limits.isEmpty {
-      for (i, entry) in limits.prefix(2).enumerated() {
-        let (name, values) = entry
-        let x = limits.count == 1 ? 298.0 : (limits.count > 2 ? 177 : 198) + Double(i) * 100
-        line(name + " " + String(values[0].left) + "%", x, 249, 12.5, .semibold, teal, 1, 98)
+      let labels = limits.prefix(2).map { "\($0.0) \($0.1[0].left)%" }
+      var end = limits.count > 2 ? 277.0 : 298.0
+      let available = end - lead - measure(tr("AI left", "남은 한도"), 13) - 14
+      let size = labels.reduce(0.0) { $0 + ceil(measure($1, 12.5)) + 12 } > available ? 11.5 : 12.5
+      for label in labels.reversed() {
+        let width = ceil(measure(label, size)) + 1
+        line(label, end, 249, size, .semibold, teal, 1, width)
+        end -= width + 11
       }
       if limits.count > 2 { line("+\(limits.count-2)", 306, 249, 12, .bold, teal, 1, 27) }
     } else if app.growing && (!app.sources.isEmpty || j.newToday > 0) {
