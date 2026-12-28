@@ -514,12 +514,16 @@ bool State::load(const fs::path &folder) {
             s.nearby = integer(j.at("nearby"), 2);
             s.typing = integer(j.at("typing"), 2);
             s.afterCross = integer(j.at("afterCross"), 4);
-            s.reading = integer(j.at("reading"), 5);
+            s.reading = integer(j.at("reading"), 6);
+            if (j.contains("quotaSync")) s.syncMask = integer(j["quotaSync"], 63);
+            if (j.contains("sharedIcon")) s.sharedIcon = j.at("sharedIcon").get<bool>();
             s.counter = integer(j.at("counter"), 5);
             if (!j.contains("pins") && s.counter == 1) s.counter = 5;
+            if (!j.contains("quotaSync") && s.counter == 5 && (s.reading == 1 || s.reading == 2))
+                s.reading = 6;
             if (j.contains("pins") && j["pins"].is_array()) {
                 for (const auto &v : j["pins"]) {
-                    if (!v.is_number_integer() || v < 0 || v > 6) continue;
+                    if (!v.is_number_integer() || v < 0 || v >= brandCount) continue;
                     int i = v.get<int>();
                     if (s.pins.empty() || s.pins.front() != i) s.pins.push_back(i);
                     if (s.pins.size() == 2) break;
@@ -654,6 +658,8 @@ bool State::save(const fs::path &folder) {
                   {"typing", typing},
                   {"afterCross", afterCross},
                   {"reading", reading},
+                  {"quotaSync", syncMask},
+                  {"sharedIcon", sharedIcon},
                   {"counter", counter},
                   {"pins", pins},
                   {"corner", corner},

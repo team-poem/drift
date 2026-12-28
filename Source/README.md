@@ -127,7 +127,9 @@ Press Control-C to stop. Each line groups a burst of notifications. For example,
 
 ## Customize the menu bar
 
-Open **Settings → Menu bar**. Choose a **System reading**, toggle **Whale level**, and choose what to show under **AI display**. **Limits left** shows the shortest active window for each supported tool. The menu bar shows one tool on a single line or stacks two beside your level. By default it picks the two lowest remaining percentages and shows how many more tools have data. **Pin AI tools** gives up to two tools priority in the order you choose. Select a checked tool to unpin it or choose **Auto** to clear both. Hover over the whale to see reset times. Click the AI row on the dashboard and select **Limits** to compare windows. When there’s no recent limit data, Drift shows your system reading. [Connect a source](AIUsage.md#remaining-limits-on-macos).
+Open **Settings → Menu bar**. With **Limits left** and **RAM + CPU** selected, the top row shows each tool’s icon and the percentage left in its shortest active window. The bottom row shows RAM and CPU usage. If no tool reports a current limit, RAM and CPU each get their own row. Hover over the whale to see your level and reset times.
+
+Drift shows up to two tools, prioritizing recent activity. **Pin AI tools** gives up to two tools priority in the order you choose. Select a checked tool to unpin it or choose **Auto** to clear both. Click the AI row on the dashboard and select **Limits** to compare windows. [Connect a source](AIUsage.md#remaining-limits-on-macos).
 
 **Today with live updates** briefly shows the tool and the number of new tokens. With **Whale level** on, you’ll also see the XP you earned. **Last 60 seconds** rolls forward each second. **Since launch** resets when you quit the app.
 

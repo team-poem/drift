@@ -195,6 +195,67 @@ void readingTests() {
     assert(obscures(box, input.sample, {-120, 100, 368, 476}));
     assert(whaleSong().size() == 88244);
 }
+void quotaTests() {
+    using Json = nlohmann::json;
+    auto reset = std::time(nullptr) + 4000;
+    Json q = {{"unlimited", false},
+              {"entitlement", 350},
+              {"percent_remaining", 84.6},
+              {"quota_reset_at", reset}};
+    Json gh;
+    gh["quota_snapshots"]["chat"] = q;
+    auto chat = parseQuota(0, gh.dump()).report.windows[0];
+    assert(chat.minutes == -2 && chat.left == 84);
+    gh["quota_snapshots"]["chat"]["unlimited"] = true;
+    assert(!parseQuota(0, gh.dump()).report.recorded);
+    auto t = std::time_t(reset);
+    char date[48];
+    std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&t));
+    Json grok = {{"status", "ok"},
+                 {"partialFailure", nullptr},
+                 {"period", "weekly"},
+                 {"usedPercent", 24.7},
+                 {"resetsAt", date}};
+    auto weekly = parseQuota(1, grok.dump()).report.windows[0];
+    assert(weekly.minutes == 10080 && weekly.left == 75 && weekly.reset == reset);
+    grok["partialFailure"] = true;
+    assert(!parseQuota(1, grok.dump()).report.recorded);
+    assert(parseQuota(2, R"({"balance_infos":[{"currency":"USD","total_balance":"2.00"}]})").balance ==
+           "USD 2.00");
+    auto windows = Json::array(
+        {Json::array({300, 0, reset}), Json::array({10080, 91, reset}), Json::array({-5, 100, reset})});
+    assert(parseQuota(5, windows.dump()).report.windows[2].left == 100);
+    assert(!parseQuota(4, "[[300,88,123]]").report.recorded);
+    assert(!parseQuota(3, "<html>").report.recorded);
+    Sandbox h;
+    State s;
+    s.midnight();
+    s.begin();
+    s.sources = 16;
+    s.pins = {10, 7};
+    s.syncMask = 3;
+    s.sharedIcon = true;
+    assert(s.save(h.dir));
+    State restored;
+    assert(restored.load(h.dir) && restored.pins == s.pins && restored.syncMask == 3 &&
+           restored.sharedIcon);
+    for (int i = 7; i < brandCount; i++)
+        assert(!recordLimit(
+            {"--record-limit", brands[i], "300", std::to_string(i), std::to_string(reset)}, h.dir));
+    App app(h.dir, h.dir, false, h);
+    for (int k = 0; k < 250 && app.tooltip().find("+21") == std::string::npos; ++k)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    assert(app.tooltip().find("Qwen 10%  ChatGPT 7%  +21") != std::string::npos);
+    assert(hasLabel(app.readings(), "10%") && hasLabel(app.readings(), "7%"));
+    app.choose(TokensPage);
+    checkPanel(app.panel());
+    assert(hasLabel(app.panel(), "10%"));
+    app.choose(LimitNext);
+    checkPanel(app.panel());
+    assert(!hasLabel(app.panel(), "10%"));
+    app.choose(LimitPrev);
+    assert(hasLabel(app.panel(), "10%"));
+}
 void limitRoutes() {
     Sandbox h;
     State state;
@@ -207,10 +268,10 @@ void limitRoutes() {
              {"claude", "97"}, {"other", "44"}, {"cursor", "7"}, {"gemini", "0"}})
         assert(recordLimit({"--record-limit", name, "300", pct, reset}, h.dir) == 0);
     App app(h.dir, h.dir, false, h);
-    for (int i = 0; i < 250 && !hasLabel(app.readings(), "+2"); ++i)
+    for (int i = 0; i < 250 && app.tooltip().find("+2") == std::string::npos; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    assert(hasLabel(app.readings(), "+2"));
-    assert(app.tooltip().find("Gemini 0%  Cursor 7%  +2") != std::string::npos);
+    assert(!hasLabel(app.readings(), "+2"));
+    assert(app.tooltip().find("  +2") != std::string::npos);
     app.choose(TokensPage);
     checkPanel(app.panel());
     assert(hasLabel(app.panel(), "97%") && hasLabel(app.panel(), "44%"));
@@ -220,7 +281,7 @@ void limitRoutes() {
     State loaded;
     assert(loaded.load(h.dir) && loaded.pins == std::vector<int>({0, 4}));
     app.choose(AutoPins);
-    assert(hasLabel(app.readings(), "Cursor"));
+    assert(app.readings().background.w < 180);
 }
 void desktopRoutes() {
     struct MockHost : Sandbox {
@@ -240,7 +301,7 @@ void desktopRoutes() {
     app.input({350, 300});
     app.metrics({.42, .63, 1000, 9000, 16});
     app.tick(.02);
-    assert(hasLabel(app.readings(), "CPU 42%") && hasLabel(app.readings(), "Lv.50"));
+    assert(hasLabel(app.readings(), "CPU 42%") && hasLabel(app.readings(), "RAM 63%"));
     assert(app.panel().hit(260, 56) == ProfilePage);
     auto press = [&](int id) {
         auto &panel = app.panel();
@@ -261,6 +322,8 @@ void desktopRoutes() {
     press(BarReading);
     assert(hasLabel(app.readings(), "RAM 63%"));
     press(PinMenu);
+    press(PinNext);
+    press(PinPrev);
     press(PinID);
     press(PinID + 1);
     press(AutoPins);
@@ -287,6 +350,10 @@ void desktopRoutes() {
         assert(std::any_of(tools.buttons.begin(), tools.buttons.end(),
                            [i](auto &button) { return button.id == SourceID + i; }));
     assert(mealSource(4999, Counts{0, 0, 0, 0, 0, 1, 0}, 5000, 32) == 32);
+    press(SyncMenu);
+    press(SharedIcon);
+    press(SyncNow);
+    press(Back);
     press(Bridge);
     press(Back);
     press(Back);
@@ -471,6 +538,7 @@ void updates() {
 } // namespace
 int main() {
     readingTests();
+    quotaTests();
     limitRoutes();
     desktopRoutes();
     rewards();

@@ -69,7 +69,8 @@ struct HttpHandle {
     }
 };
 
-bool fetch(const std::string &host, const std::string &path, Response &out) {
+bool fetch(const std::string &host, const std::string &path, Response &out,
+           const std::string &key = {}) {
     using namespace std::chrono;
     auto deadline = steady_clock::now() + seconds(out.limit == update::payloadLimit ? 60 : 8);
     HttpHandle session{WinHttpOpen(DRIFT_AGENT_W, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME,
@@ -82,10 +83,12 @@ bool fetch(const std::string &host, const std::string &path, Response &out) {
                                           WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                           WINHTTP_FLAG_SECURE)};
     auto h = request.value;
+    std::wstring auth = L"Authorization: Bearer " + std::wstring(key.begin(), key.end());
     DWORD disable =
         WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_COOKIES;
     if (!h || !WinHttpSetOption(h, WINHTTP_OPTION_DISABLE_FEATURE, &disable, sizeof(disable)) ||
-        !WinHttpSendRequest(h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpSendRequest(h, key.empty() ? nullptr : auth.c_str(),
+                            DWORD(key.empty() ? 0 : auth.size()), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(h, nullptr))
         return false;
     DWORD status = 0, bytes = sizeof(status);
@@ -127,7 +130,8 @@ std::size_t receive(char *data, std::size_t size, std::size_t count, void *conte
     }
 }
 
-bool fetch(const std::string &host, const std::string &path, Response &out) {
+bool fetch(const std::string &host, const std::string &path, Response &out,
+           const std::string &key = {}) {
     struct Library {
         CURLcode status = curl_global_init(CURL_GLOBAL_DEFAULT);
         ~Library() {
@@ -145,7 +149,9 @@ bool fetch(const std::string &host, const std::string &path, Response &out) {
         curl_easy_setopt(h, CURLOPT_USERAGENT, "Drift/" DRIFT_VERSION) != CURLE_OK ||
         curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L) != CURLE_OK ||
         curl_easy_setopt(h, CURLOPT_PROXY, "") != CURLE_OK ||
-        curl_easy_setopt(h, CURLOPT_HTTPAUTH, long(CURLAUTH_NONE)) != CURLE_OK ||
+        curl_easy_setopt(h, CURLOPT_HTTPAUTH, long(key.empty() ? CURLAUTH_NONE : CURLAUTH_BEARER)) !=
+            CURLE_OK ||
+        (!key.empty() && curl_easy_setopt(h, CURLOPT_XOAUTH2_BEARER, key.c_str()) != CURLE_OK) ||
         curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L) != CURLE_OK ||
         curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, 3000L) != CURLE_OK ||
         curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, timeout) != CURLE_OK ||
@@ -163,7 +169,7 @@ bool fetch(const std::string &host, const std::string &path, Response &out) {
     return true;
 }
 #else
-bool fetch(const std::string &, const std::string &, Response &) {
+bool fetch(const std::string &, const std::string &, Response &, const std::string & = {}) {
     return false;
 }
 #endif
@@ -188,6 +194,18 @@ std::string checkManifest(const std::string &version) {
 }
 } // namespace
 
+std::string deepBalance() {
+    auto raw = std::getenv("DEEPSEEK_API_KEY");
+    if (!raw) return {};
+    std::string key(raw);
+    if (key.empty() || key.size() > 1024 ||
+        key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") !=
+            std::string::npos)
+        return {};
+    Response out{65536, {}, {}};
+    return fetch("api.deepseek.com", "/user/balance", out, key) && out.location.empty() ? out.body
+                                                                                        : std::string{};
+}
 namespace update {
 Release parseRelease(const std::string &body, const std::string &platform) {
     if (body.size() > metadataLimit) return {"error"};

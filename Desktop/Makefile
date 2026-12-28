@@ -7,7 +7,7 @@ CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread
 CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
 VERIFY = monocypher monocypher-ed25519
 UPDATE = updates update_install $(VERIFY)
-COMMON = app state motion play play_art draw ui readings usage sqlite3 $(UPDATE) pixels
+COMMON = sync app state motion play play_art draw ui readings usage sqlite3 $(UPDATE) pixels
 ifeq ($(PLATFORM),windows)
 CPPFLAGS += -D_USE_MATH_DEFINES
 PREFIX ?= x86_64-w64-mingw32-
@@ -16,14 +16,17 @@ CC = $(PREFIX)gcc
 APP = $(OUT)/Drift.exe
 TEST_SUFFIX = .exe
 TEST_LINK = -static -lwinhttp -lbcrypt -ladvapi32
-HOST = windows resource
+HOST = windows resource quota_view
+$(INCLUDE)/WebView2.h: webview.py
+	python3 webview.py $(INCLUDE)
+$(OUT)/quota_view.o $(OUT)/resource.o: $(INCLUDE)/WebView2.h
 LINK = -mwindows -municode -static -lgdi32 -luser32 -lshell32 -ladvapi32 -liphlpapi -lshcore -lwinhttp -lole32 -luuid -lcomdlg32 -lwindowscodecs -lbcrypt -lwinmm -lpsapi -lwtsapi32
 else
 APP = $(OUT)/drift
-HOST = linux
+HOST = linux quota_view
 TEST_LINK = $(LINK)
 LINK = $(shell pkg-config --libs gtk+-3.0 libcurl x11 xscrnsaver xrandr)
-$(OUT)/linux.o: CPPFLAGS += $(shell pkg-config --cflags gtk+-3.0) -Wno-deprecated-declarations
+$(OUT)/linux.o $(OUT)/quota_view.o: CPPFLAGS += $(shell pkg-config --cflags gtk+-3.0) -Wno-deprecated-declarations
 $(OUT)/update_install.o: CPPFLAGS += $(shell pkg-config --cflags glib-2.0)
 $(OUT)/updates.o: CPPFLAGS += $(shell pkg-config --cflags libcurl)
 endif
@@ -38,7 +41,7 @@ $(OUT)/drift_version.h: version.py ../Source/Info.plist | $(OUT)
 	python3 -B version.py > $@.tmp
 	mv $@.tmp $@
 $(OUT)/resource.o: windows.rc windows.manifest Drift.ico $(OUT)/drift_version.h | $(OUT)
-	$(PREFIX)windres -I$(OUT) windows.rc -O coff -o $@
+	$(PREFIX)windres -I$(OUT) -I$(INCLUDE) windows.rc -O coff -o $@
 $(OUT)/%.o: %.cpp $(OUT)/drift_version.h | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 $(addprefix $(OUT)/,$(addsuffix .o,$(VERIFY))): $(OUT)/%.o: $(INCLUDE)/%.c | $(OUT)

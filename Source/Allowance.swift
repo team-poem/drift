@@ -6,7 +6,16 @@ struct Allowance: Codable, Equatable {
     let minutes: Int
     let left: Int
     let reset: Date
+    var category: String? = nil
     var label: String {
+      switch category {
+      case "monthly": return tr("Monthly", "월간")
+      case "premium_interactions": return tr("Premium", "프리미엄")
+      case "chat": return tr("Chat", "채팅")
+      case "completions": return tr("Code", "자동완성")
+      default: break
+      }
+      if minutes == 0 { return tr("Plan", "플랜") }
       if minutes % 1440 == 0 { return "\(minutes/1440)" + tr("d", "일") }
       if minutes % 60 == 0 { return "\(minutes/60)" + tr("h", "시간") }
       return "\(minutes)" + tr("m", "분")
@@ -14,14 +23,19 @@ struct Allowance: Codable, Equatable {
   }
   let recorded: Date
   let windows: [Window]
+  var sharedPlan: Bool?
+  init(recorded: Date, windows: [Window]) {
+    self.recorded = recorded
+    self.windows = windows
+  }
   func live(at now: Date) -> [Window] {
     guard now.timeIntervalSince(recorded) >= -60, now.timeIntervalSince(recorded) < 3600 else {
       return []
     }
     return Array(
       windows.filter {
-        $0.reset > now && (0...100).contains($0.left) && (1...525600).contains($0.minutes)
-      }.prefix(2))
+        $0.reset > now && (0...100).contains($0.left) && (0...525600).contains($0.minutes)
+      }.prefix(3))
   }
   init?(_ limits: [String: Any], date: Date, claude: Bool = false) {
     if !claude, let id = limits["limit_id"] as? String, id != "codex" { return nil }
@@ -45,6 +59,12 @@ struct Allowance: Codable, Equatable {
           reset: Date(timeIntervalSince1970: reset.doubleValue)))
     }
     guard !result.isEmpty else { return nil }
+    if !claude, limits["limit_id"] as? String == "codex",
+      let plan = limits["plan_type"] as? String,
+      ["plus", "pro", "business"].contains(plan.lowercased())
+    {
+      sharedPlan = true
+    }
     windows = result.sorted { $0.minutes < $1.minutes }
     recorded = date
   }
@@ -76,9 +96,20 @@ extension Allowance {
     home.appendingPathComponent(
       "Library/Application Support/Drift/\(key(source).lowercased())-limits.json")
   }
+  static func reportFolder(_ home: URL) -> URL {
+    home.appendingPathComponent("Library/Application Support/Drift/limits", isDirectory: true)
+  }
+  static func read(_ file: URL) -> Allowance? {
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+      attrs[.type] as? FileAttributeType == .typeRegular, let bytes = attrs[.size] as? Int,
+      bytes < 4096, let data = try? Data(contentsOf: file), data.count < 4096
+    else { return nil }
+    return try? JSONDecoder().decode(Allowance.self, from: data)
+  }
   static func record(_ args: [String], home: URL, now: Date = Date()) throws {
     guard args.count == 4,
-      let source = AIUsage.providers.first(where: { key($0).lowercased() == args[0].lowercased() }),
+      let source = AIUsage.providers.first(where: { key($0).lowercased() == args[0].lowercased() })
+        ?? AIIcon.reportName(args[0]),
       source != "Codex",
       let minutes = Int(args[1]), let left = Int(args[2]), (0...100).contains(left),
       let reset = Int(args[3]),
@@ -86,7 +117,9 @@ extension Allowance {
         ["primary": ["used_percent": 100 - left, "window_minutes": minutes, "resets_at": reset]],
         date: now)
     else { throw UsageBridge.BridgeError.invalidArguments }
-    let url = file(home, source)
+    let url =
+      AIIcon.additional.contains(source)
+      ? reportFolder(home).appendingPathComponent(source + ".json") : file(home, source)
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try JSONEncoder().encode(value).write(to: url, options: .atomic)
@@ -94,17 +127,26 @@ extension Allowance {
 }
 
 extension SwiftWhale {
+  var quotaProviders: [String] {
+    let extras = Set(usage["Other"]?.reports.keys.map { $0 } ?? []).union(quotaSync.reports.keys)
+    return AIUsage.providers + extras.subtracting(AIUsage.providers).sorted()
+  }
   var pins: [String] {
     get {
       Array(
-        (prefs.stringArray(forKey: "quotaPins") ?? []).filter { AIUsage.providers.contains($0) }
-          .prefix(2))
+        (prefs.stringArray(forKey: "quotaPins") ?? []).filter {
+          (AIUsage.providers.contains($0) || AIIcon.additional.contains($0))
+        }
+        .prefix(2))
     }
     set {
       var seen = Set<String>()
       prefs.set(
         Array(
-          newValue.filter { AIUsage.providers.contains($0) && seen.insert($0).inserted }.prefix(2)),
+          newValue.filter {
+            (AIUsage.providers.contains($0) || AIIcon.additional.contains($0))
+              && seen.insert($0).inserted
+          }.prefix(2)),
         forKey: "quotaPins")
     }
   }
@@ -112,16 +154,48 @@ extension SwiftWhale {
     guard growing else { return [] }
     let date = Date()
     let pinned = pins
-    let valid: [(String, [Allowance.Window])] = AIUsage.providers.compactMap { key in
-      guard let values = usage[key]?.allowance?.live(at: date), !values.isEmpty else { return nil }
+    let synced = quotaSync.reports
+    func report(_ name: String) -> Allowance? {
+      let local = usage[name]?.allowance ?? usage["Other"]?.reports[name]
+      if let local, !local.live(at: date).isEmpty { return local }
+      return synced[name]
+    }
+    var activity = [String: Date]()
+    let valid: [(String, [Allowance.Window])] = quotaProviders.compactMap { key in
+      guard let snapshot = report(key) else { return nil }
+      let values = snapshot.live(at: date)
+      guard !values.isEmpty else { return nil }
+      // Polling a remote plan is not activity in that tool.
+      activity[key] =
+        pulse.lastUsed[key] ?? (synced[key] == snapshot ? .distantPast : snapshot.recorded)
       return (key, values)
     }
     return valid.sorted { a, b in
       let i = pinned.firstIndex(of: a.0) ?? 2
       let j = pinned.firstIndex(of: b.0) ?? 2
       if i != j { return i < j }
-      if a.1[0].left != b.1[0].left { return a.1[0].left < b.1[0].left }
+      let first = activity[a.0] ?? .distantPast
+      let second = activity[b.0] ?? .distantPast
+      if first != second { return first > second }
       return a.0 < b.0
     }.map { (Allowance.key($0.0), $0.1) }
+  }
+}
+
+extension SwiftWhale {
+  var codexSharesPlan: Bool {
+    guard usage["Other"]?.reports["ChatGPT"]?.live(at: Date()).isEmpty != false else {
+      return false
+    }
+    if prefs.bool(forKey: "sharedChatGPT") { return true }
+    guard let report = usage["Codex"]?.allowance else { return false }
+    return report.sharedPlan == true && !report.live(at: Date()).isEmpty
+  }
+  // The same plan can have a shared window. Never add the Codex reading as a second quota.
+  func quotaDisplayName(_ name: String) -> String {
+    guard name == "Codex", prefs.bool(forKey: "sharedChatGPT"),
+      usage["Other"]?.reports["ChatGPT"]?.live(at: Date()).isEmpty != false
+    else { return name }
+    return "ChatGPT"
   }
 }

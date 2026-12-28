@@ -1,46 +1,50 @@
 import AppKit
 
-// A single template keeps the status item legible over both light and dark backgrounds.
-// Reuse the twelve tail frames until a reading or the swimmer changes.
+// Keep the same width across percentage changes. The template follows menu bar contrast.
 struct QuotaStack {
-  let level: String
   let rows: [(String, String)]
-  let start: CGFloat
-  let extra: Int
-  let width: CGFloat
-  static let nameFont = NSFont.systemFont(ofSize: 10, weight: .medium)
-  static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
-  static let levelFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-  init(level: String, rows: [(String, String)], extra: Int = 0) {
-    self.extra = extra
-    self.level = level
-    self.rows = rows
-    start =
-      level.isEmpty ? 28 : 35 + ceil(level.size(withAttributes: [.font: Self.levelFont]).width)
-    let names = rows.map { $0.0.size(withAttributes: [.font: Self.nameFont]).width }.max() ?? 0
-    width =
-      (extra > 0 ? 21 : 0) + start + ceil(names) + 5
-      + ceil("100%".size(withAttributes: [.font: Self.valueFont]).width)
+  let readings: [(String, String)]
+  static func narrow(_ font: NSFont) -> NSFont {
+    NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(.condensed), size: font.pointSize)
+      ?? font
   }
+  static let label = narrow(NSFont.systemFont(ofSize: 9, weight: .semibold))
+  static let number = narrow(NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .bold))
+  static let quota = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
+  static func size(_ text: String, _ font: NSFont) -> CGFloat {
+    ceil(text.size(withAttributes: [.font: font]).width)
+  }
+  static let slot = max(12 + size("100%", quota), size("RAM", label) + 2 + size("100%", number))
+  var columns: Int { rows.isEmpty ? 1 : max(rows.count, readings.count) }
+  var width: CGFloat { 27 + Self.slot * CGFloat(columns) + (columns == 2 ? 5 : 0) }
+
   func frame(_ whale: NSImage) -> NSImage {
     let image = NSImage(size: .init(width: width, height: 20), flipped: true) { _ in
       whale.draw(
         in: .init(x: 0, y: 1, width: 24, height: 18), from: .zero, operation: .sourceOver,
         fraction: 1, respectFlipped: true, hints: nil)
-      func draw(_ text: String, _ x: CGFloat, _ y: CGFloat, _ font: NSFont, right: Bool = false) {
-        let attributes: [NSAttributedString.Key: Any] = [
-          .font: font, .foregroundColor: NSColor.black,
-        ]
-        let left = right ? floor(x - text.size(withAttributes: attributes).width) : x
-        text.draw(at: .init(x: left, y: y), withAttributes: attributes)
+      func draw(_ text: String, _ x: CGFloat, _ y: CGFloat, _ font: NSFont) {
+        text.draw(
+          at: .init(x: x, y: y), withAttributes: [.font: font, .foregroundColor: NSColor.black])
       }
-      draw(level, 27, 2, Self.levelFont)
-      for (index, row) in rows.enumerated() {
-        let top = CGFloat(index * 10) - 1
-        draw(row.0, start, top, Self.nameFont)
-        draw(row.1, width - (extra > 0 ? 21 : 0), top, Self.valueFont, right: true)
+      func center(_ i: Int, _ count: Int) -> CGFloat {
+        count == 1 ? (27 + width) / 2 : 27 + Self.slot / 2 + CGFloat(i) * (Self.slot + 5)
       }
-      if extra > 0 { draw("+\(extra)", width, 3, Self.levelFont, right: true) }
+      for (i, row) in rows.enumerated() {
+        let x = floor(center(i, rows.count) - (12 + Self.size(row.1, Self.quota)) / 2)
+        let y: CGFloat = readings.isEmpty ? 5 : 0
+        AIIcon.draw(row.0, in: CGRect(x: x - 0.5, y: y, width: 11, height: 11))
+        draw(row.1, x + 12, y - 1, Self.quota)
+      }
+      for (i, item) in readings.enumerated() {
+        let stacked = rows.isEmpty && readings.count == 2
+        let mid = center(i, stacked ? 1 : readings.count)
+        let y: CGFloat = stacked ? CGFloat(i * 10) : rows.isEmpty ? 5 : 10
+        let labelWidth = Self.size(item.0, Self.label)
+        let x = floor(mid - (labelWidth + 2 + Self.size(item.1, Self.number)) / 2)
+        draw(item.0, x, y, Self.label)
+        draw(item.1, x + labelWidth + 2, y - 0.5, Self.number)
+      }
       return true
     }
     image.isTemplate = true
@@ -99,12 +103,13 @@ extension SwiftWhale {
     let t = now()
     let limits = quotas
     let hasTokens = growing && tokenDisplay < 3 && !usage.isEmpty
-    let showLimits = tokenDisplay == 4 && !limits.isEmpty
+    let compact = tokenDisplay == 4
+    let cpu = lastCPUValid ? percent : "–"
     var parts = [String]()
     var width = 31.0
     var hint = ""
     if growing && levelVisible {
-      parts.append("Lv.\(journey.whale.level)")
+      if !compact { parts.append("Lv.\(journey.whale.level)") }
       width += 48
       hint = levelSummary + "\n"
       if let gain = rewards.visible(at: t) {
@@ -136,16 +141,18 @@ extension SwiftWhale {
       if deadline > 0 || finished > t {
         parts.append(deadline > 0 ? clockText : "✓")
         width += 48
-      } else if showLimits {
-        let rows = limits.prefix(2).map { name, windows in
-          let w = windows[0]
-          return (name + (w.minutes == 300 ? "" : " " + w.label), "\(w.left)%")
+      } else if compact && (!limits.isEmpty || (showNumber && metric <= 1)) {
+        let rows = limits.prefix(2).map { (quotaDisplayName($0.0), "\($0.1[0].left)%") }
+        var readings = [(String, String)]()
+        if showNumber && metric <= 1 {
+          if pairedReadings || metric == 1 {
+            let ram = memoryUsed().map { 100 * $0 / Double(ProcessInfo.processInfo.physicalMemory) }
+            readings.append(("RAM", ram.map { String(format: "%.0f%%", min(100, $0)) } ?? "–"))
+          }
+          if pairedReadings || metric == 0 { readings.append(("CPU", cpu)) }
         }
-        if rows.count == 2 {
-          stack = QuotaStack(level: parts.first ?? "", rows: rows, extra: max(0, limits.count - 2))
-        }
-        parts += rows.map { $0.0 + " " + $0.1 }
-        if limits.count > 2 { parts.append("+\(limits.count-2)") }
+        stack = QuotaStack(rows: rows, readings: readings)
+        parts = (rows + readings).map { $0.0 + " " + $0.1 }
       } else if showNumber {
         switch metric {
         case 1:
@@ -201,13 +208,14 @@ extension SwiftWhale {
     }
     for (name, windows) in limits {
       hint +=
-        name + "   "
+        (name == "Codex" && codexSharesPlan ? "ChatGPT / Codex" : name) + "   "
         + windows.map { w in
           let time = DateFormatter.localizedString(
             from: w.reset, dateStyle: .short, timeStyle: .short)
           return w.label + " " + String(w.left) + tr("% · resets ", "% · 초기화 ") + time
         }.joined(separator: "   ") + "\n"
     }
+    if let balance = quotaSync.balance { hint += "DeepSeek   " + balance + "\n" }
     if let version = updates.noticeVersion {
       if updates.manualVersion != nil {
         hint = tr("Drift \(version) available on GitHub\n", "GitHub에 Drift \(version) 출시\n") + hint
@@ -234,6 +242,9 @@ extension SwiftWhale {
     popover?.close()
     m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
   }
+  var pairedReadings: Bool {
+    tokenDisplay == 4 && metric <= 1 && !prefs.bool(forKey: "singleReading")
+  }
   var barGroups: [(name: String, tag: Int, options: [String], selected: Int)] {
     [
       (
@@ -241,7 +252,7 @@ extension SwiftWhale {
         [
           tr("CPU usage", "CPU 사용량"), tr("Memory usage", "메모리 사용량"), tr("Download rate", "다운로드 속도"),
           tr("Upload rate", "업로드 속도"), tr("Off", "끔"),
-        ], showNumber ? metric : 4
+        ] + (tokenDisplay == 4 ? ["RAM + CPU"] : []), showNumber ? (pairedReadings ? 5 : metric) : 4
       ),
       (
         tr("AI in the menu bar", "메뉴 막대의 AI 정보"), 20,
@@ -267,7 +278,10 @@ extension SwiftWhale {
       i.tag = tag
       i.state = on ? .on : .off
     }
-    choice(tr("Show level while growing", "성장 중 레벨 표시"), 0, levelVisible)
+    choice(
+      tokenDisplay == 4
+        ? tr("Level in tooltip", "툴팁에 레벨 표시") : tr("Show level while growing", "성장 중 레벨 표시"), 0,
+      levelVisible)
     choice(tr("Show XP above swimmer", "고래 위에 XP 표시"), 41, showGains)
     func group(_ s: String) {
       m.addItem(.separator())
@@ -295,7 +309,12 @@ extension SwiftWhale {
   func changeBar(_ n: Int) {
     switch n {
     case 0: prefs.set(levelVisible, forKey: "hideLevel")
+    case 15:
+      prefs.set(true, forKey: "number")
+      prefs.set(false, forKey: "singleReading")
+      if metric > 1 { prefs.set(0, forKey: "metric") }
     case 10...14:
+      if tokenDisplay == 4 && n <= 11 { prefs.set(true, forKey: "singleReading") }
       prefs.set(n != 14, forKey: "number")
       if n != 14 { prefs.set(n - 10, forKey: "metric") }
     case 20...24: prefs.set(n - 20, forKey: "tokenDisplay")

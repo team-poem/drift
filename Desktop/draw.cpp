@@ -2,6 +2,15 @@
 #include <cstdio>
 #include <string_view>
 namespace drift {
+#include "logos.inc"
+void drawLogo(Image &im, int i, int x, int y, Color tint) {
+    static_assert(std::size(marks) == brandCount);
+    if (i < 0 || i >= brandCount || x < 0 || y < 0 || x + 14 > im.w || y + 14 > im.h) return;
+    for (int j = 0; j < 196; ++j) {
+        auto &pixel = im.pixels[(y + j / 14) * im.w + x + j % 14];
+        pixel = 0xff000000 | blend(pixel, tint, marks[i][j] / 255.);
+    }
+}
 void Image::clear(int width, int height) {
     w = width;
     h = height;

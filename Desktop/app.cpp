@@ -12,6 +12,17 @@ App::Impl::Impl(fs::path path, fs::path home, bool korean, Host &owner)
     swim.makeIcon(s);
     lastCheck = 3600;
 }
+void App::Impl::pollLimits(bool force, int bit) {
+    if (host.testMode()) return;
+    int pending = sync.pending;
+    if (!s.grow) sync.pending = 0;
+    sync.poll(folder, s.grow ? (s.syncMask | sync.pending) : 0, force, bit);
+    int connected = pending & ~sync.pending & ~sync.failed;
+    if (s.grow && connected) {
+        s.syncMask |= connected;
+        save();
+    }
+}
 void App::Impl::checkDay() {
     int previous = s.today.date;
     s.midnight();
@@ -66,6 +77,7 @@ void App::Impl::step(double dt) {
     lastCheck += dt;
     msgTime -= dt;
     if (lastPoll >= 1) {
+        pollLimits();
         auto remainder = std::fmod(lastPoll, 1.);
         pulse.advance(lastPoll - remainder);
         lastPoll = remainder;
@@ -125,10 +137,12 @@ void App::Impl::show(Page dest) {
     pending = -1;
     msgTime = 0;
     if (dest == Page::Map) selected = s.region;
+    syncMenu = false;
+    limitPage = pinPage = 0;
     pinPicker = false;
     if (dest == Page::Shop && page != Page::Shop && page != Page::Tokens) fromShop = page;
     if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources)
-        showLimits = s.counter == 5 && !ranked(usage.limits()).empty();
+        showLimits = s.counter == 5 && !ranked(limits()).empty();
     if (dest == Page::Sources && page != Page::Bridge && page != Page::Sources) fromSources = page;
     if (dest == Page::HowTo && page != Page::HowTo) fromHelp = page;
     if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources) fromTokens = page;
@@ -148,16 +162,46 @@ void App::Impl::show(Page dest) {
 void App::Impl::act(int id) {
     checkDay();
     msgTime = 0;
+    if (page == Page::Sources) {
+        if (id == SyncMenu || (syncMenu && id == Back)) {
+            syncMenu = !syncMenu;
+            return;
+        }
+        if (syncMenu) {
+            if (id == SharedIcon)
+                s.sharedIcon = !s.sharedIcon;
+            else if (s.grow && (id == SyncNow || (id >= SyncID && id < SyncID + 6))) {
+                int bit = id == SyncNow ? 0 : 1 << (id - SyncID);
+                if (bit >= 8 && !(s.syncMask & bit))
+                    sync.pending ^= bit;
+                else
+                    s.syncMask ^= bit;
+                pollLimits(id == SyncNow, bit);
+            }
+            save();
+            return;
+        }
+    }
+    if (page == Page::Tokens && (id == LimitNext || id == LimitPrev)) {
+        limitPage += id == LimitNext ? 1 : -1;
+        return;
+    }
     if (page == Page::Bar) {
+        if (pinPicker && (id == PinNext || id == PinPrev)) {
+            pinPage = (pinPage + (id == PinNext ? 1 : 4)) % 5;
+            return;
+        }
         if (id == PinMenu) {
             pinPicker = true;
             return;
         }
         if (pinPicker && id == Back) {
+            syncMenu = false;
+            limitPage = pinPage = 0;
             pinPicker = false;
             return;
         }
-        if (pinPicker && (id == AutoPins || (id >= PinID && id < PinID + 7))) {
+        if (pinPicker && (id == AutoPins || (id >= PinID && id < PinID + brandCount))) {
             int i = id - PinID;
             auto pin = std::find(s.pins.begin(), s.pins.end(), i);
             if (id == AutoPins)
@@ -309,7 +353,7 @@ void App::Impl::act(int id) {
                 messageFor(t("No system monitor found.", "시스템 모니터를 찾지 못했습니다."));
             return;
         case BarReading:
-            s.reading = (s.reading + 1) % 6;
+            s.reading = s.reading == 6 ? 2 : s.reading == 5 ? 0 : s.reading == 1 ? 6 : s.reading + 1;
             break;
         case BarCounter:
             s.counter = (s.counter + 1) % 6;
@@ -657,10 +701,11 @@ std::string App::tooltip() const {
     auto line = "Drift   CPU " + std::to_string(int(p->stats.cpu * 100)) + "%   " +
                 p->t("Memory ", "메모리 ") + std::to_string(int(p->stats.memory * 100)) + "%";
     if (s.grow) {
-        auto limits = s.counter == 5 ? p->summary(p->usage.limits()) : "";
-        line += "\nLv. " + std::to_string(s.active().level()) + "   " +
+        auto limits = s.counter == 5 ? p->summary(p->limits()) : "";
+        line += (s.barLevel ? "\nLv. " + std::to_string(s.active().level()) + "   " : "\n") +
                 (limits.empty() ? compactTokens(s.today.fresh()) + p->t(" tokens", " 토큰") : limits);
     }
+    if (s.grow && p->sync.ok(2)) line += "\nDeepSeek " + p->sync.balance();
     if (p->timer > 0)
         line += "   " + std::to_string(int(std::ceil(p->timer / 60))) + p->t(" min", "분");
     if (!p->latest.empty() && p->latest != "error") line += "   ↑ " + p->latest;

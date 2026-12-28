@@ -70,7 +70,7 @@ Use a nonempty string for `id` and nonnegative integers for the counts. Omit `ca
 
 ## Privacy
 
-Local session logs can contain prompts and replies alongside token counts. Drift parses records on your Mac and discards the text. While monitoring, it keeps file positions, counters, and a bounded set of hashed message IDs in memory. It saves aggregate usage and whale progress locally. The bridge files hold the IDs, tool names, and counts your integration supplies. Keep prompts and API keys out of those files and command arguments. The monitor needs no API key and makes no network requests. If you prefer to keep Drift away from session files, enable only **Other tools** and have your integration write counts alone.
+Local session logs can contain prompts and replies alongside token counts. Drift parses records on your Mac and discards the text. While monitoring, it keeps file positions, counters, and a bounded set of hashed message IDs in memory. It saves aggregate usage and whale progress locally. The bridge files hold the IDs, tool names, and counts your integration supplies. Keep prompts and API keys out of those files and command arguments. Local token counting needs no API key and makes no network requests. Optional account checks use the separate settings below. If you prefer to keep Drift away from session files, enable only **Other tools** and have your integration write counts alone.
 
 ## Remaining limits on macOS
 
@@ -86,6 +86,20 @@ printf '%s' "$input" | /Applications/Drift.app/Contents/MacOS/Drift --claude-lim
 
 This optional command reads the status JSON locally. It writes only the report time, window durations, remaining percentages and reset times to `~/Library/Application Support/Drift/claude-limits.json`. Drift reads this file when Claude Code tracking is enabled. Remove the command to stop writing it. Drift never edits your Claude settings.
 
+## Auto limits on macOS
+
+Open **Settings → AI tools → Auto limits** while growth is on. Choose each source separately. A checkmark means you enabled it. Reopen the menu to see the result or choose **Refresh now**. Automatic checks run every five minutes while growth is on. They grant no XP. To stop checks, uncheck the source in **Auto limits**. The token switches on the main list are independent.
+
+- **Copilot** uses your current GitHub CLI login on github.com. Drift asks GitHub for Copilot usage via `gh api`. It shows the first finite allowance with a positive allocation, checking premium interactions, chat and completions in that order. The endpoint is internal and can change.
+- **Grok** uses the signed-in Grok CLI. Drift runs `grok usage --json` and looks for a measured percentage and a future reset. Drift looks for both CLIs in Homebrew, `/usr/local/bin`, `~/.local/bin` and the standard system directories.
+- **DeepSeek** checks [API balance](https://api-docs.deepseek.com/api/get-user-balance/) using `DEEPSEEK_API_KEY` from Drift’s process environment. A Finder launch may not inherit your shell environment. Drift sends that key only to api.deepseek.com and keeps the returned balance in memory. The tooltip and **Limits** show USD or CNY. There is no percentage on the menu bar.
+- **Cursor**, **Gemini app** and **Qwen Cloud** connect directly. Select one, sign in inside Drift, then click **Check limits**. Drift enables checks only after receiving a percentage and a future reset time. The window closes and Drift checks the account in the background. No separate monitor or bridge is required.
+  - Cursor shows included plan usage or the shared weekly pool when reported.
+  - Gemini shows the default account’s [web app limits](https://gemini.google.com/usage). Your Gemini CLI token counts and app limits can belong to different accounts.
+  - Qwen reads the [individual Token Plan](https://home.qwencloud.com/billing/subscription/token-plan-individual) for Qwen Cloud International. It can show five-hour, weekly and monthly windows.
+  - Drift uses its own WebKit sign-in session. It does not import login data from your browsers. Disconnecting removes that service’s session from Drift. To sign in again, turn the service off and select it again. If the provider blocks embedded sign-in, changes its dashboard or returns no usable quota, Drift cannot show a percentage.
+- **ChatGPT** shares [some plan limits with Codex](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits). Drift labels Plus, Pro and Business Codex snapshots as shared in the tooltip and **Limits**. Choose **Use ChatGPT icon for shared Codex plan** to display the ChatGPT logo on that single reading. Drift cannot see separate ChatGPT model limits or refresh a stale Codex log by itself.
+
 ## Send a limit report
 
 If your tool supplies a remaining percentage and reset time, your integration can run this command on each update. Use `/Applications/Drift.app/Contents/MacOS/Drift` on macOS, `Drift.exe` on Windows or `./drift` on Linux.
@@ -95,3 +109,12 @@ Drift --record-limit <tool> <window_minutes> <percent_remaining> <reset_epoch_se
 ```
 
 Use `claude`, `gemini`, `cursor`, `opencode`, `copilot` or `other`. Codex uses its own session records. Pass whole numbers for the duration in minutes, the percentage available (0–100) and the future reset time in Unix seconds. Each report replaces that tool’s previous windows. Enable the tool in **Settings → AI tools** to see it in **AI usage → Limits**. This command does not change token totals or XP.
+
+### Additional icons
+
+Turn on **Settings → AI tools → Other tools** to accept named reports from integrations. Use one of these names in place of `<tool>` in the command above.
+
+- ChatGPT, DeepSeek, Grok, Qwen, Mistral, Perplexity, Kimi, Llama, Z.ai, MiniMax, Doubao, Groq
+- Ollama, HuggingFace, Cohere, OpenRouter, Windsurf, Antigravity, Gemma, Kiro, Cline, Replit, Trae
+
+Names are case-insensitive. Drift accepts `openai` or `gpt` for ChatGPT, `xai` for Grok, `meta` for Llama, and `glm` or `zai` for Z.ai. Each service keeps a separate limit. Once a report arrives, you can pin the service in **Settings → Menu bar → Pin AI tools** on Mac or **Settings → Live readings → Pin tools** on Windows and Linux. The icons are bundled locally. Adding a report does not enable account checks. A Cursor or OpenCode quota keeps the tool’s own icon even if you switch models.

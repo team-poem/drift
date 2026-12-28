@@ -22,7 +22,9 @@ extension MenuSheet {
       control("metric\(i)", value, 10, 106.5 + 37 * Double(i), 324, 37, .hit) { $0.open(.system) }
     }
     control("tokens", MenuPage.tokens.title, 10, 224, 324, 50, .hit, detail: app.tokenSummary) {
-      $0.nav.showLimits = $0.app.tokenDisplay == 4 && !$0.app.quotas.isEmpty
+      $0.nav.showLimits =
+        $0.app.tokenDisplay == 4 && (!$0.app.quotas.isEmpty || $0.app.quotaSync.balance != nil)
+      $0.nav.limitPage = 0
       $0.open(.tokens)
     }
     let show = app.paused ? tr("Show", "보이기") : tr("Hide", "숨기기")
@@ -77,7 +79,8 @@ extension MenuSheet {
     let name = app.growing ? w.name : speciesName(app.kind)
     let lead = 21.0
     let labelWidth = 156.0
-    drawSwimmerName(name, CGRect(x: 20, y: app.growing ? 4 : 13, width: 170, height: 35), 20, .white)
+    drawSwimmerName(
+      name, CGRect(x: 20, y: app.growing ? 4 : 13, width: 170, height: 35), 20, .white)
     if app.growing {
       let level = "Lv. \(w.level)"
       let badgeWidth = ceil(measure(level, 12)) + 16
@@ -121,14 +124,19 @@ extension MenuSheet {
     }
     divider(223)
     if !limits.isEmpty {
-      let labels = limits.prefix(2).map { "\($0.0) \($0.1[0].left)%" }
-      var end = limits.count > 2 ? 277.0 : 298.0
+      var end = limits.count > 2 ? 272.0 : 298.0
       let available = end - lead - measure(tr("AI left", "남은 한도"), 13) - 14
-      let size = labels.reduce(0.0) { $0 + ceil(measure($1, 12.5)) + 12 } > available ? 11.5 : 12.5
-      for label in labels.reversed() {
-        let width = ceil(measure(label, size)) + 1
-        line(label, end, 249, size, .semibold, teal, 1, width)
-        end -= width + 11
+      let slot = (available - 8) / Double(min(limits.count, 2))
+      for (name, windows) in limits.prefix(2).reversed() {
+        let value = "\(windows[0].left)%"
+        let label = name + " " + value
+        let text = measure(label, 12) + 22 <= slot ? label : value
+        let width = ceil(measure(text, 12)) + 2
+        line(text, end, 249, 12, .semibold, teal, 1, width)
+        AIIcon.draw(
+          app.quotaDisplayName(name),
+          in: CGRect(x: end - width - 17, y: 242, width: 14, height: 14), tint: ink)
+        end -= width + 26
       }
       if limits.count > 2 { line("+\(limits.count-2)", 306, 249, 12, .bold, teal, 1, 27) }
     } else if app.growing && (!app.sources.isEmpty || j.newToday > 0) {
@@ -187,10 +195,26 @@ extension MenuSheet {
           highlight: nav.showLimits ? i == 3 : nav.period == i
         ) {
           $0.nav.showLimits = i == 3
+          $0.nav.limitPage = 0
           if i < 3 { $0.nav.period = i }
         }
       }
-      let extra = nav.showLimits ? max(0, quotaRows.count - 4) * 30 : 0
+      let count = nav.showLimits ? quotaRows.count : 0
+      let pages = max(1, (count + 7) / 8)
+      nav.limitPage = min(nav.limitPage, pages - 1)
+      let extra = max(0, min(count, 8) - 4) * 30 + (pages > 1 ? 34 : 0)
+      if pages > 1 {
+        for (id, title, x, delta) in [
+          ("prevLimit", tr("Previous", "이전"), 17.0, -1), ("nextLimit", tr("Next", "다음"), 231.0, 1),
+        ] {
+          control(
+            id, title, x, 206 + Double(extra), 96, 28, .button,
+            enabled: (0..<pages).contains(nav.limitPage + delta)
+          ) {
+            $0.nav.limitPage += delta
+          }
+        }
+      }
       setFrameSize(.init(width: 344, height: 332 + extra))
       if !nav.showLimits {
         control(
@@ -245,8 +269,20 @@ extension MenuSheet {
   var quotaRows: [(String, Allowance.Window?)] {
     let values = Dictionary(uniqueKeysWithValues: app.quotas)
     var rows = [(String, Allowance.Window?)]()
-    for key in AIUsage.providers where app.growing && app.sources.contains(key) {
+    let synced = app.quotaSync.reports
+    for key in AIUsage.providers
+    where app.growing
+      && (app.sources.contains(key) || synced[key] != nil
+        || (key == "Other" && synced.keys.contains(where: { AIIcon.additional.contains($0) })))
+    {
       let name = Allowance.key(key)
+      if key == "Other" {
+        let named = app.quotas.filter { AIIcon.additional.contains($0.0) }
+        for (brand, windows) in named {
+          for w in windows { rows.append((brand, w)) }
+        }
+        if !named.isEmpty && values[name] == nil { continue }
+      }
       if let windows = values[name] {
         for w in windows { rows.append((name, w)) }
       } else {
@@ -264,14 +300,23 @@ extension MenuSheet {
       let date = DateFormatter()
       date.dateFormat = "M/d HH:mm"
       let rows = quotaRows
-      for (name, window) in rows {
+      if rows.count > 8 {
+        line(
+          "\(nav.limitPage + 1) / \((rows.count + 7) / 8)", 172, bounds.height - 112, 12, .medium,
+          sub, 0.5)
+      }
+      for (name, window) in rows.dropFirst(nav.limitPage * 8).prefix(8) {
+        AIIcon.draw(
+          app.quotaDisplayName(name), in: CGRect(x: 20, y: y - 7, width: 14, height: 14), tint: ink)
         if let w = window {
-          line(name + "  " + w.label, 20, y, 12, .medium, ink, 0, 123)
+          let text =
+            name == "Codex" && app.codexSharesPlan ? "GPT/Codex  " + w.label : name + "  " + w.label
+          line(text, 39, y, measure(text, 12) > 104 ? 10.5 : 12, .medium, ink, 0, 104)
           meterBar(.init(x: 145, y: y - 2, width: 38, height: 5), Double(w.left) / 100, teal)
           line("\(w.left)%", 230, y, 13, .semibold, teal, 1)
           line(date.string(from: w.reset), 323, y, 11, .medium, sub, 1)
         } else {
-          line(name, 20, y, 12, .medium, ink)
+          line(name, 39, y, 12, .medium, ink)
           line(tr("Not reported", "정보 없음"), 323, y, 12, .medium, sub, 1)
         }
         y += 30
@@ -284,7 +329,8 @@ extension MenuSheet {
           196)
       }
       hint(
-        tr("Only limits reported in the last hour appear.", "최근 1시간 안에 도구가 알려 준 한도만 표시해요."),
+        app.quotaSync.balance.map { tr("DeepSeek balance · ", "DeepSeek 잔액 · ") + $0 }
+          ?? tr("Only limits reported in the last hour appear.", "최근 1시간 안에 도구가 알려 준 한도만 표시해요."),
         bounds.height - 68)
       return
     }
@@ -322,7 +368,8 @@ extension MenuSheet {
         app.usage[AIUsage.source(for: key, enabled: app.sources)]?.isWatching != true
         && data[key] == nil
       line(
-        missing ? tr("Unavailable", "사용 불가") : UsagePulse.compact(data[key] ?? 0), 323, y, 13, .semibold,
+        missing ? tr("Unavailable", "사용 불가") : UsagePulse.compact(data[key] ?? 0), 323, y, 13,
+        .semibold,
         missing ? sub : ink, 1, 158)
     }
     if keys.count > 4 { line(tr("Show all tools  ›", "도구 전체 보기  ›"), 21, 259, 12, .semibold, teal) }

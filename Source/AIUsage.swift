@@ -26,6 +26,7 @@ final class AIUsage {
 
   typealias Receive = (String, Int, Int) -> Void
   var allowance: Allowance?
+  var reports = [String: Allowance]()
   var onLinkChange: (() -> Void)?
   private(set) var link: UsageLink = .checking
   private var stream: FSEventStreamRef?
@@ -59,6 +60,13 @@ final class AIUsage {
       DispatchQueue.main.async { [weak self] in
         guard self?.generation == token else { return }
         receive(provider, fresh, cached)
+      }
+    }
+    reader.onReports = { [weak self] values in
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == token, self.reports != values else { return }
+        self.reports = values
+        self.onLinkChange?()
       }
     }
     reader.onQuota = { [weak self] value in
@@ -115,6 +123,7 @@ final class AIUsage {
   func stop() {
     generation += 1
     allowance = nil
+    reports.removeAll()
     fallback?.cancel()
     fallback = nil
     guard let stream else { return }
@@ -159,6 +168,9 @@ private struct CursorState {
 
 private final class Reader {
   var onQuota: ((Allowance?) -> Void)?
+  var onReports: (([String: Allowance]) -> Void)?
+  private var reportFolder: URL?
+  private var folderModified: Date?
   private var allowanceFile: URL?
   private var allowanceModified: Date?
   private var newest = Date.distantPast
@@ -220,6 +232,7 @@ private final class Reader {
   ) {
     if enabled.count == 1, let provider = enabled.first, provider != "Codex" {
       allowanceFile = Allowance.file(home, provider)
+      if provider == "Other" { reportFolder = Allowance.reportFolder(home) }
     }
     self.start = start
     self.receive = receive
@@ -391,16 +404,21 @@ private final class Reader {
         .contentModificationDate
       if modified != allowanceModified {
         allowanceModified = modified
-        if modified != nil,
-          let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
-          attrs[.type] as? FileAttributeType == .typeRegular, let bytes = attrs[.size] as? Int,
-          bytes < 4096,
-          let data = try? Data(contentsOf: file), data.count < 4096
-        {
-          onQuota?(try? JSONDecoder().decode(Allowance.self, from: data))
-        } else {
-          onQuota?(nil)
+        onQuota?(modified == nil ? nil : Allowance.read(file))
+      }
+    }
+    // Atomic report replacements change the directory timestamp. Avoid polling every brand.
+    if let folder = reportFolder {
+      let modified = try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+      if modified != folderModified {
+        folderModified = modified
+        var reports = [String: Allowance]()
+        if modified != nil {
+          for name in AIIcon.additional {
+            reports[name] = Allowance.read(folder.appendingPathComponent(name + ".json"))
+          }
         }
+        onReports?(reports)
       }
     }
     for (provider, store) in stores {
@@ -640,6 +658,18 @@ private final class Reader {
       precondition(
         limit?.live(at: now).first?.left == 55
           && limit?.live(at: now.addingTimeInterval(130)).isEmpty == true)
+      let other = Reader(home: sample, env: [:], enabled: ["Other"]) { _, _, _ in
+        preconditionFailure("A limit report cannot grant XP")
+      }
+      var reports = [String: Allowance]()
+      other.onReports = { reports = $0 }
+      for name in ["deepseek", "Qwen", "gpt", "Grok"] {
+        try! Allowance.record([name, "300", "73", String(resets)], home: sample, now: now)
+      }
+      other.poll()
+      precondition(reports.keys.sorted() == ["ChatGPT", "DeepSeek", "Grok", "Qwen"])
+      precondition(reports["DeepSeek"]?.live(at: now).first?.left == 73)
+      precondition((try? Allowance.record(["../gpt", "300", "12", String(resets)], home: sample)) == nil)
       let sampleClaude: [String: Any] = [
         "session_id": "private",
         "rate_limits": [

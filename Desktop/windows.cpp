@@ -17,6 +17,7 @@
 #include <shellscalingapi.h>
 
 #include "native.hpp"
+#include "sync.hpp"
 #include "updates.hpp"
 #include <commdlg.h>
 #include <wincodec.h>
@@ -995,6 +996,7 @@ int start(HINSTANCE module, const std::vector<std::string> &args, bool smoke) {
         return Desktop(module, true, temp.path / L"Drift", temp.path).run();
     }
     fs::path folder = specialFolder(CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE) / L"Drift";
+    if(args.size()==3 && args[0]=="--quota-view")return drift::quotaView(args,folder);
     bool show = args.size() == 1 && args[0] == "--show";
     if (!show) {
         int result = commandLine(args, folder);

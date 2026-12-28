@@ -2,6 +2,7 @@
 #include "state.hpp"
 #include "updates.hpp"
 #include "readings.hpp"
+#include "sync.hpp"
 #include "pixels.h"
 #include "play.hpp"
 #include <array>
@@ -179,7 +180,15 @@ enum {
     LimitTab = 770,
     PinMenu,
     AutoPins,
-    PinID = 780,
+    LimitNext,
+    LimitPrev,
+    SyncMenu,
+    SyncNow,
+    SharedIcon,
+    PinPrev,
+    PinNext,
+    SyncID = 850,
+    PinID = 900,
     Shelf = 800,
     Basics = 811,
     HatList,
@@ -287,10 +296,19 @@ inline bool updateDue(CheckReason reason, double elapsed, bool automatic, bool b
     return elapsed >= 3600;
 }
 
+void drawLogo(Image &, int, int, int, Color);
 struct App::Impl {
     fs::path folder;
     Host &host;
     Usage usage;
+    Sync sync;
+    void pollLimits(bool force = false, int bit = 0);
+    bool syncMenu = false;
+    int limitPage = 0, pinPage = 0;
+    Limits limits() const;
+    int logo(int i, const Limits &data) const {
+        return i == 1 && s.sharedIcon && data[1].shared ? 7 : i;
+    }
     State s;
     Stats stats;
     std::array<Stats, 60> history{};

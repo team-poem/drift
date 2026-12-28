@@ -11,6 +11,9 @@ extension MenuSheet {
     menu.autoenablesItems = false
     for (i, value) in values.enumerated() {
       let item = menu.addItem(withTitle: value, action: nil, keyEquivalent: "")
+      if id == "pin" {
+        item.image = AIIcon.image(value.hasPrefix("✓ ") ? String(value.dropFirst(2)) : value)
+      }
       item.state = i == selected ? .on : .off
       item.isEnabled = i < (available ?? values.count)
       item.tag = i
@@ -70,7 +73,9 @@ extension MenuSheet {
         $0.app.alignDisplays()
       }
       let metric =
-        app.showNumber ? ["CPU", tr("Memory", "메모리"), "↓", "↑"][app.metric] : onOff(false)
+        app.showNumber && app.pairedReadings
+        ? "RAM + CPU"
+        : app.showNumber ? ["CPU", tr("Memory", "메모리"), "↓", "↑"][app.metric] : onOff(false)
       let lane = Settings.choices.first(where: { $0.key == "lane" })!
       let path = local(lane.values[lane.tags.firstIndex(of: app.lane) ?? 0])
       let enabled = app.sources.count
@@ -80,7 +85,9 @@ extension MenuSheet {
         (.motion, "water.waves", path),
         (
           .bar, "menubar.rectangle",
-          metric + (app.levelVisible && app.growing ? tr(" · Level", " · 레벨") : "")
+          metric
+            + (app.tokenDisplay != 4 && app.levelVisible && app.growing
+              ? tr(" · Level", " · 레벨") : "")
         ),
         (.sources, "cpu", tools), (.languages, "globe", DriftLanguage.korean ? "한국어" : "English"),
         (.general, "switch.2", tr("Login · Updates", "로그인 · 업데이트")),
@@ -125,9 +132,9 @@ extension MenuSheet {
         names.isEmpty ? tr("Auto", "자동") : names.joined(separator: ", "), 135, 32,
         arrow: "chevron.down"
       ) { sheet in
-        let keys = pins + AIUsage.providers.filter { !pins.contains($0) }
+        let keys = pins + sheet.app.quotaProviders.filter { !pins.contains($0) }
         let options =
-          [tr("Automatic · lowest first", "자동 · 잔여율 낮은 순")]
+          [tr("Automatic · recent first", "자동 · 최근 사용 순")]
           + keys.map { (pins.contains($0) ? "✓ " : "") + Allowance.key($0) }
         sheet.pick("pin", options, pins.isEmpty ? 0 : -1, available: pins.count == 2 ? 3 : nil) {
           s, i in
@@ -149,7 +156,10 @@ extension MenuSheet {
           sheet.pick(key, group.options, group.selected) { $0.app.changeBar(group.tag + $1) }
         }
       }
-      barToggle("level", tr("Whale level", "고래 레벨"), app.levelVisible, 169, 0)
+      barToggle(
+        "level",
+        app.tokenDisplay == 4 ? tr("Level in tooltip", "툴팁에 레벨 표시") : tr("Whale level", "고래 레벨"),
+        app.levelVisible, 169, 0)
       barToggle("xp", tr("Show XP above whale", "고래 위에 XP 표시"), app.showGains, 203, 41)
       row("tail", tr("Animate tail", "꼬리 움직이기"), onOff(app.animate), 271, 32, arrow: "") {
         $0.app.changeSetting("animate", $0.app.animate ? 0 : 1)
@@ -160,6 +170,31 @@ extension MenuSheet {
     case .edit: editControls()
     case .general: generalControls()
     case .sources:
+      if app.growing {
+        link(tr("Auto limits", "한도 연동")) { sheet in
+          let tools = QuotaSource.allCases
+          let options =
+            tools.map { source in
+              (sheet.app.syncSelection.contains(source) ? "✓ " : "") + source.title + " · "
+                + sheet.app.quotaSync.description(source)
+            } + [
+              tr("Refresh now", "지금 새로고침"),
+              tr("Use ChatGPT icon for shared Codex plan", "Codex 공유 한도에 ChatGPT 아이콘 사용"),
+            ]
+          sheet.pick(
+            "link", options, sheet.app.prefs.bool(forKey: "sharedChatGPT") ? tools.count + 1 : -1
+          ) { s, index in
+            if index < tools.count {
+              s.app.toggleQuota(tools[index])
+            } else if index == tools.count {
+              s.app.quotaSync.refresh { [weak app = s.app] in app?.refreshJourney() }
+            } else {
+              s.app.prefs.set(!s.app.prefs.bool(forKey: "sharedChatGPT"), forKey: "sharedChatGPT")
+              s.app.refreshJourney()
+            }
+          }
+        }
+      }
       for (i, key) in AIUsage.providers.enumerated() {
         let on = app.sources.contains(key)
         let name = key == "Other" ? tr("Other tools", "기타 도구") : local(key)

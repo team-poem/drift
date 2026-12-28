@@ -15,6 +15,9 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var partnerIndex = -1, evolutionSurfaced = false, orbitTarget = CGPoint.zero
   var showHabitatLife = false, inputIdle = false, habitatEnabled = true
   var growing = false, pendingShow = false
+  let quotaSync = QuotaSync()
+  var quotaLogin: QuotaLogin?
+  var clearingAccounts = Set<QuotaAccount>()
   var usage = [String: AIUsage]()
   var pulse = UsagePulse()
   let bait = Bait()
@@ -182,6 +185,30 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   @objc func present(_ box: NSRect, alpha: Double) { render(box, alpha: alpha) }
 }
 #if DRIFT_TEST
+  if CommandLine.arguments.contains("--verify-quota-sessions") {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+    NSApp.finishLaunching()
+    Task { @MainActor in
+      await QuotaFixture.verify()
+      exit(0)
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(35))
+    exit(1)
+  }
+  if CommandLine.arguments.contains("--verify-copilot-limit") {
+    let verifier = SwiftWhale()
+    verifier.growing = true
+    verifier.quotaSync.configure([.github]) {
+      guard verifier.quotas.first?.0 == "Copilot" else { exit(1) }
+      verifier.quotaSync.configure([]) {}
+      precondition(verifier.quotas.isEmpty && verifier.pulse.session == 0)
+      print("Live Copilot quota appeared, then cleared on disconnect without awarding tokens.")
+      exit(0)
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(20))
+    exit(1)
+  }
   if CommandLine.arguments.contains("--verify-overlays") {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)

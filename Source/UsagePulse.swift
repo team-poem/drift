@@ -23,6 +23,7 @@ final class UsagePulse {
   private(set) var session = 0
   private(set) var sessionCached = 0
   private(set) var sessionByProvider = [String: Int]()
+  private(set) var lastUsed = [String: Date]()
   private(set) var recent = [Event]()
   var latest: Event? { recent.first }
 
@@ -56,6 +57,7 @@ final class UsagePulse {
     let date = clock()
     let tick = advance(date)
     let label = AIUsage.allProviders.contains(provider) ? provider : "Other"
+    lastUsed[label] = date
     let entry = Event(provider: label, fresh: fresh, cached: cached, date: date)
     if recent.count == 12 { recent.removeLast() }
     recent.insert(entry, at: 0)

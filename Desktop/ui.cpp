@@ -134,7 +134,7 @@ void App::Impl::paint(int hover) {
         title = t("Token details", "토큰 상세");
         break;
     case Page::Sources:
-        title = t("AI tools", "AI 도구");
+        title = syncMenu ? t("Auto limits", "한도 연동") : t("AI tools", "AI 도구");
         break;
     case Page::Breakdown:
         title = t("System details", "시스템 상세");
@@ -217,9 +217,18 @@ void App::Impl::paint(int hover) {
         reading(203, t("Memory", "메모리"), percent(stats.memory), 0x7bafff, MemoryPage, stats.memory);
         reading(251, t("Network", "네트워크"), "↓ " + rate(stats.down) + "   ↑ " + rate(stats.up), 0,
                 NetworkPage, -1);
-        if (auto line = summary(usage.limits()); s.counter == 5 && !line.empty()) {
+        if (auto data = limits(); s.counter == 5 && !ranked(data).empty()) {
             reading(299, t("AI limits", "AI 한도"), "", 0, TokensPage, -1);
-            c.text(line, 95, 299, 230, 46, 13, c.accent, true, 2);
+            auto list = ranked(data);
+            int x = list.size() > 2 ? 135 : list.size() == 2 ? 165 : 246;
+            for (int n = 0; n < std::min(2, int(list.size())); ++n, x += 80) {
+                int i = list[n];
+                drawLogo(c.im, logo(i, data), x, 315, c.ink);
+                c.text(to_string(data[i].windows[0].left) + "%", x + 18, 299, 52, 46, 14, c.accent,
+                       true);
+            }
+            if (list.size() > 2)
+                c.text("+" + to_string(list.size() - 2), x, 299, 33, 46, 12, c.hint, true);
         } else
             reading(299, t("Tokens today", "오늘 쓴 토큰"),
                     s.grow && (s.sources || s.today.fresh()) ? compactTokens(s.today.fresh())

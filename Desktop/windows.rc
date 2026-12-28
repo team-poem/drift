@@ -33,3 +33,5 @@ BEGIN
         VALUE "Translation", 0x409, 1200
     END
 END
+
+90 RCDATA "WebView2Loader.dll"

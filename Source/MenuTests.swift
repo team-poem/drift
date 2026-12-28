@@ -15,7 +15,7 @@
       app.history = [(now(), 0.21)]
       app.lastCPUValid = true
       let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-      precondition(app.barLabel(font: font).title == " 21%")
+      precondition(app.barLabel(font: font).stack?.readings.map { $0.0 } == ["RAM", "CPU"])
       let tabs = DriftTabs(app)
       for growing in [false, true] {
         app.growing = growing
@@ -29,36 +29,47 @@
           if growing {
             app.journey.rename(tr("WhalesOverTheWideOceans", "산호초에서 수영하는 신나는 고래 한 마리"))
             let bar = app.barLabel(font: font)
-            precondition(bar.title == " Lv.\(app.journey.whale.level)   CPU 21%")
+            precondition(bar.title.hasSuffix("CPU 21%") && !bar.title.contains("Lv."))
             let reset = Int(Date().addingTimeInterval(1200).timeIntervalSince1970)
             app.usage["Codex"]?.allowance = Allowance(
               ["primary": ["used_percent": 32, "window_minutes": 300, "resets_at": reset]],
               date: Date())
             let remaining = app.barLabel(font: font)
             precondition(
-              remaining.title.contains("Codex 68%") && !remaining.title.contains("CPU")
+              remaining.title.contains("Codex 68%") && remaining.title.contains("CPU")
                 && remaining.hint.contains("CPU"), remaining.title)
             precondition(
-              remaining.stack == nil && !remaining.title.contains("남음")
+              remaining.stack?.rows.count == 1 && !remaining.title.contains("남음")
                 && !remaining.title.contains("left"))
+            app.prefs.set(true, forKey: "sharedChatGPT")
+            let shared = app.barLabel(font: font)
+            precondition(shared.stack?.rows.count == 1 && shared.title.contains("ChatGPT 68%"))
+            app.prefs.removeObject(forKey: "sharedChatGPT")
             app.usage["Claude Code"] = AIUsage(home: app.testHome, environment: [:])
             app.usage["Claude Code"]?.allowance = Allowance(
               ["five_hour": ["used_percentage": 0, "resets_at": reset]], date: Date(), claude: true)
             let pair = app.barLabel(font: font)
             precondition(
-              pair.stack?.rows.count == 2 && pair.length < 155 && pair.stack?.rows[1].1 == "100%")
+              pair.stack?.rows.count == 2 && pair.length <= 135
+                && pair.stack?.rows.contains(where: { $0.1 == "100%" }) == true
+                && pair.length == remaining.length, "\(pair.title) \(pair.length)")
             app.levelVisible = false
             let compact = app.barLabel(font: font)
-            precondition(compact.length < pair.length && compact.stack?.level == "")
+            precondition(compact.length == pair.length && !compact.hint.contains("Lv."))
             app.levelVisible = true
             app.usage["Cursor"] = AIUsage(home: app.testHome, environment: [:])
             app.usage["Cursor"]?.allowance = Allowance(
               ["primary": ["used_percent": 99, "window_minutes": 300, "resets_at": reset]],
               date: Date())
+            var tick = Date().addingTimeInterval(1)
+            app.pulse = UsagePulse(clock: { tick })
+            app.pulse.record("Claude Code", 1, 0)
+            tick.addTimeInterval(1)
+            app.pulse.record("Codex", 1, 0)
             let trio = app.barLabel(font: font)
             precondition(
-              trio.stack?.rows.first?.0 == "Cursor" && trio.stack?.extra == 1
-                && trio.title.hasSuffix("+1"))
+              trio.stack?.rows.map { $0.0 } == ["Codex", "Claude"] && trio.length == pair.length
+                && !trio.title.contains("Cursor") && trio.hint.contains("Cursor"))
             app.pins = ["Claude Code", "Codex", "Cursor"]
             precondition(
               app.pins.count == 2 && app.quotas.prefix(2).map { $0.0 } == ["Claude", "Codex"])
@@ -66,6 +77,7 @@
             app.usage["Cursor"] = nil
             app.usage["Claude Code"] = nil
             app.usage["Codex"]?.allowance = nil
+            app.pulse = UsagePulse()
             app.tokenDisplay = 0
             let fields = app.barLabel(font: font).title.components(separatedBy: "   ")
             app.tokenDisplay = 4
@@ -73,7 +85,7 @@
               fields == [
                 " Lv.\(app.journey.whale.level)", "CPU 21%", tr("507K tok", "507K 토큰"),
               ])
-            precondition(bar.length >= bar.title.size(withAttributes: [.font: font]).width + 36)
+            precondition(bar.length < pair.length)
           }
           for mode in [NSAppearance.Name.aqua, .darkAqua, .vibrantLight, .vibrantDark] {
             tabs.appearance = NSAppearance(named: mode)
@@ -176,6 +188,7 @@
     }
 
     func testMenuActions() {
+      QuotaResult.testImports()
       testSwimPathPreferences()
       testCrossingRest()
       testProfileNavigation()

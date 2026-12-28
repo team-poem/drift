@@ -1,4 +1,27 @@
 case Page::Sources: {
+    if (syncMenu) {
+        const char *names[] = {"Copilot · gh", "Grok CLI", "DeepSeek · API",
+                               "Cursor",       "Gemini",   "Qwen Cloud"};
+        c.foot(t("Refreshes every 5 minutes while growing", "성장 중에는 5분마다 확인해요"), 54);
+        for (int i = 0; i < 6; i++) {
+            bool active = (s.syncMask | sync.pending) & (1 << i);
+            string detail = !active && (sync.failed & (1 << i)) ? t("Retry sign-in", "로그인 재시도")
+                            : !active      ? (i >= 3 ? t("Sign in", "로그인") : t("Off", "꺼짐"))
+                            : !s.grow      ? t("Paused", "일시 중지")
+                            : sync.busy(i) ? t("Checking…", "확인 중")
+                            : sync.ok(i)   ? (i == 2 ? sync.balance() : t("Connected", "연결됨"))
+                            : i == 2       ? t("Check API key", "API 키 확인")
+                                           : t("Check login or plan", "로그인·요금제 확인");
+            c.row(SyncID + i, names[i], detail, 85 + i * 41, 37, active, 26, 169);
+        }
+        c.row(SharedIcon, t("Codex icon", "Codex 아이콘"), s.sharedIcon ? "ChatGPT" : "Codex", 333, 37,
+              s.sharedIcon);
+        c.foot(
+            t("Web sign-in requires WebView2 or WebKitGTK", "웹 로그인은 WebView2 또는 WebKitGTK 필요"),
+            371);
+        c.button(SyncNow, t("Refresh now", "지금 확인"), 14, 406, 340, 44, true);
+        break;
+    }
     c.foot(t("Select a tool to track new local usage.", "도구를 켜면 새로 기록되는 사용량을 읽어요."),
            54);
     int y = 81;
@@ -37,7 +60,8 @@ case Page::Sources: {
               status, y, 35, active, 24, 204);
         y += 38;
     }
-    c.row(Bridge, t("Local bridge", "로컬 연동"), t("Optional   ›", "선택 사항   ›"), 354, 39);
+    c.button(Bridge, t("Local bridge   ›", "로컬 연동   ›"), 14, 354, 165, 39);
+    c.button(SyncMenu, t("Auto limits   ›", "한도 연동   ›"), 188, 354, 166, 39);
     c.button(TokensPage, t("See AI usage   ›", "AI 사용량 보기   ›"), 14, 406, 340, 44, true);
     break;
 }
@@ -71,36 +95,47 @@ case Page::Tokens: {
         c.button(RangeID + i, periods[i], 14 + 86 * i, 56, 82, 35, !showLimits && i == range, 12);
     c.button(LimitTab, t("Limits", "한도"), 272, 56, 82, 35, showLimits, 13);
     if (showLimits) {
-        auto limits = usage.limits();
+        auto data = this->limits();
         c.text(t("Tool / window", "도구 / 기간"), 18, 96, 134, 26, 12, c.hint, true);
         c.text(t("Available", "잔여율"), 154, 96, 86, 26, 12, c.hint, true, 2);
         c.text(t("Resets", "초기화"), 244, 96, 104, 26, 12, c.hint, true, 2);
-        int y = 125;
-        if (!s.sources)
+        std::vector<std::pair<int, LimitWindow>> rows;
+        for (int i : ranked(data))
+            for (auto w : data[i].windows)
+                if (w.minutes) rows.emplace_back(i, w);
+        if (sync.ok(2)) rows.emplace_back(8, LimitWindow{});
+        for (int i = 0; i < 7; i++)
+            if ((s.sources & (1 << i)) && !data[i].windows[0].minutes)
+                rows.emplace_back(i, LimitWindow{});
+        int pages = std::max(1, (int(rows.size()) + 7) / 8);
+        limitPage = (limitPage + pages) % pages;
+        if (rows.empty())
             c.foot(t("Connect a tool to see its limits.", "도구를 연결하면 한도가 표시돼요."), 201);
-        for (int i : {0, 1, 2, 3, 5, 6, 4}) {
-            if (!(s.sources & (1u << i))) continue;
-            for (auto w : limits[i].windows) {
-                int m = w.minutes;
-                if (!m) {
-                    if (!limits[i].windows[0].minutes) {
-                        c.text(shortTool(i), 18, y, 130, 29, 13, c.ink, true);
-                        c.text(t("Not reported", "정보 없음"), 160, y, 188, 29, 13, c.hint, false, 2);
-                        y += 30;
-                    }
-                    break;
-                }
-                auto duration = periodLabel(m);
-                c.text(shortTool(i) + "  " + duration, 18, y, 141, 29, 13, c.ink, true);
-                c.meter(162, y + 12, 33, w.left / 100., c.accent);
-                c.text(to_string(w.left) + "%", 196, y, 44, 29, 13, c.accent, true, 2);
-                std::time_t reset = w.reset;
-                char when[24] = "—";
-                if (auto local = std::localtime(&reset))
-                    std::strftime(when, sizeof when, "%m/%d %H:%M", local);
-                c.text(when, 244, y, 104, 29, 13, c.hint, false, 2);
-                y += 30;
+        int y = 123;
+        for (int k = 8 * limitPage; k < std::min(int(rows.size()), 8 * limitPage + 8); k++, y += 29) {
+            auto [i, w] = rows[k];
+            drawLogo(c.im, logo(i, data), 18, y + 7, c.ink);
+            c.text((i == 1 && data[i].shared ? string("ChatGPT/Codex") : shortTool(i)) +
+                       (w.minutes ? " " + periodLabel(w.minutes) : ""),
+                   37, y, 123, 29, i == 1 && data[i].shared ? 10 : 12, c.ink, true);
+            if (!w.minutes) {
+                c.text(i == 8 ? sync.balance() : t("Not reported", "정보 없음"), 160, y, 188, 29, 13,
+                       c.hint, false, 2);
+                continue;
             }
+            c.meter(162, y + 12, 33, w.left / 100., c.accent);
+            c.text(to_string(w.left) + "%", 196, y, 44, 29, 13, c.accent, true, 2);
+            std::time_t reset = w.reset;
+            char when[24] = "—";
+            if (auto local = std::localtime(&reset))
+                std::strftime(when, sizeof when, "%m/%d %H:%M", local);
+            c.text(when, 244, y, 104, 29, 13, c.hint, false, 2);
+        }
+        if (pages > 1) {
+            c.button(LimitPrev, "‹", 14, 360, 80, 34);
+            c.text(to_string(limitPage + 1) + " / " + to_string(pages), 100, 360, 168, 34, 13, c.ink,
+                   true, 1);
+            c.button(LimitNext, "›", 274, 360, 80, 34);
         }
     } else {
         auto &counts = range == 0 ? s.today.counts : range == 1 ? pulse.minute : pulse.session;
@@ -149,7 +184,8 @@ case Page::TokenChart: {
     c.row(0, t("Next catch", "먹이 보너스"), "+" + to_string(s.nextCatchXP()) + " XP", 278, 32);
     c.row(0, t("Next drop", "다음 먹이"), dropStatus(), 315, 32);
     c.row(Drop, t("Auto feed", "자동 먹이"),
-          s.drop ? compactTokens(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 352, 36, true);
+          s.drop ? compactTokens(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 352, 36,
+          true);
     c.button(Feed, t("Drop food", "먹이 주기"), 14, 402, 166, 44, true);
     c.button(XPDetails, t("XP details   ›", "경험치 상세   ›"), 188, 402, 166, 44);
     break;

@@ -13,15 +13,22 @@ struct Tokens {
     Counts fresh{}, cached{};
 };
 enum class LinkState { Off, Checking, Missing, Waiting, Connected, NoCounts, Unreadable, Bridge };
+inline constexpr const char *brands[] = {
+    "Claude",      "Codex",  "Gemini", "Cursor",  "Other",       "OpenCode", "Copilot",    "ChatGPT",
+    "DeepSeek",    "Grok",   "Qwen",   "Mistral", "Perplexity",  "Kimi",     "Llama",      "Z.ai",
+    "MiniMax",     "Doubao", "Groq",   "Ollama",  "HuggingFace", "Cohere",   "OpenRouter", "Windsurf",
+    "Antigravity", "Gemma",  "Kiro",   "Cline",   "Replit",      "Trae"};
+constexpr int brandCount = int(std::size(brands));
 struct LimitWindow {
     int minutes = 0, left = 0;
     std::int64_t reset = 0;
 };
 struct LimitReport {
     std::int64_t recorded = 0;
-    std::array<LimitWindow, 2> windows{};
+    std::array<LimitWindow, 3> windows{};
+    bool shared = false;
 };
-using Limits = std::array<LimitReport, 7>;
+using Limits = std::array<LimitReport, brandCount>;
 int recordLimit(const std::vector<std::string> &args, const std::filesystem::path &folder);
 class Usage {
     struct Impl;

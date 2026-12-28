@@ -417,6 +417,7 @@ struct DatabaseReader {
 
 constexpr const char *keys[] = {"claude", "codex", "gemini", "cursor", "other", "opencode", "copilot"};
 fs::path reportPath(const fs::path &folder, int i) {
+    if (i >= SourceCount) return folder / "limits" / (std::string(brands[i]) + ".json");
     return folder / (std::string(keys[i]) + "-limits.json");
 }
 LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = false) {
@@ -424,6 +425,9 @@ LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = fa
     auto now = std::time(nullptr);
     if (stamp <= now - 3600 || stamp > now + 60 || !limits.is_object()) return report;
     if (!text(limits, "limit_id").empty() && text(limits, "limit_id") != "codex") return report;
+    auto plan = text(limits, "plan_type");
+    report.shared =
+        text(limits, "limit_id") == "codex" && (plan == "plus" || plan == "pro" || plan == "business");
     int n = 0;
     for (int i = 0; i < 2; ++i) {
         auto &v =
@@ -777,6 +781,10 @@ class Reader {
     }
 };
 } // namespace
+std::int64_t quotaTime(const std::string &iso) {
+    std::int64_t stamp = 0;
+    return recent(iso, {}, &stamp) ? stamp : 0;
+}
 
 struct Usage::Impl {
     fs::path folder, home;
@@ -786,7 +794,8 @@ struct Usage::Impl {
     unsigned mask = 0;
     std::array<std::shared_ptr<Reader>, SourceCount> readers;
     Tokens pending;
-    Limits reports;
+    Limits reports{};
+    fs::file_time_type lastDirectory{};
     std::array<LinkState, SourceCount> states{};
     std::thread worker;
 
@@ -813,6 +822,34 @@ struct Usage::Impl {
                 Count delta;
                 try {
                     current[i]->loadReport(folder);
+                    if (i == Other) {
+                        std::error_code ec;
+                        auto stamp = fs::last_write_time(folder / "limits", ec);
+                        if (ec) stamp = {};
+                        bool changed;
+                        {
+                            std::lock_guard<std::mutex> guard(mutex);
+                            changed = stamp != lastDirectory;
+                        }
+                        if (changed) {
+                            Limits extra{};
+                            for (int k = SourceCount; k < brandCount; k++) {
+                                File f(reportPath(folder, k));
+                                if (!f.valid || !f.size || f.size > 4096) continue;
+                                std::string bytes(f.size, ' ');
+                                if (!f.read(0, bytes.data(), f.size)) continue;
+                                auto j = Json::parse(bytes, nullptr, false);
+                                if (field(j, "recorded").is_number_integer())
+                                    extra[k] = parseLimits(j, field(j, "recorded").get<std::int64_t>());
+                            }
+                            std::lock_guard<std::mutex> guard(mutex);
+                            if (current[i] == readers[i]) {
+                                lastDirectory = stamp;
+                                std::copy(extra.begin() + SourceCount, extra.end(),
+                                          reports.begin() + SourceCount);
+                            }
+                        }
+                    }
                     delta = current[i]->scan();
                 } catch (const fs::filesystem_error &) {
                 } // A tool can rotate files during enumeration.
@@ -852,6 +889,10 @@ void Usage::enable(unsigned mask) {
     for (unsigned i = 0; i < SourceCount; ++i) {
         if (!((mask ^ p->mask) & (1u << i))) continue;
         p->reports[i] = {};
+        if (i == Other) {
+            p->lastDirectory = {};
+            std::fill(p->reports.begin() + SourceCount, p->reports.end(), LimitReport{});
+        }
         auto &reader = p->readers[i];
         p->states[i] = (mask & (1u << i)) ? LinkState::Checking : LinkState::Off;
         if (mask & (1u << i))
@@ -897,9 +938,19 @@ int recordLimit(const std::vector<std::string> &args, const fs::path &folder) {
         if (!row.is_object()) return 64;
         report = parseLimits(field(row, "rate_limits"), now, true);
     } else if (args.size() == 5 && args[0] == "--record-limit") {
-        for (index = 0; index < SourceCount && args[1] != keys[index]; ++index) {
+        auto lower = [](std::string x) {
+            for (auto &c : x)
+                if (c >= 'A' && c <= 'Z') c += 32;
+            return x;
+        };
+        auto name = lower(args[1]);
+        if (name == "openai" || name == "gpt") name = "chatgpt";
+        if (name == "meta") name = "llama";
+        if (name == "glm" || name == "zai") name = "z.ai";
+        if (name == "xai") name = "grok";
+        for (index = 0; index < brandCount && lower(brands[index]) != name; ++index) {
         }
-        if (index == SourceCount || index == Codex) return 64;
+        if (index == brandCount || index == Codex) return 64;
         std::int64_t values[3]{};
         for (int i = 0; i < 3; i++) {
             auto &v = args[i + 2];
@@ -927,6 +978,8 @@ int recordLimit(const std::vector<std::string> &args, const fs::path &folder) {
     fs::create_directories(folder, ec);
     if (ec) return 1;
     auto dest = reportPath(folder, index);
+    fs::create_directories(dest.parent_path(), ec);
+    if (ec) return 1;
     auto temp = dest;
     temp += "." + std::to_string(steady_clock::now().time_since_epoch().count()) + ".tmp";
     std::ofstream output(temp, std::ios::binary);

@@ -71,16 +71,19 @@ case Page::Swimming: {
 case Page::Bar: {
     if (pinPicker) {
         c.foot(t("Pin up to two tools in display order", "표시할 순서대로 두 개까지 고정하세요"), 52);
-        for (int i = 0; i < 7; i++) {
+        for (int i = pinPage * 7; i < std::min(brandCount, pinPage * 7 + 7); ++i) {
             auto it = std::find(s.pins.begin(), s.pins.end(), i);
             bool pinned = it != s.pins.end();
-            c.row(pinned || s.pins.size() < 2 ? PinID + i : 0, tool(i),
+            c.row(pinned || s.pins.size() < 2 ? PinID + i : 0, shortTool(i),
                   pinned              ? "✓ " + to_string(1 + (it - s.pins.begin()))
                   : s.pins.size() < 2 ? "+"
                                       : "—",
-                  88 + i * 43, 39, pinned);
+                  88 + (i % 7) * 43, 39, pinned, 46);
+            drawLogo(c.im, i, 24, 100 + (i % 7) * 43, c.ink);
         }
-        c.button(AutoPins, t("Automatic", "자동 선택"), 14, 400, 340, 46, s.pins.empty());
+        c.button(AutoPins, t("Automatic", "자동 선택"), 82, 400, 204, 46, s.pins.empty());
+        c.button(PinPrev, "‹", 14, 400, 60, 46);
+        c.button(PinNext, "›", 294, 400, 60, 46);
         break;
     }
     string locations[] = {t("Top right", "오른쪽 위"), t("Bottom right", "오른쪽 아래"),
@@ -90,7 +93,8 @@ case Page::Bar: {
                         t("Memory", "메모리"),
                         t("Download", "다운로드"),
                         t("Upload", "업로드"),
-                        t("Both rates", "다운로드와 업로드")};
+                        t("Both rates", "다운로드와 업로드"),
+                        "RAM + CPU"};
     string counters[] = {on(false),
                          t("Today + live", "오늘과 실시간"),
                          t("Last 60 seconds", "최근 60초"),
@@ -100,7 +104,9 @@ case Page::Bar: {
     c.row(BarCorner, t("Position", "표시 위치"), locations[s.corner], 58, 38, true);
     c.row(BarReading, t("System reading", "시스템 정보"), metrics[s.reading], 101, 38);
     c.row(BarCounter, t("AI display", "AI 표시"), counters[s.counter], 144, 38);
-    c.row(BarLevel, t("Whale level", "고래 레벨"), on(s.barLevel), 187, 38, s.barLevel);
+    c.row(BarLevel,
+          s.counter == 5 ? t("Level in tooltip", "도움말에 레벨 표시") : t("Whale level", "고래 레벨"),
+          on(s.barLevel), 187, 38, s.barLevel);
     c.row(ShowXP, t("Show XP above whale", "고래 위에 경험치 표시"), on(s.showXP), 230, 38, s.showXP,
           26, 259);
     c.row(AnimateIcon, t("Animate tray icon", "트레이 아이콘 움직임"), on(s.animateIcon), 273, 38,

@@ -33,7 +33,7 @@ def package(platform, out, binary):
         for file in desktop.iterdir():
             if file.is_file() and (file.name in {".clang-format", "Makefile"}
                     or file.suffix in {".inc", ".hpp", ".h", ".c", ".cpp", ".txt", ".rc", ".manifest",
-                                       ".ico", ".png", ".sh", ".md", ".py"}):
+                                       ".js", ".ico", ".png", ".sh", ".md", ".py"}):
                 files["Desktop/" + file.name] = file
         files["Source/Info.plist"] = root / "Source/Info.plist"
         for header in ("Harbor", "MarketArt", "Reef", "AgentStore", "Whale", "Breach", "LifeArt", "Shark", "Cetacean", "Companion", "Gesture", "Steering"):

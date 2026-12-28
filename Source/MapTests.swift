@@ -319,11 +319,54 @@
               button.imagePosition = bar.stack == nil ? .imageLeft : .imageOnly
               preview.addSubview(button)
               capture(preview, "\(language)-\(mode)-bar-preview")
+              let maximum = QuotaStack(
+                rows: [("Claude", "100%"), ("Codex", "100%")],
+                readings: [("RAM", "100%"), ("CPU", "100%")])
+              precondition(maximum.width + 10 == bar.length)
+              button.image = maximum.frame(marks[0])
+              capture(preview, "\(language)-\(mode)-bar-maximum")
+              if language == "ko" {
+                let names = ["Claude", "ChatGPT", "Gemini", "DeepSeek", "Grok", "Qwen"]
+                let all = names + AIIcon.files.keys.sorted().filter { !names.contains($0) }
+                for i in stride(from: 0, to: all.count, by: 2) {
+                  let rows = all[i..<min(i + 2, all.count)].map { name in
+                    precondition(AIIcon.image(name) != nil, "Missing icon: " + name)
+                    return (name, "86%")
+                  }
+                  button.image = QuotaStack(rows: rows, readings: [("RAM", "68%"), ("CPU", "23%")]).frame(marks[0])
+                  capture(preview, "icons-\(mode)-\(i)")
+                }
+              }
             }
             if route == .tokens {
               tabs.showLimits = true
               tabs.update()
               capture(tabs, "\(language)-\(mode)-limits")
+              if language == "ko" && mode == "dark" {
+                let saved = sources
+                prefs.set(Array(saved.union(["Other"])), forKey: "sources")
+                let other = AIUsage(home: testHome, environment: [:])
+                usage["Other"] = other
+                for name in AIIcon.additional {
+                  other.reports[name] = Allowance(
+                    ["primary": ["used_percent": 12, "window_minutes": 300, "resets_at": reset]], date: Date())
+                }
+                let savedPins = pins
+                pins = ["DeepSeek", "Qwen"]
+                precondition(quotas.prefix(2).map { $0.0 } == pins)
+                tabs.update()
+                let sheet = tabs.page as! MenuSheet
+                precondition(sheet.quotaRows.count == 5 + AIIcon.additional.count)
+                capture(tabs, "brand-limits")
+                tabs.limitPage = 3
+                tabs.update()
+                precondition(sheet.controls["nextLimit"]?.isEnabled == false)
+                capture(tabs, "brand-limits-last")
+                tabs.limitPage = 0
+                pins = savedPins
+                usage["Other"] = nil
+                prefs.set(Array(saved), forKey: "sources")
+              }
               tabs.showLimits = false
               tabs.update()
             }

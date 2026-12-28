@@ -9,6 +9,7 @@ app="$stage/Drift.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 cp Info.plist "$app/"
 cp Drift.icns "$app/Resources/"
+cp -R AIIcons "$app/Resources/"
 cp ../LICENSE "$app/Resources/Drift-LICENSE.txt"
 cp ../NOTICE "$app/Resources/Drift-NOTICE.txt"
 compile() {
@@ -18,6 +19,7 @@ if [ "${1:-}" = "--test" ]; then
   rpath="$sparkle"
   flags="-DDRIFT_TEST -Onone -g"
   compile "$(uname -m)"
+  cp -R AIIcons "$stage/"
   echo "$stage/$(uname -m)"
   exit
 fi

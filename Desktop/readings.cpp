@@ -5,21 +5,36 @@ namespace drift {
 using std::string;
 using std::to_string;
 string App::Impl::periodLabel(int m) const {
+    if (m < 0) {
+        switch (m) {
+        case -2:
+            return t("Chat", "채팅");
+        case -3:
+            return t("Code", "자동완성");
+        case -4:
+            return t("Premium", "프리미엄");
+        case -5:
+            return t("Monthly", "월간");
+        default:
+            return t("Plan", "플랜");
+        }
+    }
     return m % 60     ? to_string(m) + t("m", "분")
            : m % 1440 ? to_string(m / 60) + t("h", "시간")
                       : to_string(m / 1440) + t("d", "일");
 }
 string App::Impl::shortTool(int i) const {
-    return i == 0 ? "Claude" : i == 2 ? "Gemini" : tool(i);
+    return i == 4 ? tool(i) : brands[i];
 }
 std::vector<int> App::Impl::ranked(const Limits &limits) const {
     std::vector<int> list;
     if (!s.grow) return list;
-    for (int i = 0; i < 7; ++i)
-        if ((s.sources & (1u << i)) && limits[i].windows[0].minutes) list.push_back(i);
+    for (int i = 0; i < brandCount; i++)
+        if (limits[i].windows[0].minutes) list.push_back(i);
     auto rank = [&](int i) {
-        return std::make_tuple(std::find(s.pins.begin(), s.pins.end(), i), limits[i].windows[0].left,
-                               shortTool(i));
+        return std::make_tuple(
+            std::find(s.pins.begin(), s.pins.end(), i),
+            -(i < 7 && pulse.lastUse[i] ? pulse.lastUse[i] : double(limits[i].recorded)), shortTool(i));
     };
     std::sort(list.begin(), list.end(), [&](int a, int b) { return rank(a) < rank(b); });
     return list;
@@ -29,7 +44,8 @@ string App::Impl::summary(const Limits &limits) const {
     string result;
     for (int i : list) {
         if (!result.empty()) result += "  ";
-        result += shortTool(i) + " " + to_string(limits[i].windows[0].left) + "%";
+        result += (i == 1 && limits[i].shared ? "ChatGPT/Codex" : shortTool(i)) + " " +
+                  to_string(limits[i].windows[0].left) + "%";
         if (i != list.front()) break;
     }
     if (list.size() > 2) result += "  +" + to_string(list.size() - 2);
@@ -80,6 +96,8 @@ string App::Impl::metric() const {
     }
     if (finished > 0) return t("✓ Focus", "✓ 집중 완료");
     switch (s.reading) {
+    case 6:
+        return "CPU " + to_string(int(std::round(stats.cpu * 100))) + "%";
     case 1:
         return "CPU " + to_string(int(std::round(stats.cpu * 100))) + "%";
     case 2:
@@ -145,38 +163,46 @@ const Panel &App::readings() {
         bar.texts.push_back({{left, 0, width + 6, 26}, str, accent, 13, true, 1});
         left += width + 12;
     };
-    if (s.barLevel && s.grow) add("Lv." + to_string(s.active().level()), 0x87efdf);
-    auto limits = p->usage.limits();
+    auto limits = p->limits();
     auto list = p->ranked(limits);
-    if (s.counter == 5 && !list.empty() && !p->swim.game && p->swim.result <= 0 && p->timer <= 0 &&
-        p->finished <= 0) {
-        auto label = [&](int i) {
-            int m = limits[i].windows[0].minutes;
-            return p->shortTool(i) + (m == 300 ? "" : " " + p->periodLabel(m));
-        };
-        if (list.size() == 1)
-            add(label(list[0]) + " " + to_string(limits[list[0]].windows[0].left) + "%", 0xf4f9ff);
-        else {
-            int w = std::max(p->host.readingWidth(label(list[0]), s.ko),
-                             p->host.readingWidth(label(list[1]), s.ko)) +
-                    3;
-            int numbers = p->host.readingWidth("100%", s.ko) + 2;
-            for (int row = 0; row < 2; ++row) {
-                int i = list[row];
-                bar.texts.push_back({{left, row * 13, w, 13}, label(i), 0xf4f9ff, 11, true, 0});
-                bar.texts.push_back({{left + w, row * 13, numbers, 13},
-                                     to_string(limits[i].windows[0].left) + "%",
-                                     0x87efdf,
-                                     11,
-                                     true,
-                                     2});
-            }
-            left += w + numbers + 6;
-            if (list.size() > 2) add("+" + to_string(list.size() - 2), 0xf8dc99);
+    std::vector<std::array<int, 3>> icons;
+    bool compact = s.counter == 5;
+    if (!compact && s.barLevel && s.grow) add("Lv." + to_string(s.active().level()), 0x87efdf);
+    if (compact && !p->swim.game && p->swim.result <= 0 && p->timer <= 0 && p->finished <= 0 &&
+        (!list.empty() || s.reading == 6)) {
+        std::vector<string> metrics;
+        if (s.reading == 6 || s.reading == 2)
+            metrics.push_back("RAM " + to_string(int(std::round(p->stats.memory * 100))) + "%");
+        if (s.reading == 6 || s.reading == 1)
+            metrics.push_back("CPU " + to_string(int(std::round(p->stats.cpu * 100))) + "%");
+        if (s.reading >= 3 && s.reading <= 5) metrics.push_back(p->metric());
+        int width = list.empty() ? 64 : 124;
+        if (s.reading >= 3 && s.reading <= 5)
+            width = std::max(width, p->host.readingWidth(metrics.front(), s.ko));
+        int count = std::min(2, int(list.size()));
+        for (int k = 0; k < count; k++) {
+            int x = left + (width / count) * k + (width / count - 52) / 2;
+            icons.push_back({p->logo(list[k], limits), x, metrics.empty() ? 6 : 0});
+            bar.texts.push_back({{x + 16, metrics.empty() ? 6 : 0, 37, 14},
+                                 to_string(limits[list[k]].windows[0].left) + "%",
+                                 0x87efdf,
+                                 11,
+                                 true,
+                                 1});
         }
+        int cols = list.empty() ? 1 : int(metrics.size());
+        for (int k = 0; k < int(metrics.size()); k++)
+            bar.texts.push_back(
+                {{left + (k % cols) * width / cols, list.empty() ? k * 13 : 13, width / cols, 13},
+                 metrics[k],
+                 0xf4f9ff,
+                 10,
+                 true,
+                 1});
+        left += width + 4;
     } else {
         add(p->metric(), 0xf4f9ff);
-        if (s.counter != 5) add(p->live(), 0xf8dc99);
+        if (!compact) add(p->live(), 0xf8dc99);
     }
     if (!p->latest.empty() && p->latest != "error") add("↑", 0x87efdf);
     auto &img = bar.background;
@@ -185,6 +211,8 @@ const Panel &App::readings() {
     } else {
         img.clear(left + 2, 26);
         block(img, 0, 0, img.w, img.h, 0x10273e, 9);
+        for (auto b : icons)
+            drawLogo(img, b[0], b[1], b[2], 0xf4f9ff);
         auto &fish = icon();
         if (fish.w) blit(img, fish.pixels.data(), fish.w, fish.h, 17, 13, .85);
     }
@@ -277,5 +305,14 @@ void App::Impl::exportCard() {
     if (result)
         messageFor(result > 0 ? t("Card saved.", "카드를 저장했습니다.")
                               : t("Couldn’t save the card.", "카드를 저장하지 못했습니다."));
+}
+} // namespace drift
+
+namespace drift {
+Limits App::Impl::limits() const {
+    auto data = usage.limits();
+    if (s.grow) sync.merge(data);
+    data[1].shared = !data[7].windows[0].minutes && (data[1].shared || s.sharedIcon);
+    return data;
 }
 } // namespace drift

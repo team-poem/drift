@@ -1,6 +1,7 @@
 // Linux desktop integration. Use GTK's X11 backend for global positioning
 // and per-pixel input regions, including under XWayland.
 #include "native.hpp"
+#include "sync.hpp"
 #include "updates.hpp"
 
 #include <gtk/gtk.h>
@@ -1034,6 +1035,7 @@ int start(int argc, char **argv) {
     bool smoke = args.size() == 1 && args.front() == "--smoke-test";
     bool show = args.size() == 1 && args.front() == "--show";
     fs::path folder = fs::path(g_get_user_config_dir()) / "drift";
+    if(args.size()==3 && args[0]=="--quota-view")return drift::quotaView(args,folder);
     fs::path home = g_get_home_dir();
     if (!smoke && !show) {
         int status = commandLine(args, folder);

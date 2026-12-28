@@ -47,7 +47,9 @@ By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP.
 
 ### Check your AI limits
 
-The Mac menu bar and the Windows and Linux live readings strip show up to two tools. If four tools report limits, you’ll see the two with the lowest percentages available and a **+2**. To choose your own pair, open **Settings → Menu bar → Pin AI tools** on Mac or **Settings → Live readings → Pin tools** on Windows and Linux. Click the AI row in the dashboard and open **Limits** for all reported windows and local reset times.
+The Mac menu bar and the Windows and Linux live readings strip show up to two recently used tools. The top row pairs each icon with the percentage left in its shortest active window. RAM and CPU usage sit below. With no current limits, RAM and CPU each get a row. To choose your own pair, open **Settings → Menu bar → Pin AI tools** on Mac or **Settings → Live readings → Pin tools** on Windows and Linux. Click the AI row in the dashboard and open **Limits** for all reported windows and local reset times.
+
+For automatic checks, open **Settings → AI tools → Auto limits**. Choose Copilot, Grok, Cursor, Gemini or Qwen Cloud to check remaining usage every five minutes while growth is on. DeepSeek shows your API balance in the dashboard. These checks are optional and work without CodexBar.
 
 Drift reads Codex limits from recent local sessions. Claude Code needs a status line hook. Other tools can send a limit report with `--record-limit`. Token counts alone don’t tell Drift how much of a plan is available. [Mac setup](Source/AIUsage.md#remaining-limits-on-macos) · [Windows and Linux setup](Desktop/README.md#remaining-limits)
 
@@ -122,7 +124,7 @@ By default, Drift checks for updates at launch and every hour. Opening the dashb
 
 ## Privacy
 
-AI tracking is off by default. If you enable it, Drift reads local session files that may contain prompts and replies. It discards the text and keeps usage totals on your computer. Drift doesn’t need your AI tools’ API keys. See the [macOS guide](Source/AIUsage.md) or the [Windows and Linux guide](Desktop/README.md#connect-ai-tools) for file locations and instructions for connecting other tools.
+AI tracking is off by default. If you enable it, Drift reads local session files that may contain prompts and replies. It discards the text and keeps usage totals on your computer. Local token counting needs no API keys. Optional quota checks can contact GitHub, Grok, DeepSeek, Cursor, Gemini or Qwen Cloud. The DeepSeek balance check requires your API key. See the [macOS guide](Source/AIUsage.md) or the [Windows and Linux guide](Desktop/README.md#connect-ai-tools) for file locations and instructions for connecting other tools.
 
 On macOS, Drift checks how long it’s been since you typed or moved the pointer to decide when to show nearby wildlife. It doesn’t read keystrokes or save pointer positions to disk.
 

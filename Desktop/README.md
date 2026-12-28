@@ -79,7 +79,7 @@ For Cursor and Copilot Chat, the configuration folder is `%APPDATA%` on Windows 
 
 **Waiting** means Drift found the local source and is waiting for new activity. **Connected** means it has received tokens since you enabled the tool. **No local data** means the expected folder or database is missing. **No counts** means the latest record has no usable token counts. **Can't read** means Drift couldn’t read the file or recognize its schema. Drift retries automatically.
 
-Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usage_events` table. VS Code Chat needs local chat spans with token counts in `agent-traces.db`. Inline completions and cloud-only sessions may not appear. Drift doesn’t estimate tokens from conversation text or sign in to a provider dashboard.
+Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usage_events` table. VS Code Chat needs local chat spans with token counts in `agent-traces.db`. Inline completions and cloud-only sessions may not appear. Drift counts tokens locally without requiring a dashboard login.
 
 Log reads are limited to 4 MiB per changed file per scan. Log formats, file rotation and delayed writes can affect the totals. Use your provider’s records for billing.
 
@@ -87,9 +87,26 @@ Open **Tokens today** or **AI limits** to compare new and cached tokens by tool 
 
 ### Remaining limits
 
-In **Settings → Live readings**, set **AI display** to **Limits**. Drift uses each tool’s shortest active window and shows the two lowest remaining percentages. **+N** counts other tools with recent reports. **Pin tools** gives up to two tools priority. Choose **Automatic** to clear both pins. A missing report leaves the slot open for another tool. With no reports, the strip shows your system reading.
+In **Settings → Live readings**, set **AI display** to **Limits**. The top row shows an icon and the percentage left in the shortest active window for up to two recently used tools. RAM and CPU usage appear below. The dashboard counts additional tools with **+N**. **Pin tools** gives up to two tools priority. Choose **Automatic** to clear both pins. A missing report leaves the slot open for another tool. With no reports, RAM and CPU each get a row.
 
 Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. Reports expire after an hour or at reset, whichever comes first. Codex reports come from local sessions. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
+
+### Auto limits
+
+While growth is on, open **Settings → AI tools → Auto limits**. Select a service to check its account every five minutes or click **Refresh now**. Select it again to disconnect. These checks are separate from local token counting and award no XP.
+
+- **Copilot** needs GitHub CLI signed in to github.com. Drift checks premium interactions, chat and completions in that order and shows the first finite allowance.
+- **Grok** needs a signed-in Grok CLI that supports `grok usage --json`. On Windows, Drift looks in the GitHub CLI folder under Program Files and in your home folder’s `.local/bin` for Grok. On Linux it checks system directories and `~/.local/bin`.
+- **DeepSeek** needs `DEEPSEEK_API_KEY` in Drift’s environment. Drift sends the key to api.deepseek.com and shows the returned USD or CNY balance under **Limits** and in the tray tooltip.
+- **Cursor**, **Gemini** and **Qwen Cloud** open a separate sign-in window in Drift. Windows needs the WebView2 Runtime. Linux needs WebKitGTK 4.1 or 4.0 with WebKit 2.40 or later. On Debian 12, install `libwebkit2gtk-4.1-0`. The window closes when Drift receives a valid limit. Each service has its own profile in Drift’s settings folder. Disconnecting clears the profile. Drift does not import browser cookies.
+
+Cursor can show the shared weekly pool or the included plan. Gemini reports the web app’s allowance, which may use a different account from Gemini CLI. Qwen Cloud checks the international individual Token Plan. If a service blocks embedded sign-in, changes its dashboard or omits the reset time, you may see no reading.
+
+Drift labels shared Plus, Pro and Business Codex windows as **ChatGPT/Codex**. Choose **Codex icon** to switch the logo. A separate ChatGPT report takes priority over the shared label.
+
+### Other integrations
+
+Turn on **Other tools** for [named reports](../Source/AIUsage.md#additional-icons). The 29 bundled logos identify tools that supply limits. A logo alone does not enable account access.
 
 For another integration, use [the limit reporting command](../Source/AIUsage.md#send-a-limit-report) with `Drift.exe` or `./drift`. Enable that tool under **Settings → AI tools**. Reporting limits does not earn XP.
 
@@ -134,7 +151,7 @@ make -C Desktop -j2 test
 
 The last command opens a temporary window on an X11 display for five seconds. For a headless run, install `xvfb` and `xauth`, then use `xvfb-run -a ./build/desktop/linux/drift --smoke-test`.
 
-Cross-compile the Windows executable with the POSIX-thread variant of MinGW-w64.
+Cross-compile the Windows executable with the POSIX-thread variant of MinGW-w64. The build downloads Microsoft.Web.WebView2 1.0.2903.40 from NuGet, checks its SHA-256 digest and embeds the x64 loader. Run `node Desktop/quota_script_test.js` to test dashboard responses offline.
 
 ```sh
 sudo apt-get install g++-mingw-w64-x86-64-posix

@@ -133,7 +133,7 @@
       precondition(stackedMarks.count == 12)
       usage["Claude Code"]?.allowance = nil
       updateBar()
-      precondition(button.title.contains("Codex 88%") && button.imagePosition == .imageLeft)
+      precondition(stackKey.contains("Codex 88%") && button.imagePosition == .imageOnly)
       usage["Codex"]?.allowance = nil
       tokenDisplay = 0
       updateBar()

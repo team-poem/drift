@@ -1,6 +1,7 @@
 #pragma once
 #include "usage.hpp"
 #include <deque>
+#include <ctime>
 #include <numeric>
 #include <cmath>
 #include <algorithm>
@@ -31,6 +32,7 @@ struct Pulse {
     std::deque<Sample> history;
     Tokens session, minute;
     std::uint64_t hour = 0;
+    std::array<double, 7> lastUse{};
     double now = 0;
     void advance(double dt) {
         now += dt;
@@ -49,6 +51,8 @@ struct Pulse {
         }
     }
     void push(Tokens delta, int xp) {
+        for (int i = 0; i < 7; ++i)
+            if (delta.fresh[i] || delta.cached[i]) lastUse[i] = double(std::time(nullptr));
         add(session, delta);
         add(minute, delta);
         hour += total(delta.fresh);

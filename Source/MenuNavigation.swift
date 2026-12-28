@@ -46,6 +46,7 @@ final class DriftTabs: NSView {
   private var header: MenuSheet?
   var period = 0, minutes = 25
   var showLimits = false
+  var limitPage = 0
   override var isFlipped: Bool { true }
   required init?(coder: NSCoder) { nil }
   init(_ app: SwiftWhale) {

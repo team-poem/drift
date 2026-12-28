@@ -99,7 +99,18 @@ extension SwiftWhale {
     refreshJourney()
     return true
   }
+  var syncSelection: Set<QuotaSource> {
+    get { Set((prefs.stringArray(forKey: "quotaSync") ?? []).compactMap(QuotaSource.init)) }
+    set {
+      prefs.set(newValue.map { $0.rawValue }.sorted(), forKey: "quotaSync")
+      connectUsage()
+      refreshJourney()
+    }
+  }
   func connectUsage() {
+    quotaSync.configure(growing && !CommandLine.arguments.contains("--measure") ? syncSelection : []) {
+      [weak self] in self?.refreshJourney()
+    }
     let enabled: Set<String> =
       growing && !CommandLine.arguments.contains("--measure") ? sources : []
     // Keep the offsets and pending events of any source that stays connected.
