@@ -276,7 +276,12 @@ extension SwiftWhale {
       return CGDisplayIsInMirrorSet(id ?? CGMainDisplayID()) != 0
     }
   }
-  func restart(_ delay: Double) {
+  func restart(_ delay: Double, displayInterrupted: Bool = false) {
+    if displayInterrupted {
+      if swimming && lane == 3 { interruptedSwim = currentAnchor() }
+    } else {
+      interruptedSwim = nil
+    }
     // A hidden whale can have a new request queued. Never replay an interrupted game for XP.
     if swimming { game = 0 }
     bait.clear()

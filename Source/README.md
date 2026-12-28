@@ -117,13 +117,15 @@ These adjustments affect only Drift. Drift remembers the displays, their resolut
 
 Drift waits for a 450 ms pause in display notifications before checking the layout. If notifications keep arriving, it checks after 1.3 seconds. A change to the Dock or menu bar alone keeps the current swim intact.
 
-If your swimmer turns repeatedly when connecting a display, run this in Terminal and reconnect the display.
+In Free swim, Drift keeps your progress through a turn when your display moves or changes resolution. If a screen briefly becomes unavailable, Drift remembers your position and heading. If the screen is gone when swimming resumes, Drift looks for a nearby point on a remaining screen.
+
+If your swimmer still turns repeatedly, note your Drift version and whether the pointer was near the swimmer. Run this in Terminal and reconnect the display.
 
 ```sh
 log stream --style compact --predicate 'subsystem == "com.team-poem.drift" AND category == "Displays"'
 ```
 
-Press Control-C to stop. Each line groups a burst of notifications. For example, `notifications=8 displays=2->2 action=unchanged` means Drift received eight notifications and kept the existing layout. `kept-curve` means your swimmer continued along the same path after another display changed. `resume` means Drift rebuilt the route. `unavailable` means the screens were mirrored or temporarily unusable. These entries contain no monitor names or serial numbers.
+Press Control-C to stop. Each line groups a burst of notifications. For example, `notifications=8 displays=2->2 action=unchanged` means Drift received eight notifications and kept the existing layout. `kept-curve` means your swimmer continued along the same path after a display changed. `resume` means Drift rebuilt the route. `unavailable` means the screens were mirrored or temporarily unusable. These entries contain no monitor names or serial numbers.
 
 ## Customize the menu bar
 

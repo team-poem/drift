@@ -43,13 +43,19 @@ extension SwiftWhale {
   }
   func screen(at p: CGPoint) -> Int { displays.firstIndex { $0.frame.contains(p) } ?? screenIndex }
   func begin() {
-    guard !NSScreen.screens.isEmpty && !blocked() else {
-      restart(15)
+    let screens = NSScreen.screens
+    guard !screens.isEmpty, !blocked(), screens.allSatisfy({ !$0.visibleFrame.isEmpty }) else {
+      restart(15, displayInterrupted: true)
       return
     }
     configure()
-    layoutDisplays()
-    if first {
+    layoutDisplays(screens)
+    let recovery = lane == 3 && game == 0
+      ? interruptedSwim?.resolve(displays, ids: screens.map { $0.driftID }) : nil
+    interruptedSwim = nil
+    if let recovery {
+      screenIndex = recovery.0
+    } else if first {
       screenIndex = screen(at: pointer())
       if game == 0 && lane == 0 {
         let startScreen = screenIndex
@@ -64,10 +70,10 @@ extension SwiftWhale {
       priorScreen = -1
     }
     sea = displays[screenIndex].safe
-    right.toggle()
+    if recovery == nil { right.toggle() }
     start = now()
     last = start
-    phase = 0
+    if recovery == nil { phase = 0 }
     diving = 0
     focus = 0
     keyAt = start
@@ -115,12 +121,12 @@ extension SwiftWhale {
     swimming = true
     positionNow = CGPoint(x: sea.midX, y: laneY(displays[screenIndex], Int32(lane), depth))
     if lane == 3 {
-      positionNow = CGPoint(
+      positionNow = recovery?.1 ?? CGPoint(
         x: sea.minX + sea.width * Double.random(in: 0.25...0.75),
         y: sea.minY + sea.height * Double.random(in: 0.2...0.8))
       roamFrom(positionNow)
     }
-    swimmingPose = Swimming(right: right)
+    if recovery == nil { swimmingPose = Swimming(right: right) }
     if game != 0 {
       let initial = game
       game = 0
@@ -274,7 +280,8 @@ extension SwiftWhale {
     let tangent = onCurve(min(1, pathU + 0.01))
     let tx = tangent.x - p.x, ty = tangent.y - p.y
     let projection = tx * swimmingPose.heading / max(0.001, hypot(tx, ty))
-    let reversing = projection < 0 && abs(tx) > max(0.001, abs(ty) * 0.04)
+    let horizontal = abs(tx) > max(0.001, abs(ty) * 0.04)
+    let reversing = projection < 0 && horizontal
     // Keep incoming momentum until the nose reaches the front view.
     // Repay that distance on exit instead of adding it to the path speed.
     let heading = swimmingPose.heading
@@ -303,19 +310,11 @@ extension SwiftWhale {
     let ahead = onCurve(min(1, pathU + 0.015))
     let dx = ahead.x - p.x
     let dy = ahead.y - p.y
-    // Look along the tangent roughly half a turn ahead. Keep the previous
-    // heading through vertical runs instead of flickering on small x changes.
-    if game != 2 && game != 4 && dt > 0 {
-      let lead = swimmingPose.turnTime * 0.45
-      let du = min(0.16, 0.015 * cruise * lead / max(1, hypot(dx, dy)))
-      let future = min(0.985, pathU + du)
-      let a = onCurve(future)
-      let b = onCurve(future + 0.015)
-      if reversing {
-        right = tx > 0
-      } else if abs(b.x - a.x) > max(0.1, abs(b.y - a.y) * 0.04) {
-        right = b.x > a.x
-      }
+    // Steering and braking must agree on which side of a bend we are on.
+    // Looking farther ahead for steering can reverse the turn on every frame
+    // while braking holds the swimmer on the incoming side of the bend.
+    if game != 2 && game != 4 && dt > 0 && horizontal {
+      right = tx > 0
     }
     let angle = limit(atan2(dy, abs(dx)) * 0.8, -0.8, 0.8)
     roamAngle += (angle - roamAngle) * min(1, dt * 5)

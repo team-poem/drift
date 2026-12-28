@@ -190,6 +190,7 @@
 
     func testSwimming() {
       testFreeArc()
+      SwiftWhale.verifyFreeSwimRecovery()
       testApproach()
       for language in 0...1 {
         var names = Set<String>()

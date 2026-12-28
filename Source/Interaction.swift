@@ -28,7 +28,8 @@ extension SwiftWhale {
     if lane == 3 {
       roamFrom(point)
       returnStart = 0
-      hoverUntil = t + 0.65
+      // A display change is not a pointer interaction. Repeated changes must not renew a pause.
+      if !preserveHeading { hoverUntil = t + 0.65 }
       return
     }
     let heading = right

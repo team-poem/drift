@@ -49,6 +49,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var timer: Timer?, meter: Timer?
   var screenTimer: Timer?
   var screenBurst = ScreenBurst()
+  var interruptedSwim: SwimAnchor?
   var layout = [NSScreen](), physical = [Display](), displays = [Display]()
   var countScreens: Int { displays.count }
   var visits = [Int](), serial = 0, screenIndex = 0, priorScreen = -1, next = -1

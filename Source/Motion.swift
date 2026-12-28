@@ -40,7 +40,7 @@ extension SwiftWhale {
     last = t
     if t >= readAt {
       if blocked() {
-        restart(10)
+        restart(10, displayInterrupted: true)
         return
       }
       sample()

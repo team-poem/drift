@@ -50,6 +50,31 @@ struct SwimAnchor {
 }
 
 extension SwiftWhale {
+  func currentAnchor() -> SwimAnchor {
+    let old = physical.firstIndex { $0.frame.contains(positionNow) } ?? screenIndex
+    let id = layout.indices.contains(old) ? layout[old].driftID : nil
+    return SwimAnchor(id: id, area: physical.indices.contains(old) ? physical[old].safe : sea,
+                      point: positionNow)
+  }
+
+  // Preserve progress through a bend even if the desktop origin or resolution changes.
+  // A crossing depends on two displays and must be planned again.
+  func remapCruise(from anchor: SwimAnchor, to point: CGPoint) -> Bool {
+    guard lane == 3, gateStage == 0, !holding, game == 0, trick == 0,
+      !anchor.area.isEmpty, !sea.isEmpty, anchor.area.contains(anchor.point) else { return false }
+    let sx = sea.width / anchor.area.width
+    let sy = sea.height / anchor.area.height
+    if sea != anchor.area {
+      for i in path.indices {
+        path[i] = CGPoint(x: sea.minX + (path[i].x - anchor.area.minX) * sx,
+                          y: sea.minY + (path[i].y - anchor.area.minY) * sy)
+      }
+      turnDrift *= sx
+    }
+    positionNow = point
+    return true
+  }
+
   func queueScreenChange() {
     let delay = screenBurst.record(now())
     if delay == 0 {
@@ -77,7 +102,7 @@ extension SwiftWhale {
     guard !paused, !locked, !sleeping, !aligning else { return }
     guard !screens.isEmpty, !blocked(), screens.allSatisfy({ !$0.visibleFrame.isEmpty }) else {
       event = "unavailable"
-      if swimming { restart(1.3) }
+      if swimming { restart(1.3, displayInterrupted: true) }
       return
     }
     guard swimming else { return } // Keep the existing wake or rest timer.
@@ -86,11 +111,7 @@ extension SwiftWhale {
       return
     }
 
-    let old = physical.firstIndex { $0.frame.contains(positionNow) } ?? screenIndex
-    let id = layout.indices.contains(old) ? layout[old].driftID : nil
-    let anchor = SwimAnchor(id: id, area: physical.indices.contains(old) ? physical[old].safe : sea,
-                            point: positionNow)
-    let cruising = lane == 3 && gateStage == 0 && !holding && game == 0 && trick == 0
+    let anchor = currentAnchor()
     layoutDisplays(screens)
     let ids = screens.map { $0.driftID }
     let (index, point) = anchor.resolve(displays, ids: ids)
@@ -100,7 +121,7 @@ extension SwiftWhale {
     destination = -1
     chaseLink = nil
     guideSwimmers.removeAll()
-    if cruising && id != nil && ids[index] == id && sea == anchor.area && point == positionNow {
+    if let id = anchor.id, ids[index] == id, remapCruise(from: anchor, to: point) {
       event = "kept-curve"
       return
     }
