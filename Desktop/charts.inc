@@ -50,7 +50,7 @@ case Page::Sources: {
     }
     c.row(MonitorPaused, t("Track with growth off", "성장 꺼도 AI 집계"), on(s.monitorPaused), 55, 34,
           s.monitorPaused, 24, 238);
-    c.foot(t("Token tracking · limit update time", "토큰 집계 상태 · 한도 갱신 시각"), 90);
+    c.foot(t("Claude Code reads limits from the status line", "Claude Code 상태 표시줄에서 한도를 자동으로 읽어요"), 90);
     int y = 121;
     for (int i : {0, 1, 2, 3, 5, 6, 4}) {
         bool active = s.sources & (1 << i);
@@ -82,7 +82,13 @@ case Page::Sources: {
         }
         if (reports[i].windows[0].minutes) {
             auto &r = reports[i];
-            status += " · " + stamp(r.synced ? r.synced : r.recorded);
+            status += " · " + (i < 2 ? to_string(r.windows[0].left) + "%"
+                                      : stamp(r.synced ? r.synced : r.recorded));
+        } else if (i == 0 && active) {
+            if (s.syncMask & (1 << ClaudeWeb)) status += " · " + quotaNotice(ClaudeWeb);
+            else if (usage.claudeStatus() == ClaudeAttachment::Unavailable)
+                status += t(" · Cache only", " · 캐시만 사용");
+            else status += t(" · Awaiting limits", " · 한도 대기");
         }
         c.row(SourceID + i,
               i == 4   ? t("Other tools", "기타 도구")
@@ -175,13 +181,14 @@ case Page::Tokens: {
                 else if (stamp) reason = t("Expired · refresh", "만료됨 · 새로고침");
                 else if (usage.status(i) == LinkState::Checking) reason = t("Checking…", "확인 중");
                 else if (usage.status(i) == LinkState::Unreadable) reason = t("Can't read", "읽기 불가");
+                else if (!i) reason = usage.claudeStatus() == ClaudeAttachment::Unavailable
+                    ? t("Status line unavailable", "상태 표시줄 연결 불가")
+                    : t("Awaiting Claude limits", "Claude 한도 대기 중");
                 else if (usage.status(i) == LinkState::Missing)
-                    reason = !i ? t("Connect Claude", "Claude 연결 필요")
-                             : i == 1 ? t("Connect Codex CLI", "Codex CLI 연결 필요")
-                                      : t("No local data", "로컬 기록 없음");
-                else if (!i) reason = t("Link Claude or status line", "Claude 또는 상태 표시줄 연결");
+                    reason = i == 1 ? t("Connect Codex CLI", "Codex CLI 연결 필요")
+                                    : t("No local data", "로컬 기록 없음");
                 else if (i == 1) reason = t("Link CLI or use Codex", "CLI 연결 또는 Codex 사용");
-                if (i < 2 && !linked) suggestLink = true;
+                if (i == 1 && !linked) suggestLink = true;
                 c.text(reason, stamp ? 218 : 148, y, stamp ? 130 : 200, 29, stamp ? 11 : 12, c.hint, false, 2);
                 continue;
             }

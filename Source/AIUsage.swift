@@ -52,7 +52,7 @@ final class AIUsage {
     }
   }
 
-  // Only watch providers selected in Drift. The app never edits their configurations.
+  // Only watch providers selected in Drift. ClaudeStatusLink owns the optional status line.
   func start(enabled: Set<String>, receive: @escaping Receive) {
     stop()
     let selected = enabled.intersection(Self.providers)
@@ -194,6 +194,9 @@ private final class Reader {
   private var folderModified: Date?
   private var allowanceFile: URL?
   private var allowanceModified: Date?
+  private var localAllowance: Allowance?
+  private var publishedAllowance: Allowance?
+  private var claudeCache: ClaudeUsageCache?
   private var newest = Date.distantPast
   @discardableResult private func quota(_ row: Record) -> Bool {
     guard let p = row["payload"] as? Record, p["type"] as? String == "token_count",
@@ -239,6 +242,7 @@ private final class Reader {
   private var cursorNative = false
   private var cursorBridge = false
   var roots = [String: String]()
+  private var pendingClaudeProjects: URL?
   var bridges = [String: String]()
   private var files = [String: CursorState]()
   private var messageCounts = [Int: Count]()
@@ -263,6 +267,9 @@ private final class Reader {
   ) {
     if enabled.count == 1, let provider = enabled.first, provider != "Codex" {
       allowanceFile = Allowance.file(home, provider)
+      if provider == "Claude Code" {
+        claudeCache = ClaudeUsageCache(file: ClaudePaths(home: home, env: env).cache)
+      }
       if provider == "Other" { reportFolder = Allowance.reportFolder(home) }
     }
     self.start = start
@@ -303,7 +310,12 @@ private final class Reader {
         return URL(fileURLWithPath: path).appendingPathComponent(
           provider == "Gemini CLI" ? ".gemini/tmp" : url.lastPathComponent)
       }
-      roots[provider] = (alternate ?? url).resolvingSymlinksInPath().path
+      let folder = alternate ?? url
+      roots[provider] = folder.resolvingSymlinksInPath().path
+      // Foundation can't resolve a linked Claude config directory until projects exists.
+      if provider == "Claude Code", !fm.fileExists(atPath: folder.path) {
+        pendingClaudeProjects = folder
+      }
     }
   }
 
@@ -375,8 +387,9 @@ private final class Reader {
         tokens(usage, "input_tokens") + tokens(usage, "cache_creation_input_tokens")
         + tokens(usage, "output_tokens")
       let value = Count(fresh: fresh, cached: tokens(usage, "cache_read_input_tokens"))
+      let id = (message["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
       return increment(
-        value, provider: source, id: message["id"] ?? row["requestId"], include: qualifying(row))
+        value, provider: source, id: id ?? (row["requestId"] as? String), include: qualifying(row))
     case "Gemini CLI":
       if let messages = row["messages"] as? [Record] {
         // Gemini rewrites the whole conversation. Keep historical rows out of the
@@ -431,18 +444,28 @@ private final class Reader {
   func refreshLimits() {
     allowanceModified = .distantPast
     folderModified = .distantPast
-    poll(recheckCodex: roots["Codex"] != nil)
+    poll(rescan: true)
   }
 
   // Check a small set of recent files frequently. Older threads can resume in any
   // date folder, so periodically discover changes by mtime, without reading history.
-  func poll(now: Date = Date(), recheckCodex: Bool = false) {
+  func poll(now: Date = Date(), rescan: Bool = false) {
     if let file = allowanceFile {
       let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
         .contentModificationDate
-      if modified != allowanceModified {
+      if rescan || modified != allowanceModified {
         allowanceModified = modified
-        onQuota?(modified == nil ? nil : Allowance.read(file))
+        localAllowance = modified == nil ? nil : Allowance.read(file)
+      }
+      var selected = localAllowance
+      if let cached = claudeCache?.read(at: now, force: rescan), !cached.live(at: now).isEmpty,
+        selected?.live(at: now).isEmpty != false || cached.recorded > (selected?.recorded ?? .distantPast)
+      {
+        selected = cached
+      }
+      if selected != publishedAllowance || rescan {
+        publishedAllowance = selected
+        onQuota?(selected)
       }
     }
     // Atomic report replacements change the directory timestamp. Avoid polling every brand.
@@ -479,6 +502,11 @@ private final class Reader {
         receive(provider, fresh, cached)
       }
     }
+    if let folder = pendingClaudeProjects, FileManager.default.fileExists(atPath: folder.path) {
+      roots["Claude Code"] = folder.resolvingSymlinksInPath().path
+      pendingClaudeProjects = nil
+      lastSweep = nil
+    }
     if let folder = roots.values.first {
       let fm = FileManager.default
       if !fm.fileExists(atPath: folder) {
@@ -494,8 +522,8 @@ private final class Reader {
     activePaths = activePaths.filter { now.timeIntervalSince($0.value) < 300 }
     var candidates = Set(activePaths.keys).union(bridges.values)
     let elapsed = lastSweep.map { now.timeIntervalSince($0) } ?? .infinity
-    if recheckCodex || elapsed < 0 || elapsed >= 20 {
-      let recoverLimits = recheckCodex || lastSweep == nil
+    if rescan || elapsed < 0 || elapsed >= 20 {
+      let recoverLimits = rescan || lastSweep == nil
       let since = min(now, lastSweep ?? start).addingTimeInterval(-2)
       lastSweep = now
       for (source, root) in roots {
@@ -739,6 +767,13 @@ private final class Reader {
         Allowance(
           ["primary": ["used_percent": -1, "resets_at": resets, "window_minutes": 300]], date: now)
           == nil)
+      let startup = Data(#"{"session_id":"other","context_window":{"current_usage":null}}"#.utf8)
+      try! Allowance.capture(startup, home: sample)
+      let retained = try! Data(contentsOf: Allowance.file(sample))
+      precondition(retained == saved)
+      try! Allowance.capture(Data(#"{"rate_limits":{}}"#.utf8), home: sample)
+      claudeReader.refreshLimits()
+      precondition(limit?.live(at: now).map(\.left) == [0, 85])
       try! FileManager.default.removeItem(at: Allowance.file(sample))
       claudeReader.refreshLimits()
       precondition(limit == nil)
@@ -761,6 +796,49 @@ private final class Reader {
       }
       func openAI(_ date: String, _ input: Int, _ cached: Int, _ output: Int) -> String {
         "{\"timestamp\":\"\(date)\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":\(input),\"cached_input_tokens\":\(cached),\"output_tokens\":\(output),\"reasoning_output_tokens\":50}}}}\n"
+      }
+      do {
+        let test = sample.appendingPathComponent("claude-only")
+        let file = test.appendingPathComponent(".claude/projects/고래/one.jsonl")
+        write(file, anthropic(old, "past", 30))
+        var delta = Count()
+        var state = UsageLink.checking
+        let reader = Reader(home: test, env: [:], enabled: ["Claude Code"],
+          start: Date(timeIntervalSince1970: 1_735_689_600)) { name, fresh, cached in
+          precondition(name == "Claude Code")
+          delta = delta + Count(fresh: fresh, cached: cached)
+        }
+        reader.report = { state = $0 }
+        reader.poll()
+        precondition(state == .waiting && !delta.positive)
+        let created = file.deletingLastPathComponent().appendingPathComponent("second.jsonl")
+        write(created, anthropic(new, "ok", 1))
+        reader.refreshLimits()
+        precondition(state == .connected && delta.fresh == 121 && delta.cached == 300)
+        reader.changed(created.path)
+        precondition(delta.fresh == 121)
+        let revised = #"{"type":"assistant","timestamp":"\#(new)","message":{"id":null,"usage":{"output_tokens":4}},"requestId":"rq"}"# + "\n"
+        let empty = revised.replacingOccurrences(of: "null", with: "\"\"")
+          .replacingOccurrences(of: "rq", with: "another")
+        write(created, revised + revised + empty + empty, true)
+        reader.changed(created.path)
+        reader.refreshLimits()
+        precondition(delta.fresh == 129)
+      }
+      do {
+        let test = sample.appendingPathComponent("linked-config")
+        let config = test.appendingPathComponent("profile")
+        try! FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+        try! FileManager.default.createSymbolicLink(
+          at: test.appendingPathComponent(".claude"), withDestinationURL: config)
+        var tokens = 0
+        let reader = Reader(home: test, env: [:], enabled: ["Claude Code"],
+          start: Date(timeIntervalSince1970: 1_735_689_600)) { _, fresh, _ in tokens += fresh }
+        reader.poll()
+        write(config.appendingPathComponent("projects/demo/first.jsonl"), anthropic(new, "a", 2))
+        reader.poll()
+        reader.refreshLimits()
+        precondition(tokens == 122)
       }
       write(claude, anthropic(old, "old", 90) + anthropic(new, "fresh", 5))
       observer.changed(claude.path)

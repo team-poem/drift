@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+int driftConfigureClaudeStatus(const char *config, const char *executable, int enabled);
 #import "AgentStore.h"
 #import "MarketArt.h"
 #import "Reef.h"

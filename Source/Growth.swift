@@ -141,6 +141,7 @@ extension SwiftWhale {
     }
     let enabled: Set<String> =
       monitoringAI && !CommandLine.arguments.contains("--measure") ? sources : []
+    claudeStatus.monitor(enabled.contains("Claude Code")) { [weak self] in self?.refreshJourney() }
     // Keep the offsets and pending events of any source that stays connected.
     for key in Set(usage.keys).subtracting(enabled) { usage.removeValue(forKey: key)?.stop() }
     if enabled.isEmpty { bait.pending = nil }

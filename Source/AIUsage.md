@@ -8,7 +8,7 @@ Drift reads local usage records without signing in to your tools or requesting K
 
 | Source | What Drift watches |
 | --- | --- |
-| Claude Code | Assistant usage records in JSONL files under `~/.claude/projects/` |
+| Claude Code | New records under `~/.claude/projects/` and [local limits](#claude-code-limits) |
 | Codex | Token count events in JSONL files under `~/.codex/sessions/` |
 | Gemini CLI | Messages with token counts in `~/.gemini/tmp/*/chats/session-*.json` or `.jsonl` |
 | Cursor | `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` |
@@ -80,13 +80,15 @@ Select **Settings → Menu bar → AI display → Limits left**. Drift shows rem
 
 **Codex** can supply usage percentages in local token events. When you start monitoring or click **Refresh** in **AI usage → Limits**, Drift checks up to 1 MiB at the end of each of the 12 most recently modified session files from the past hour. Past activity earns no XP. If no recent event includes limits, connect the CLI under **Auto limits**.
 
-**Claude Code** can supply five-hour and seven-day limits through its [status line](https://code.claude.com/docs/en/statusline). If you already use a shell status line with the input JSON stored in a variable named `input`, add this after reading the input. Keep the rest of your script unchanged. Adjust the app path if needed.
+### Claude Code limits
 
-```sh
-printf '%s' "$input" | /Applications/Drift.app/Contents/MacOS/Drift --claude-limits || true
-```
+When **Claude Code** tracking is on, use Claude Code as usual. Drift shows the percentage left in your five-hour and weekly windows as soon as Claude reports them. You don’t need to sign in to Drift. **Tokens · Awaiting limits** means token counting works and Claude hasn’t supplied a usable percentage yet.
 
-This optional command reads the status JSON locally. It writes only the report time, window durations, remaining percentages and reset times to `~/Library/Application Support/Drift/claude-limits.json`. Drift reads this file when Claude Code tracking is enabled. Remove the command to stop writing it. Drift never edits your Claude settings.
+Drift adds a local command to `statusLine` in your user-level `~/.claude/settings.json` during tracking. If a [status line](https://code.claude.com/docs/en/statusline) is already configured, Drift passes its input to the original command and leaves the output to that command. Otherwise Drift runs silently. Turning off Claude Code tracking or quitting Drift normally removes the addition and preserves unrelated changes. Drift skips malformed, linked or read-only settings files.
+
+Drift saves the report time, window lengths, percentages left and reset times in `~/Library/Application Support/Drift/claude-limits.json`. It also checks Claude Code’s recent usage cache in `~/.claude.json`. A cached reading counts only if its account matches the signed-in account in that file. With an absolute `CLAUDE_CONFIG_DIR`, both `settings.json` and `.claude.json` live in that directory. Drift uses the newest valid reading and never requests a model response to get it.
+
+Some plans don’t report percentages. A project can also override the user status line. If you still see **Awaiting limits** after a reply, try a new trusted Claude Code session. The web connection below is optional. Existing integrations that pipe JSON into `Drift --claude-limits` still work.
 
 ## Auto limits on macOS
 

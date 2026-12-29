@@ -216,25 +216,32 @@ extension MenuSheet {
           value = onOff(false)
         } else if key == "Claude Code" || key == "Codex" {
           let quota = app.activeQuota(key, on: Date(), synced: app.quotaSync.reports)
-          let label = quota?.live(at: Date()).first.map { "\($0.left)%" } ?? "—"
+          let label: String
+          if let window = quota?.live(at: Date()).first {
+            label = "\(window.left)%"
+          } else if key == "Claude Code" {
+            label = app.quotaNotice("Claude")
+          } else {
+            label = "—"
+          }
           value = (status == .connected ? tr("Tokens", "집계 중") : status.title) + " · " + label
         } else {
           value = status.title
         }
         row(
-          key, key == "Copilot" ? "Copilot · CLI / VS Code" : name, value, 64 + 32 * Double(i), 32,
+          key, key == "Copilot" ? "Copilot · CLI / VS Code" : name, value, 63.5 + 31 * Double(i), 31,
           arrow: on ? "checkmark" : "", highlight: on && status == .connected, enabled: app.monitoringAI
         ) {
           $0.app.setSource(key, !on)
         }
       }
       control(
-        "bridge", tr("Details", "연결 정보"), 17, 277, 100, 32, .button, enabled: app.monitoringAI
+        "bridge", tr("Details", "연결 정보"), 17, 270, 100, 28, .button, enabled: app.monitoringAI
       ) { $0.app.showLog(4) }
       let monitor = app.monitorWhilePaused
       control(
         "monitorAI", (monitor ? "✓ " : "") + tr("Track without growth", "성장이 꺼져도 집계"),
-        123, 277, 204, 32, monitor ? .accent : .button
+        123, 270, 204, 28, monitor ? .accent : .button
       ) { $0.app.monitorWhilePaused = !monitor }
     default: break
     }
@@ -332,11 +339,18 @@ extension MenuSheet {
       if app.growing { line(tr("Name", "이름"), 21, 71, 13, .medium, ink) }
       for i in 0..<6 { divider(88 + 34 * Double(i)) }
     case .sources:
-      for i in 0..<6 { divider(80 + Double(i) * 32) }
+      for i in 0..<6 { divider(79 + Double(i) * 31) }
+      if app.monitoringAI && app.sources.contains("Claude Code") && !app.syncSelection.contains(.claude) {
+        let text = app.claudeStatus.state == .unavailable
+          ? tr("Claude settings unavailable. Checking local limits.", "Claude 설정에 접근할 수 없어 캐시만 확인해요.")
+          : tr("Claude Code reports limits after a reply.", "Claude Code가 응답하면 한도를 자동으로 확인해요.")
+        hint(text, 314)
+        break
+      }
       hint(
         app.monitoringAI
           ? tr("Token activity and remaining limits are separate.", "토큰 집계와 남은 한도는 별도로 확인해요.")
-          : tr("Enable tracking to use AI tools without XP.", "집계를 켜면 XP 없이 AI 사용량을 확인할 수 있어요."), 319)
+          : tr("Enable tracking to use AI tools without XP.", "집계를 켜면 XP 없이 AI 사용량을 확인할 수 있어요."), 314)
     case .general:
       for i in 0..<4 { divider(99 + 41 * Double(i)) }
       hint(app.updates.status, 244)

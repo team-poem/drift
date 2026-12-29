@@ -347,7 +347,7 @@ extension MenuSheet {
         } else {
           line(name, 39, y, 12, .medium, ink, 0, 92)
           let reason = app.quotaNotice(name)
-          if (name == "Claude" || name == "Codex") && !linked.contains(name) {
+          if name == "Codex" && !linked.contains(name) {
             suggestLink = true
           }
           line(reason, 323, y, stamp == nil ? 12 : 11, .medium, sub, 1, stamp == nil ? 188 : 126)

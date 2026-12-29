@@ -183,6 +183,7 @@
     @MainActor static func verify() async {
       QuotaResult.testImports()
       AIUsage.selfTest()
+      try! await verifyLocalClaude()
       let app = SwiftWhale()
       defer {
         app.prefs.removePersistentDomain(forName: app.testDomain)
@@ -257,9 +258,120 @@
         let result = await account.check(in: store)
         let reading = result.values.first!.value
         precondition(reading.live(at: Date()).first?.left == 41)
+        if account == .claude {
+          app.setSource("Claude Code", true)
+          app.monitorWhilePaused = true
+          let dir = app.testHome.appendingPathComponent(".claude/projects/sample")
+          try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+          let stamp = ISO8601DateFormatter().string(from: Date().addingTimeInterval(1))
+          let event = #"{"timestamp":"\#(stamp)","type":"assistant","message":{"id":"abc","usage":{"input_tokens":10}}}"#
+          try! Data((event + "\n").utf8).write(to: dir.appendingPathComponent("live.jsonl"))
+          app.refreshLimits()
+          for _ in 0..<40 where app.usage["Claude Code"]?.link != .connected {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+          }
+          let tabs = DriftTabs(app)
+          tabs.open(.sources)
+          let page = tabs.page as! MenuSheet
+          let tokens = tr("Tokens", "집계 중") + " · "
+          precondition(page.controls["Claude Code"]?.detail == tokens + tr("Awaiting limits", "한도 대기"))
+          let total = app.pulse.session
+          app.quotaSync.receive(result, from: .claude)
+          app.syncSelection = [.claude]
+          tabs.update()
+          precondition(page.controls["Claude Code"]?.detail == tokens + "41%")
+          precondition(app.pulse.session == total)
+          app.syncSelection = []
+          app.monitorWhilePaused = false
+        }
         if account == .qwen { precondition(reading.windows.map { $0.minutes } == [300, 0]) }
         print(account.name + " session and quota request passed.")
       }
+    }
+  }
+#endif
+
+#if DRIFT_TEST
+  extension QuotaFixture {
+    // Run the real status command with a temporary home. No installed Claude or
+    // Drift login is involved. The only existing command in this fixture is cat.
+    @MainActor static func verifyLocalClaude() async throws {
+      let fm = FileManager.default
+      let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? fm.removeItem(at: home) }
+      let paths = ClaudePaths(home: home, env: [:])
+      let custom = home.appendingPathComponent("work profile")
+      let customPaths = ClaudePaths(home: home, env: ["CLAUDE_CONFIG_DIR": custom.path])
+      precondition(customPaths.cache.path == custom.appendingPathComponent(".claude.json").path)
+      precondition(paths.cache == home.appendingPathComponent(".claude.json"))
+      try fm.createDirectory(at: paths.directory, withIntermediateDirectories: true)
+      let settings = paths.directory.appendingPathComponent("settings.json")
+      let original = Data(#"{"theme":"dark", "statusLine": {"type":"command","command":"/bin/cat","padding":2}}"#.utf8)
+      try original.write(to: settings)
+      let status = ClaudeStatusLink(directory: paths.directory, executable: Bundle.main.executableURL!)
+      defer { status.shutdown() }
+      let now = Date()
+      let reset = Int(now.timeIntervalSince1970 + 1800)
+      func cache(_ id: String, _ seconds: Double) -> Data {
+        let stamp = Int64(now.addingTimeInterval(seconds).timeIntervalSince1970 * 1000)
+        return Data(#"{"oauthAccount":{"accountUuid":"test"},"cachedUsageUtilization":{"accountUuid":"\#(id)","fetchedAtMs":\#(stamp),"utilization":{"five_hour":{"utilization":10,"resets_at":\#(reset)},"seven_day":{"utilization":100,"resets_at":\#(reset * 1000)}}}}"#.utf8)
+      }
+      for bad in [cache("test", -3601), cache("test", 90), cache("other", -10)] {
+        precondition(ClaudeUsageCache.parse(bad, now: now) == nil)
+      }
+      try cache("test", -80).write(to: paths.cache)
+      let reader = AIUsage(home: home, environment: [:])
+      defer { reader.stop() }
+      reader.start(enabled: ["Claude Code"]) { _,_,_ in preconditionFailure("Limits awarded tokens") }
+      status.monitor(true) {}
+      for _ in 0..<100 where status.state == .waiting || reader.allowance == nil {
+        try await Task.sleep(nanoseconds: 30_000_000)
+      }
+      precondition(status.state == .active)
+      precondition(reader.allowance?.live(at: now).map(\.left) == [90, 0])
+      let hook = QuotaResult.object(try Data(contentsOf: settings))["statusLine"] as! QuotaResult.Row
+      precondition(hook["padding"] as? Int == 2)
+      let command = hook["command"] as! String
+      precondition(command.contains("--claude-statusline") && command.hasSuffix("/bin/cat\n)"))
+      let input = Data((#"{"session_id":"private","rate_limits":{"five_hour":{"used_percentage":32.5,"resets_at":\#(reset)}}}"# + "\r\n").utf8)
+      let child = Process(), stdin = Pipe(), stdout = Pipe()
+      child.executableURL = URL(fileURLWithPath: "/bin/sh")
+      child.arguments = ["-c", command]
+      child.environment = ["DRIFT_TEST_STATUS_HOME": home.path, "HOME": home.path, "PATH": "/usr/bin:/bin"]
+      child.standardInput = stdin
+      child.standardOutput = stdout
+      try child.run()
+      try stdin.fileHandleForWriting.write(contentsOf: input)
+      try stdin.fileHandleForWriting.close()
+      let output = stdout.fileHandleForReading.readDataToEndOfFile()
+      child.waitUntilExit()
+      precondition(child.terminationStatus == 0 && output == input)
+      let report = try Data(contentsOf: Allowance.file(home))
+      precondition(report.range(of: Data("private".utf8)) == nil)
+      for _ in 0..<100 where reader.allowance?.windows.first?.left != 67 {
+        try await Task.sleep(nanoseconds: 40_000_000)
+      }
+      precondition(reader.allowance?.windows.first?.left == 67)
+
+      // The previous status command may have already exited without reading stdin.
+      let relay = Process(), source = Pipe(), closed = Pipe()
+      relay.executableURL = Bundle.main.executableURL!
+      relay.arguments = ["--claude-statusline"]
+      relay.environment = child.environment
+      relay.standardInput = source
+      relay.standardOutput = closed.fileHandleForWriting
+      try closed.fileHandleForReading.close()
+      try fm.removeItem(at: Allowance.file(home))
+      try relay.run()
+      try source.fileHandleForWriting.write(contentsOf: input)
+      try source.fileHandleForWriting.close()
+      relay.waitUntilExit()
+      precondition(relay.terminationStatus == 0)
+      precondition(Allowance.read(Allowance.file(home))?.windows.first?.left == 67)
+      status.shutdown()
+      let restored = try Data(contentsOf: settings)
+      precondition(restored == original)
+      print("Claude cache, automatic status line, unchanged output, closed pipe, live limits and restoration passed.")
     }
   }
 #endif

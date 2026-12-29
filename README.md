@@ -18,7 +18,7 @@
 
 **Upgrading?** Choose **Update & Relaunch** in Drift. [Release notes and checksums](https://github.com/team-poem/drift/releases/tag/v0.6.0)
 
-The Mac app runs on Apple silicon and Intel. It isn’t notarized. The Windows executable is unsigned. Linux requires [X11 or XWayland](Desktop/README.md#linux--x64-and-arm64).
+Drift verifies signed updates on all three platforms. The Mac app runs on Apple silicon and Intel and isn’t notarized. The Windows executable has no Authenticode signature. Linux requires [X11 or XWayland](Desktop/README.md#linux--x64-and-arm64).
 
 ## Try Drift
 
@@ -49,10 +49,10 @@ Try **Play → Drop shrimp** in Shallow Waters. You can feed your whale without 
 
 </details>
 
-- **AI limits.** Open **Settings → AI tools → Auto limits** to connect Claude or Codex and [check when your limits reset](docs/images/Limits.png).
+- **AI limits.** Turn on Claude Code or Codex in **Settings → AI tools**. If your tool reports limits, Drift shows [how much you have left and when your limits reset](docs/images/Limits.png). No extra sign-in is needed.
 - **Friends.** Explore [13 regions](docs/images/Deep-seas.png) and invite friends from the map. They join during breaks and fade out when you resume work.
 
-**Privacy.** AI tracking is off by default. If you enable it, Drift counts tokens locally and discards the text of prompts and replies. Automatic limit checks contact only the services you select. Drift checks how long you’ve been idle without reading what you type.
+**Privacy.** AI tracking is off by default. Drift counts tokens locally and discards the text of prompts and replies. While tracking Claude Code, Drift adds a command to your [status line](Source/AIUsage.md#claude-code-limits) and keeps your existing output. Optional account checks contact only the services you select. Drift checks idle time without reading what you type.
 
 ## Guides
 

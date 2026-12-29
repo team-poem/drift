@@ -316,6 +316,17 @@
             tabs.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
             tabs.update()
             capture(tabs, "\(language)-\(mode)-\(route)")
+            if route == .sources, let sheet = tabs.page as? MenuSheet, let claude = usage["Claude Code"] {
+              let saved = claude.allowance
+              claude.allowance = nil
+              tabs.update()
+              precondition(sheet.controls["Claude Code"]!.detail.contains(tr("Awaiting limits", "한도 대기")))
+              precondition(sheet.controls["Codex"]!.detail.contains("68%"))
+              capture(tabs, "\(language)-\(mode)-claude-waiting")
+              claude.allowance = saved
+              tabs.update()
+              precondition(sheet.controls["Claude Code"]!.detail.contains("42%"))
+            }
             if route == .home {
               let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
               let bar = barLabel(font: font)

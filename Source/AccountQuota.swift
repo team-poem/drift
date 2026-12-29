@@ -336,7 +336,9 @@ extension QuotaResult {
 
 extension QuotaResult {
   static func claude(_ data: Data, now: Date = Date()) -> Self {
-    let root = object(data)
+    claude(object(data), now: now)
+  }
+  static func claude(_ root: Row, now: Date) -> Self {
     let limits = root["limits"] as? [Row] ?? []
     var windows = [Allowance.Window]()
     for (key, kind, minutes) in [("five_hour", "session", 300), ("seven_day", "weekly_all", 10080)] {

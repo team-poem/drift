@@ -1,13 +1,21 @@
 #include "usage.hpp"
 #include <sqlite3.h>
+#include <nlohmann/json.hpp>
 #include <chrono>
 #include <ctime>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -98,7 +106,207 @@ std::string gemini(const char *id, int output) {
            std::to_string(output) + "}}";
 }
 
+// Feed the actual stdin path used by both CLI modes, including Windows binary mode.
+void statusLine(const fs::path &folder, const std::string &input, bool forward, bool closed = false) {
+    auto path = folder.parent_path() / "status-input";
+    write(path, input);
+#ifdef _WIN32
+    auto file = _wfopen(path.c_str(), L"rb");
+    int saved = _dup(_fileno(stdin));
+    require(file && saved >= 0 && !_dup2(_fileno(file), _fileno(stdin)), "redirect stdin");
+#else
+    auto file = std::fopen(path.c_str(), "rb");
+    int saved = dup(STDIN_FILENO);
+    require(file && saved >= 0 && !dup2(fileno(file), STDIN_FILENO), "redirect stdin");
+#endif
+    std::ostringstream output;
+    auto original = std::cout.rdbuf(output.rdbuf());
+    if (closed) std::cout.setstate(std::ios::badbit);
+    int code = drift::recordLimit({forward ? "--claude-statusline" : "--claude-limits"}, folder);
+    std::cout.rdbuf(original);
+#ifdef _WIN32
+    require(!_dup2(saved, _fileno(stdin)), "restore stdin");
+    _close(saved);
+#else
+    require(!dup2(saved, STDIN_FILENO), "restore stdin");
+    close(saved);
+#endif
+    std::fclose(file);
+    require(code == 0, "status command exited with " + std::to_string(code) +
+                       " in " + folder.filename().u8string());
+    require(output.str() == (forward && !closed ? input : ""), "changed status line input");
+}
+
+void claudeLimits() {
+    using Json = nlohmann::json;
+    Fixture home;
+    const auto folder = home.dir / "Drift";
+    const auto custom = home.dir / "custom settings";
+    const auto config = home.dir / ".claude.json";
+    const auto line = folder / "claude-limits.json";
+    isolate(custom);
+    auto now = std::time(nullptr);
+    auto reset = now + 1800;
+    char iso[40];
+    std::strftime(iso, sizeof iso, "%Y-%m-%dT%H:%M:%S.000+00:00", std::gmtime(&reset));
+    Json data = {{"oauthAccount", {{"accountUuid", "abc"}, {"email", "private"}}},
+                 {"other", {{"large", std::string(20000, 'p')}}}};
+    auto &cache = data["cachedUsageUtilization"];
+    cache = {{"fetchedAtMs", (now - 90) * 1000LL}, {"accountUuid", "abc"}};
+    auto &usage = cache["utilization"];
+    usage["five_hour"] = {{"utilization", 0}, {"resets_at", iso}};
+    usage["seven_day"] = {{"utilization", 100}, {"resets_at", reset * 1000LL}};
+    write(config, data.dump());
+    auto wait = [](Usage &watcher, int minutes, int left) {
+        for (int attempt = 0; attempt < 250; ++attempt) {
+            auto state = watcher.status(0);
+            auto report = watcher.limits()[0];
+            if (state != drift::LinkState::Checking && report.windows[0].minutes == minutes &&
+                report.windows[0].left == left)
+                return report;
+            std::this_thread::sleep_for(20ms);
+        }
+        throw std::runtime_error("unexpected Claude quota, expected " + std::to_string(minutes) +
+                                 " minutes at " + std::to_string(left) + "%");
+    };
+    {
+        Usage watcher(folder, home.dir);
+        watcher.enable(1);
+        auto first = wait(watcher, 300, 100);
+        require(first.recorded == now - 90 && first.windows[0].reset == reset &&
+                    first.windows[1].minutes == 10080 && first.windows[1].left == 0,
+                "Claude cache times and percentage endpoints");
+        require(!fs::exists(line), "cached account data must never be written to a status report");
+        usage["five_hour"] = {{"utilization", true}, {"resets_at", reset}};
+        usage["limits"] = Json::array({{{"kind", "session"}, {"percent", 21.2}, {"resets_at", reset}},
+                                       {{"kind", "weekly_all"}, {"percent", 31}, {"resets_at", iso}}});
+        usage["seven_day"]["resets_at"] = now - 1;
+        write(config, data.dump());
+        auto changed = wait(watcher, 300, 78);
+        require(changed.windows[1].left == 69, "Claude fallback weekly window");
+        auto modified = fs::last_write_time(config);
+        usage["limits"][0]["percent"] = 47.2;
+        write(config, data.dump());
+        fs::last_write_time(config, modified);
+        watcher.refreshLimits();
+        wait(watcher, 300, 52);
+
+        Json incoming = {{"session_id", "private"}, {"context", std::string(20000, 'z')}};
+        auto &window = incoming["rate_limits"]["five_hour"];
+        window = {{"used_percentage", 12.5}, {"resets_at", iso}};
+        statusLine(folder, incoming.dump() + "\r\n", true);
+        watcher.refreshLimits();
+        wait(watcher, 300, 87);
+        const auto saved = Json::parse(std::ifstream(line));
+        require(saved.size() == 2 && saved["primary"].size() == 3 &&
+                    saved.dump().find("private") == std::string::npos,
+                "only limit data may be saved");
+        auto original = fs::last_write_time(line);
+        statusLine(folder, R"({"context_window":{"current_usage":null}})", false);
+        statusLine(folder, R"({"rate_limits":{}})", true);
+        statusLine(folder, "invalid\r\n\x1a", true);
+        require(fs::last_write_time(line) == original, "empty input touched the last valid report");
+        window["used_percentage"] = 18;
+        statusLine(folder, incoming.dump(), true, true);
+        watcher.refreshLimits();
+        wait(watcher, 300, 82);
+        window["used_percentage"] = 14;
+        statusLine(folder, incoming.dump(), false);
+        watcher.refreshLimits();
+        wait(watcher, 300, 86);
+        auto old = Json::parse(std::ifstream(line));
+        old["recorded"] = now - 120;
+        write(line, old.dump());
+        watcher.refreshLimits();
+        wait(watcher, 300, 52);
+        cache["accountUuid"] = "def";
+        write(config, data.dump());
+        watcher.refreshLimits();
+        wait(watcher, 300, 86);
+        fs::remove(line);
+        watcher.refreshLimits();
+        wait(watcher, 0, 0);
+        expect(watcher, {}, "Claude limits cannot generate usage");
+    }
+    auto absent = [&](const std::string &bytes) {
+        write(config, bytes);
+        Usage watcher(folder, home.dir);
+        watcher.enable(1);
+        wait(watcher, 0, 0);
+    };
+    cache["accountUuid"] = "abc";
+    const auto valid = data.dump();
+    data["oauthAccount"].erase("accountUuid");
+    absent(data.dump());
+    data["oauthAccount"]["accountUuid"] = "abc";
+    for (auto offset : {-3601, 180}) {
+        cache["fetchedAtMs"] = (now + offset) * 1000LL;
+        absent(data.dump());
+    }
+    cache["fetchedAtMs"] = (now - 90) * 1000LL;
+    usage.erase("limits");
+    absent(data.dump()); // Boolean percentage and expired weekly window.
+    absent(std::string(4 * 1024 * 1024, ' ') + valid);
+    {
+        const auto local = home.dir / fs::u8path("Drift 고래");
+        Json report = {{"rate_limits", {{"five_hour", {{"used_percentage", 17}, {"resets_at", reset}}}}}};
+        statusLine(local, report.dump(), false);
+        Usage watcher(local, home.dir);
+        watcher.enable(1);
+        wait(watcher, 300, 83);
+    }
+    write(config, valid);
+#ifdef _WIN32
+    require(!_wputenv_s(L"CLAUDE_CONFIG_DIR", custom.c_str()), "Claude configuration directory");
+#else
+    require(!setenv("CLAUDE_CONFIG_DIR", custom.c_str(), 1), "Claude configuration directory");
+#endif
+    auto customFile = custom / ".claude.json";
+#ifndef _WIN32
+    fs::create_directories(custom);
+    fs::create_symlink(config, customFile);
+#endif
+    {
+        Usage watcher(folder, home.dir);
+        watcher.enable(1);
+        wait(watcher, 0, 0); // Never follow a link or fall back to the default profile.
+        fs::remove(customFile);
+        write(customFile, valid);
+        watcher.refreshLimits();
+        wait(watcher, 300, 52);
+        watcher.enable(0);
+        require(!watcher.limits()[0].recorded, "disabled Claude kept a quota");
+    }
+    const auto settings = custom / "settings.json";
+    const std::string original = R"({"theme":"dark","statusLine":{"type":"command","command":"cat"}})";
+    write(settings, original);
+    auto restored = [&] {
+        std::ifstream input(settings, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {}) == original;
+    };
+    {
+        Usage watcher(folder, home.dir, home.dir / "Drift test.exe");
+        auto expectStatus = [&](drift::ClaudeAttachment desired) {
+            for (int i = 0; i < 250 && watcher.claudeStatus() != desired; ++i)
+                std::this_thread::sleep_for(20ms);
+            require(watcher.claudeStatus() == desired, "Claude status line lifecycle");
+        };
+        watcher.enable(2);
+        require(restored(), "Codex must not edit Claude settings");
+        watcher.enable(3);
+        expectStatus(drift::ClaudeAttachment::Active);
+        require(!restored(), "did not attach to the selected tool");
+        watcher.enable(0);
+        expectStatus(drift::ClaudeAttachment::Waiting);
+        require(restored(), "did not restore on pause");
+        watcher.enable(1);
+        expectStatus(drift::ClaudeAttachment::Active);
+    }
+    require(restored(), "did not restore on exit");
+}
+
 void run() {
+    claudeLimits();
     Fixture home;
     const auto custom = home.dir / "custom settings";
     const auto folder = home.dir / "Drift";

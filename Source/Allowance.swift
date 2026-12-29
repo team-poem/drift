@@ -46,10 +46,10 @@ struct Allowance: Codable, Equatable {
     {
       guard let v = limits[key] as? [String: Any],
         let percent = v[claude ? "used_percentage" : "used_percent"] as? NSNumber,
-        let reset = v["resets_at"] as? NSNumber,
+        let reset = Self.resetTime(v["resets_at"], claude: claude),
         CFGetTypeID(percent) != CFBooleanGetTypeID(), (0...100).contains(percent.doubleValue),
-        reset.doubleValue > date.timeIntervalSince1970,
-        reset.doubleValue < date.timeIntervalSince1970 + 366 * 86400
+        reset > date.timeIntervalSince1970,
+        reset < date.timeIntervalSince1970 + 366 * 86400
       else { continue }
       let mins: Int
       if claude {
@@ -66,7 +66,7 @@ struct Allowance: Codable, Equatable {
       result.append(
         Window(
           minutes: mins, left: Int(floor(100 - percent.doubleValue)),
-          reset: Date(timeIntervalSince1970: reset.doubleValue)))
+          reset: Date(timeIntervalSince1970: reset)))
     }
     guard !result.isEmpty else { return nil }
     if !claude, limits["limit_id"] as? String == "codex",
@@ -83,17 +83,40 @@ struct Allowance: Codable, Equatable {
   static func file(_ home: URL) -> URL {
     home.appendingPathComponent("Library/Application Support/Drift/claude-limits.json")
   }
+  private static func resetTime(_ raw: Any?, claude: Bool) -> Double? {
+    if let n = QuotaResult.number(raw) { return claude && n >= 1e11 ? n / 1000 : n }
+    return claude ? QuotaResult.date(raw)?.timeIntervalSince1970 : nil
+  }
+
+  // Send the original bytes to an existing status line even if we cannot use them.
+  static func receiveStatusLine(forward: Bool, home: URL, input: FileHandle = .standardInput,
+                                output: FileHandle = .standardOutput) -> Int32 {
+    var data = Data()
+    let limit = 4 * 1024 * 1024
+    var oversized = false
+    var writing = forward
+    do {
+      while let chunk = try input.read(upToCount: 8192), !chunk.isEmpty {
+        // Some status commands exit without reading stdin. Still collect the limits.
+        if writing {
+          do { try output.write(contentsOf: chunk) } catch { writing = false }
+        }
+        if data.count + chunk.count > limit { oversized = true }
+        if !oversized { data.append(chunk) }
+      }
+    } catch { return 1 }
+    if oversized { return forward ? 0 : 64 }
+    do { try capture(data, home: home) } catch { return forward ? 0 : 1 }
+    return 0
+  }
+
   static func capture(_ data: Data, home: URL) throws {
     let url = file(home)
+    // The first event and some UI redraws carry no limits. They aren't new readings.
     guard let row = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       let limits = row["rate_limits"] as? [String: Any],
       let value = Allowance(limits, date: Date(), claude: true)
-    else {
-      if FileManager.default.fileExists(atPath: url.path) {
-        try FileManager.default.removeItem(at: url)
-      }
-      return
-    }
+    else { return }
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try JSONEncoder().encode(value).write(to: url, options: .atomic)
@@ -190,15 +213,16 @@ extension SwiftWhale {
     }
     if usage[key]?.allowance != nil { return tr("Expired · refresh", "만료됨 · 새로고침") }
     if let link = usage[key]?.link {
-      if link == .unreadable || link == .checking { return link.title }
-      if link == .missing {
+      if link == .unreadable || (key != "Claude Code" && link == .checking) { return link.title }
+      if link == .missing && key != "Claude Code" {
         if key == "Codex" { return tr("Connect Codex CLI", "Codex CLI 연결 필요") }
-        if key == "Claude Code" { return tr("Connect Claude", "Claude 연결 필요") }
         return link.title
       }
     }
     switch key {
-    case "Claude Code": return tr("Link Claude or status line", "Claude 또는 상태 표시줄 연결")
+    case "Claude Code":
+      return claudeStatus.state == .unavailable
+        ? tr("Cache only", "캐시만 사용") : tr("Awaiting limits", "한도 대기")
     case "Codex": return tr("Link CLI or use Codex", "CLI 연결 또는 Codex 사용")
     default: return tr("Not reported", "정보 없음")
     }

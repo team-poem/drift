@@ -1,10 +1,19 @@
 #include "drift_version.h"
 #include "internal.hpp"
+#include "update_internal.hpp"
 #include <cstdio>
 #include <chrono>
 namespace drift {
+static fs::path statusExecutable(const Host &host) {
+    if (host.testMode()) return {};
+    try {
+        return update::executable();
+    } catch (const fs::filesystem_error &) {
+        return {};
+    }
+}
 App::Impl::Impl(fs::path path, fs::path home, bool korean, Host &owner)
-    : folder(std::move(path)), host(owner), usage(folder, std::move(home)) {
+    : folder(std::move(path)), host(owner), usage(folder, std::move(home), statusExecutable(owner)) {
     s.ko = korean;
     readOnly = !s.load(folder);
     checkDay();
@@ -796,7 +805,8 @@ bool App::korean() const {
 int commandLine(const std::vector<std::string> &args, const fs::path &folder) {
     if (args.empty()) return -1;
     if (args[0] == "--show" || args[0] == "--smoke-test") return args.size() == 1 ? -1 : 64;
-    if (args[0] == "--record-limit" || args[0] == "--claude-limits") return recordLimit(args, folder);
+    if (args[0] == "--record-limit" || args[0] == "--claude-limits" || args[0] == "--claude-statusline")
+        return recordLimit(args, folder);
     if (args[0] == "--record-usage") return recordUsage({args.begin() + 1, args.end()}, folder);
     if (args[0] == "--help") {
         std::puts("Drift [--show | --self-test | --version | --record-usage provider id input output "

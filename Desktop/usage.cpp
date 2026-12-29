@@ -7,11 +7,11 @@
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
-#include <fstream>
 #include <cmath>
 #include <deque>
 #include <map>
@@ -27,6 +27,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -66,8 +68,7 @@ std::string provider(View name) {
     return {};
 }
 
-fs::path location(Source source, const fs::path &folder, const fs::path &home) {
-    if (source >= Cursor) return folder / (source == Cursor ? "cursor.jsonl" : "usage.jsonl");
+fs::path configDir(Source source, const fs::path &fallback) {
 #ifdef _WIN32
     static constexpr const wchar_t *names[] = {L"CLAUDE_CONFIG_DIR", L"CODEX_HOME", L"GEMINI_CLI_HOME"};
     const auto *value = _wgetenv(names[source]);
@@ -76,9 +77,14 @@ fs::path location(Source source, const fs::path &folder, const fs::path &home) {
     const auto *value = std::getenv(names[source]);
 #endif
     const fs::path custom = value ? fs::path(value) : fs::path();
-    if (source == Gemini) return (custom.is_absolute() ? custom : home) / ".gemini" / "tmp";
-    if (source == Codex) return (custom.is_absolute() ? custom : home / ".codex") / "sessions";
-    return (custom.is_absolute() ? custom : home / ".claude") / "projects";
+    return custom.is_absolute() ? custom : fallback;
+}
+
+fs::path location(Source source, const fs::path &folder, const fs::path &home) {
+    if (source >= Cursor) return folder / (source == Cursor ? "cursor.jsonl" : "usage.jsonl");
+    if (source == Gemini) return configDir(source, home) / ".gemini" / "tmp";
+    if (source == Codex) return configDir(source, home / ".codex") / "sessions";
+    return configDir(source, home / ".claude") / "projects";
 }
 
 bool directory(const fs::path &path) {
@@ -94,15 +100,17 @@ bool directory(const fs::path &path) {
 
 // One handle for metadata and data, including when a tool atomically replaces a session.
 struct File {
+    enum Mode { Read, Append, Create };
     Number size = 0, id = 0;
     bool valid = false;
 #ifdef _WIN32
     HANDLE handle;
-    explicit File(const fs::path &path, bool append = false) {
+    explicit File(const fs::path &path, Mode mode = Read) {
         handle =
-            CreateFileW(path.c_str(), append ? FILE_APPEND_DATA | FILE_READ_ATTRIBUTES : GENERIC_READ,
+            CreateFileW(path.c_str(), mode == Read ? GENERIC_READ : FILE_APPEND_DATA | FILE_READ_ATTRIBUTES,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                        append ? OPEN_ALWAYS : OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                        mode == Create ? CREATE_NEW : mode == Append ? OPEN_ALWAYS : OPEN_EXISTING,
+                        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         BY_HANDLE_FILE_INFORMATION info{};
         if (handle == INVALID_HANDLE_VALUE || GetFileType(handle) != FILE_TYPE_DISK ||
             !GetFileInformationByHandle(handle, &info) ||
@@ -129,9 +137,9 @@ struct File {
     }
 #else
     int handle;
-    explicit File(const fs::path &path, bool append = false) {
-        int mode = append ? O_WRONLY | O_CREAT | O_APPEND : O_RDONLY;
-        handle = ::open(path.c_str(), mode | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+    explicit File(const fs::path &path, Mode mode = Read) {
+        int flags = mode == Read ? O_RDONLY : O_WRONLY | O_CREAT | (mode == Create ? O_EXCL : O_APPEND);
+        handle = ::open(path.c_str(), flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
         struct stat info{};
         if (handle < 0 || fstat(handle, &info) || !S_ISREG(info.st_mode)) return;
         id = info.st_ino;
@@ -421,33 +429,29 @@ fs::path reportPath(const fs::path &folder, int i) {
     if (i >= SourceCount) return folder / "limits" / (std::string(brands[i]) + ".json");
     return folder / (std::string(keys[i]) + "-limits.json");
 }
-LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = false, bool codex = false) {
+LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool codex = false) {
     LimitReport report;
     auto now = std::time(nullptr);
     if (stamp <= now - 3600 || stamp > now + 60 || !limits.is_object()) return report;
-    if (!claude && !field(limits, "limit_id").is_null() && text(limits, "limit_id") != "codex") return report;
+    if (!field(limits, "limit_id").is_null() && text(limits, "limit_id") != "codex") return report;
     auto plan = text(limits, "plan_type");
     report.shared =
         text(limits, "limit_id") == "codex" && (plan == "plus" || plan == "pro" || plan == "business");
     int n = 0;
     for (int i = 0; i < 2; ++i) {
-        auto &v =
-            field(limits, claude ? (i ? "seven_day" : "five_hour") : (i ? "secondary" : "primary"));
-        auto &used = field(v, claude ? "used_percentage" : "used_percent");
+        auto &v = field(limits, i ? "secondary" : "primary");
+        auto &used = field(v, "used_percent");
         auto &end = field(v, "resets_at");
         if (!used.is_number() || !end.is_number_integer()) continue;
         auto reset = end.get<std::int64_t>();
         auto pct = used.get<double>();
-        int minutes = i ? 10080 : 300;
-        if (!claude) {
-            const auto &duration = field(v, "window_minutes");
-            if (codex && duration.is_null()) minutes = -1;
-            else {
-                if (!duration.is_number_integer()) continue;
-                auto value = duration.get<std::int64_t>();
-                if (value < 1 || value > 525600) continue;
-                minutes = int(value);
-            }
+        int minutes = -1;
+        const auto &duration = field(v, "window_minutes");
+        if (!codex || !duration.is_null()) {
+            if (!duration.is_number_integer()) continue;
+            auto value = duration.get<std::int64_t>();
+            if (value < 1 || value > 525600) continue;
+            minutes = int(value);
         }
         if (pct < 0 || pct > 100 || reset <= stamp || reset <= now || reset > stamp + 366 * 86400)
             continue;
@@ -459,9 +463,103 @@ LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = fa
         std::swap(report.windows[0], report.windows[1]);
     return report;
 }
+std::int64_t claudeTime(const Json &value) {
+    if (value.is_number()) {
+        double n = value.get<double>();
+        if (n > 0 && n < 1e14) return std::int64_t(n < 1e11 ? n : n / 1000);
+    }
+    std::int64_t stamp = 0;
+    auto iso = value.get_ptr<const std::string *>();
+    return iso && recent(*iso, {}, &stamp) ? stamp : 0;
+}
+
+LimitReport claudeReport(const Json &limits, std::int64_t stamp, bool cache) {
+    LimitReport report;
+    auto now = std::time(nullptr);
+    if (stamp <= now - 3600 || stamp > now + 60 || !limits.is_object()) return report;
+    const auto &entries = field(limits, "limits");
+    int n = 0;
+    for (int i = 0; i < 2; ++i) {
+        auto add = [&](const Json &window) {
+            const auto &raw = field(window, cache ? "utilization" : "used_percentage");
+            const auto &used = cache && !raw.is_number() ? field(window, "percent") : raw;
+            if (!used.is_number()) return false;
+            auto pct = used.get<double>();
+            auto reset = claudeTime(field(window, "resets_at"));
+            if (pct < 0 || pct > 100 || reset <= stamp || reset <= now || reset > stamp + 366 * 86400)
+                return false;
+            report.recorded = stamp;
+            report.windows[n++] = {i ? 10080 : 300, int(std::floor(100 - pct)), reset};
+            return true;
+        };
+        const auto &window = field(limits, i ? "seven_day" : "five_hour");
+        if (add(window)) continue;
+        if (cache && entries.is_array())
+            for (const auto &entry : entries)
+                if (text(entry, "kind") == (i ? "weekly_all" : "session") && add(entry))
+                    break;
+    }
+    return report;
+}
+
+// Keep only the two account IDs long enough to compare them. No settings or identifiers
+// are retained in the reader, and the file's modification time never extends a quota.
+LimitReport cachedClaude(const std::string &bytes) {
+    auto row = Json::parse(bytes, [](int depth, Json::parse_event_t event, Json &item) {
+        if (event != Json::parse_event_t::key) return true;
+        const View key = item.get_ref<const std::string &>();
+        if (depth == 1) return key == "oauthAccount" || key == "cachedUsageUtilization";
+        return key == "accountUuid" || key == "fetchedAtMs" || key == "utilization" ||
+               key == "five_hour" || key == "seven_day" || key == "limits" || key == "kind" ||
+               key == "percent" || key == "resets_at";
+    }, false);
+    const auto &cache = field(row, "cachedUsageUtilization");
+    const auto account = text(field(row, "oauthAccount"), "accountUuid");
+    if (account.empty() || account != text(cache, "accountUuid")) return {};
+    const auto &fetched = field(cache, "fetchedAtMs");
+    if (!fetched.is_number()) return {};
+    const double millis = fetched.get<double>();
+    if (millis < 1e11 || millis >= 1e14) return {};
+    return claudeReport(field(cache, "utilization"), std::int64_t(millis / 1000), true);
+}
+
+struct ReportFile {
+    fs::file_time_type modified{};
+    Number size = 0;
+    LimitReport value;
+
+    LimitReport read(const fs::path &path, bool cache = false) {
+        std::error_code ec;
+        if (!fs::is_regular_file(fs::symlink_status(path, ec))) {
+            size = 0;
+            return {};
+        }
+        auto stamp = fs::last_write_time(path, ec);
+        if (ec) return {};
+        auto length = fs::file_size(path, ec);
+        if (ec || !length || length > (cache ? maxBytes : 4096)) {
+            size = 0;
+            return {};
+        }
+        if (stamp == modified && length == size) return value;
+        File file(path);
+        if (!file.valid || file.size != length) return {};
+        std::string bytes(length, ' ');
+        if (!file.read(0, bytes.data(), length)) return {};
+        modified = stamp;
+        size = length;
+        if (cache) return value = cachedClaude(bytes);
+        auto json = Json::parse(bytes, nullptr, false);
+        const auto &recorded = field(json, "recorded");
+        return value = recorded.is_number_integer() ? parseLimits(json, recorded.get<std::int64_t>())
+                                                    : LimitReport{};
+    }
+};
+
 class Reader {
     bool initial = true;
-    fs::file_time_type lastReport{};
+    fs::path claudeFile;
+    ReportFile local, cached;
     bool codexReport(const Json &row) {
         const auto &payload = field(row, "payload");
         if (text(payload, "type") != "token_count" || !field(payload, "rate_limits").is_object())
@@ -470,7 +568,7 @@ class Reader {
         if (!recent(text(row, "timestamp"), system_clock::now() - hours(1), &stamp) ||
             stamp < report.recorded)
             return false;
-        auto value = parseLimits(field(payload, "rate_limits"), stamp, false, true);
+        auto value = parseLimits(field(payload, "rate_limits"), stamp, true);
         if (!value.recorded) return false;
         report = value;
         return true;
@@ -682,33 +780,24 @@ class Reader {
   public:
     LimitReport report;
     void refreshLimits() {
-        lastReport = {};
-        if (source == Codex) {
-            initial = true;
-            changes.refreshNow();
-        }
+        local = {};
+        cached = {};
+        if (source == Codex) initial = true;
+        if (source == Codex || source == Claude) changes.refreshNow();
     }
     void loadReport(const fs::path &folder) {
         if (source == Codex) return;
-        auto file = reportPath(folder, source);
-        std::error_code ec;
-        auto modified = fs::last_write_time(file, ec);
-        if (ec) {
-            lastReport = {};
-            report = {};
-            return;
-        }
-        if (modified == lastReport) return;
-        report = {};
-        File f(file);
-        if (!f.valid || !f.size || f.size > 4096) return;
-        std::string bytes(f.size, ' ');
-        if (!f.read(0, bytes.data(), f.size)) return;
-        auto json = Json::parse(bytes, nullptr, false);
-        auto &stamp = field(json, "recorded");
-        if (!stamp.is_number_integer()) return;
-        report = parseLimits(json, stamp.get<std::int64_t>());
-        lastReport = modified;
+        report = local.read(reportPath(folder, source));
+        if (source != Claude) return;
+        auto config = cached.read(claudeFile, true);
+        // A newer source's last window may have reset while both files stayed unchanged.
+        auto now = std::time(nullptr);
+        auto live = [now](const LimitReport &r) {
+            return r.recorded > now - 3600 && r.recorded <= now + 60 &&
+                   (r.windows[0].reset > now || r.windows[1].reset > now);
+        };
+        if (!live(report)) report = {};
+        if (config.recorded > report.recorded && live(config)) report = config;
     }
     Count bridges[2]{}; // OpenCode and Copilot share the usage.jsonl reader.
     std::atomic_bool active{true};
@@ -717,6 +806,7 @@ class Reader {
         : mainDB(database(kind, home)),
           codeDB(kind == Copilot ? database(DriftCodeDB, home) : fs::path{}), source(kind),
           root(std::move(path)) {
+        if (source == Claude) claudeFile = configDir(Claude, home) / ".claude.json";
         // Bridges have no mandatory timestamps. Capture EOF before enable() returns.
         if (source == Cursor || source == Other) {
             File file(root);
@@ -813,6 +903,8 @@ std::int64_t quotaTime(const std::string &iso) {
 
 struct Usage::Impl {
     fs::path folder, home;
+    const fs::path executable, claudeDir;
+    std::atomic<ClaudeAttachment> attachment{ClaudeAttachment::Waiting};
     std::mutex mutex;
     std::condition_variable wake;
     bool stopping = false, refreshRequested = false;
@@ -825,7 +917,9 @@ struct Usage::Impl {
     std::array<LinkState, SourceCount> states{};
     std::thread worker;
 
-    Impl(fs::path data, fs::path user) : folder(std::move(data)), home(std::move(user)) {}
+    Impl(fs::path data, fs::path user, fs::path exe)
+        : folder(std::move(data)), home(std::move(user)), executable(std::move(exe)),
+          claudeDir(configDir(Claude, home / ".claude")) {}
     ~Impl() {
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -838,9 +932,25 @@ struct Usage::Impl {
     }
     void run() {
         std::unique_lock<std::mutex> lock(mutex);
+        bool enabled = false;
+        auto retry = steady_clock::time_point::min();
         while (!stopping) {
-            wake.wait(lock, [&] { return stopping || mask; });
+            wake.wait(lock, [&] { return stopping || mask || enabled; });
             if (stopping) break;
+            const bool wanted = !executable.empty() && readers[Claude] != nullptr;
+            // Only retry if Claude was not installed when Drift started. Never fight
+            // a user edit or hold the UI's polling lock during a settings change.
+            if (enabled != wanted || (wanted && attachment == ClaudeAttachment::Waiting &&
+                                      steady_clock::now() >= retry)) {
+                enabled = wanted;
+                lock.unlock();
+                if (enabled || attachment == ClaudeAttachment::Active)
+                    attachment = configureClaudeStatus(claudeDir, executable, enabled);
+                if (!enabled) attachment = ClaudeAttachment::Waiting;
+                retry = steady_clock::now() + seconds(20);
+                lock.lock();
+                continue;
+            }
             const auto current = readers;
             const bool refresh = refreshRequested;
             refreshRequested = false;
@@ -907,10 +1017,14 @@ struct Usage::Impl {
             wake.wait_for(lock, seconds(1),
                           [&] { return stopping || refreshRequested || current != readers; });
         }
+        lock.unlock();
+        if (attachment == ClaudeAttachment::Active)
+            configureClaudeStatus(claudeDir, executable, false);
     }
 };
 
-Usage::Usage(fs::path folder, fs::path home) : p(new Impl(std::move(folder), std::move(home))) {}
+Usage::Usage(fs::path folder, fs::path home, fs::path exe)
+    : p(new Impl(std::move(folder), std::move(home), std::move(exe))) {}
 Usage::~Usage() {
     delete p;
 }
@@ -947,6 +1061,7 @@ void Usage::enable(unsigned mask) {
     p->wake.notify_one();
 }
 
+ClaudeAttachment Usage::claudeStatus() const { return p->attachment; }
 LinkState Usage::status(unsigned index) const {
     std::lock_guard<std::mutex> lock(p->mutex);
     return p->states.at(index);
@@ -973,14 +1088,48 @@ Limits Usage::limits() const {
     }
     return reports;
 }
+// Forward each chunk before parsing. The original status command must still receive
+// input on the first turn, on malformed JSON, and when recording a report fails.
+static int readStatus(bool forward, LimitReport &report) {
+    bool writing = forward;
+#ifdef _WIN32
+    if (_fileno(stdin) < 0 || _setmode(_fileno(stdin), _O_BINARY) == -1) return 1;
+    if (forward && (_fileno(stdout) < 0 || _setmode(_fileno(stdout), _O_BINARY) == -1)) writing = false;
+#else
+    if (forward) std::signal(SIGPIPE, SIG_IGN);
+#endif
+    std::string input;
+    bool oversized = false;
+    char bytes[8192];
+    for (;;) {
+#ifdef _WIN32
+        auto n = _read(_fileno(stdin), bytes, sizeof bytes);
+#else
+        auto n = ::read(STDIN_FILENO, bytes, sizeof bytes);
+#endif
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) return 1;
+        if (!n) break;
+        // A command like echo may exit before reading anything.
+        if (writing && !std::cout.write(bytes, n).flush()) writing = false;
+        if (input.size() + n > maxBytes) oversized = true;
+        if (!oversized) input.append(bytes, n);
+    }
+    if (oversized) return forward ? 0 : 64;
+    auto row = Json::parse(input, nullptr, false);
+    if (!row.is_object()) return forward ? 0 : 64;
+    report = claudeReport(field(row, "rate_limits"), std::time(nullptr), false);
+    return 0;
+}
+
 int recordLimit(const std::vector<std::string> &args, const fs::path &folder) {
     int index = Claude;
     LimitReport report;
     auto now = std::time(nullptr);
-    if (args.size() == 1 && args[0] == "--claude-limits") {
-        auto row = Json::parse(std::cin, nullptr, false);
-        if (!row.is_object()) return 64;
-        report = parseLimits(field(row, "rate_limits"), now, true);
+    const bool forward = args.size() == 1 && args[0] == "--claude-statusline";
+    if (forward || (args.size() == 1 && args[0] == "--claude-limits")) {
+        int result = readStatus(forward, report);
+        if (result || !report.recorded) return result;
     } else if (args.size() == 5 && args[0] == "--record-limit") {
         auto lower = [](std::string x) {
             for (auto &c : x)
@@ -1020,19 +1169,23 @@ int recordLimit(const std::vector<std::string> &args, const fs::path &folder) {
     }
     std::error_code ec;
     fs::create_directories(folder, ec);
-    if (ec) return 1;
+    if (ec) return forward ? 0 : 1;
     auto dest = reportPath(folder, index);
     fs::create_directories(dest.parent_path(), ec);
-    if (ec) return 1;
+    if (ec) return forward ? 0 : 1;
     auto temp = dest;
     temp += "." + std::to_string(steady_clock::now().time_since_epoch().count()) + ".tmp";
-    std::ofstream output(temp, std::ios::binary);
-    output << out.dump();
-    output.close();
-    if (output) fs::rename(temp, dest, ec);
-    if (!output || ec) {
+    // Use the same wide Windows paths as the reader, even with a non-ASCII profile.
+    bool written;
+    {
+        File output(temp, File::Create);
+        if (!output.valid) return forward ? 0 : 1;
+        written = output.appendLine(out.dump());
+    }
+    if (written) fs::rename(temp, dest, ec);
+    if (!written || ec) {
         fs::remove(temp, ec);
-        return 1;
+        return forward ? 0 : 1;
     }
     return 0;
 }
@@ -1076,7 +1229,7 @@ int recordUsage(const std::vector<std::string> &fields, const fs::path &folder) 
     std::error_code error;
     fs::create_directories(folder, error);
     if (!error &&
-        File(folder / (name == "Cursor" ? "cursor.jsonl" : "usage.jsonl"), true).appendLine(line))
+        File(folder / (name == "Cursor" ? "cursor.jsonl" : "usage.jsonl"), File::Append).appendLine(line))
         return 0;
     std::fputs("Could not append to the Drift usage file.\n", stderr);
     return 1;

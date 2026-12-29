@@ -1,4 +1,5 @@
 #pragma once
+#include "claude_status.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -36,12 +37,14 @@ class Usage {
     Impl *p;
 
   public:
-    Usage(std::filesystem::path folder, std::filesystem::path home);
+    Usage(std::filesystem::path folder, std::filesystem::path home,
+          std::filesystem::path statusExecutable = {});
     ~Usage();
     Usage(const Usage &) = delete;
     Usage &operator=(const Usage &) = delete;
     void enable(unsigned mask); // start at EOF on each newly enabled source
     LinkState status(unsigned index) const;
+    ClaudeAttachment claudeStatus() const;
     Limits limits() const;
     std::int64_t lastLimit(unsigned index) const;
     void refreshLimits();

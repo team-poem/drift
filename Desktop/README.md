@@ -110,7 +110,17 @@ Open **Tokens today** or **AI limits** to compare new and cached tokens by tool 
 
 In **Settings → Live readings**, set **AI display** to **Limits**. The top row shows an icon and the percentage left in the shortest active window for up to two recently used tools. RAM and CPU usage appear below. The dashboard counts additional tools with **+N**. **Pin tools** gives up to two tools priority. Choose **Automatic** to clear both pins. A missing report leaves the slot open for another tool. With no reports, RAM and CPU each get a row.
 
-Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. The **Updated** column shows the last successful reading. If a check fails, look for a sign-in, connection or installation message on that row. Reports expire after an hour or at reset, whichever comes first. Drift checks enabled sources again after wake and skips duplicate requests for accounts it just checked. If the connection fails or times out, Drift retries once after about 20 seconds. Click **Refresh now** to rescan local data and query connected accounts. Drift checks the ends of recent Codex sessions for percentages. If you’re missing a reading, check the status on that computer and try **Auto limits** below. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
+Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. The **Updated** column shows the last successful reading. If a check fails, look for a sign-in, connection or installation message on that row. Reports expire after an hour or at reset, whichever comes first. Drift checks enabled sources again after wake and skips duplicate requests for accounts it just checked. If the connection fails or times out, Drift retries once after about 20 seconds. Click **Refresh now** to rescan local data and query connected accounts. Drift checks the ends of recent Codex sessions for percentages. If you’re missing a reading, check the status on that computer and try **Auto limits** below.
+
+### Claude Code limits
+
+With **Claude Code** tracking on, use Claude Code as usual. Drift shows the five-hour and weekly percentages Claude reports without a separate login. **Counting · Awaiting limits** means that tokens are coming in but Claude hasn’t reported a usable percentage yet.
+
+During tracking, Drift adds a local command to `statusLine` in your user-level `.claude/settings.json`. If you have a [status line](https://code.claude.com/docs/en/statusline), the command forwards the original input to it. Otherwise it runs silently. Disabling Claude Code tracking or quitting Drift normally removes the addition. Your project settings stay untouched. Drift skips malformed, linked or read-only files and Windows commands it can’t safely combine.
+
+Drift stores only the report time, window lengths, remaining percentages and reset times in `claude-limits.json` in its settings folder. It also checks the recent usage cache in `.claude.json` in your home folder when the cached account matches the current one. If Drift sees an absolute `CLAUDE_CONFIG_DIR`, it uses that directory for both `settings.json` and `.claude.json`.
+
+If a project overrides the status line or the plan omits usage limits, the percentage can stay blank. The web connection below is optional. Existing scripts that send JSON to `Drift.exe --claude-limits` or `./drift --claude-limits` still work.
 
 ### Auto limits
 

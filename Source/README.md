@@ -221,7 +221,9 @@ Drift prints its memory footprint and CPU use every two seconds, switches to men
 
 ## Run the tests
 
-Run these commands from the repository root in a macOS desktop session with Xcode or the Xcode Command Line Tools installed. The first build downloads Sparkle if it isn’t already in `build/`.
+Run these commands from the repository root in a macOS desktop session with Xcode or the Xcode Command Line Tools installed. The build downloads Sparkle and the nlohmann JSON header if they’re missing from `build/`.
+
+To test Claude Code limits, run `test_app=$(sh Source/build.sh --test) && "$test_app" --verify-quota-sessions`. This uses temporary settings and sample data to check the status line, cached limits and restoration of an existing command. It doesn’t need a Claude account.
 
 ### Check the menu, map, and display alignment offscreen
 

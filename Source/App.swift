@@ -179,6 +179,9 @@ extension SwiftWhale {
       "animate": true, "pace": 100, "focus": true, "direct": true, "react": true,
     ])
   }
+  func applicationWillTerminate(_ note: Notification) {
+    claudeStatus.shutdown()
+  }
   func applicationDidFinishLaunching(_ note: Notification) {
     if let id = Bundle.main.bundleIdentifier, id == "com.team-poem.drift",
       !CommandLine.arguments.contains("--measure")

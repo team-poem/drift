@@ -37,6 +37,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var showHabitatLife = false, inputIdle = false, habitatEnabled = true
   var growing = false, pendingShow = false
   let quotaSync = QuotaSync()
+  let claudeStatus = ClaudeStatusLink.forApplication()
   var quotaLogin: QuotaLogin?
   var clearingAccounts = Set<QuotaAccount>()
   var usage = [String: AIUsage]()
@@ -257,11 +258,17 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
 if CommandLine.arguments.dropFirst().first == "--record-limit" {
   do {try Allowance.record(Array(CommandLine.arguments.dropFirst(2)),home:FileManager.default.homeDirectoryForCurrentUser)} catch {exit(64)}
   exit(0)
-} else if CommandLine.arguments.dropFirst().first == "--claude-limits" {
-  do {
-    let data = FileHandle.standardInput.readDataToEndOfFile()
-    try Allowance.capture(data,home: FileManager.default.homeDirectoryForCurrentUser)
-  } catch { exit(1) }
+} else if let mode = CommandLine.arguments.dropFirst().first,
+  mode == "--claude-limits" || mode == "--claude-statusline" {
+  #if DRIFT_TEST
+    guard let path = ProcessInfo.processInfo.environment["DRIFT_TEST_STATUS_HOME"] else { exit(64) }
+    let home = URL(fileURLWithPath: path)
+  #else
+    let home = FileManager.default.homeDirectoryForCurrentUser
+  #endif
+  let forward = mode == "--claude-statusline"
+  if forward { signal(SIGPIPE, SIG_IGN) }
+  exit(Allowance.receiveStatusLine(forward: forward, home: home))
 } else if CommandLine.arguments.dropFirst().first == "--record-usage" {
   let arguments = Array(CommandLine.arguments.dropFirst(2))
   if arguments == ["--help"] || arguments == ["-h"] {
