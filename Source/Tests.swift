@@ -288,6 +288,7 @@
     }
 
     func testSwimming() {
+      testLivingOcean()
       testIdleActions()
       testFreeArc()
       SwiftWhale.verifyFreeSwimRecovery()

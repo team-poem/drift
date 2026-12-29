@@ -278,15 +278,17 @@ extension MenuSheet {
     }
     if rates == nil { hint(app.networkText, 251) }
   }
-  var quotaRows: [(String, Allowance.Window?)] {
-    let reports = app.quotas
+  var quotaRows: [(String, Allowance.Window?)] { quotaRows(synced: app.quotaSync.reports) }
+  private func quotaRows(synced: [String: Allowance]) -> [(String, Allowance.Window?)] {
+    let reports = app.quotas(synced: synced)
     let values = Dictionary(uniqueKeysWithValues: reports)
     var rows = [(String, Allowance.Window?)]()
-    let synced = app.quotaSync.reports
-    let extra = app.syncSelection.map(\.tool).filter { AIIcon.additional.contains($0) }.sorted()
+    let linked = Set(app.syncSelection.map(\.tool))
+    let sources = app.sources
+    let extra = linked.filter { AIIcon.additional.contains($0) }.sorted()
     for key in AIUsage.providers
     where app.monitoringAI
-      && (app.sources.contains(key) || synced[key] != nil || app.syncSelection.contains(where: { $0.tool == key })
+      && (sources.contains(key) || synced[key] != nil || linked.contains(key)
         || (key == "Other" && (!extra.isEmpty || synced.keys.contains(where: { AIIcon.additional.contains($0) }))))
     {
       let name = Allowance.key(key)
@@ -319,12 +321,14 @@ extension MenuSheet {
       let clock = DateFormatter()
       clock.dateFormat = "HH:mm"
       let synced = app.quotaSync.reports
-      let rows = quotaRows
+      let rows = quotaRows(synced: synced)
       if rows.count > 8 {
         line(
           "\(nav.limitPage + 1) / \((rows.count + 7) / 8)", 172, bounds.height - 101, 12, .medium,
           sub, 0.5)
       }
+      let linked = Set(app.syncSelection.map { Allowance.key($0.tool) })
+      var suggestLink = false
       for (name, window) in rows.dropFirst(nav.limitPage * 8).prefix(8) {
         AIIcon.draw(
           app.quotaDisplayName(name), in: CGRect(x: 20, y: y - 7, width: 14, height: 14), tint: ink)
@@ -343,6 +347,9 @@ extension MenuSheet {
         } else {
           line(name, 39, y, 12, .medium, ink, 0, 92)
           let reason = app.quotaNotice(name)
+          if (name == "Claude" || name == "Codex") && !linked.contains(name) {
+            suggestLink = true
+          }
           line(reason, 323, y, stamp == nil ? 12 : 11, .medium, sub, 1, stamp == nil ? 188 : 126)
         }
         y += 30
@@ -355,11 +362,13 @@ extension MenuSheet {
           196)
       }
       let separateBalance = rows.contains { $0.0 == "DeepSeek" && $0.1 != nil }
-      hint(
-        separateBalance && app.quotaSync.balance != nil
-          ? tr("DeepSeek balance · ", "DeepSeek 잔액 · ") + (app.quotaSync.balance ?? "")
-          : tr("Only limits reported in the last hour appear.", "최근 1시간 안에 도구가 알려 준 한도만 표시해요."),
-        bounds.height - 68)
+      if separateBalance, let balance = app.quotaSync.balance {
+        hint(tr("DeepSeek balance · ", "DeepSeek 잔액 · ") + balance, bounds.height - 68)
+      } else if suggestLink {
+        hint(tr("Connect an account in AI tools → Auto limits.", "AI 도구 연결 → 한도 연동에서 계정을 연결하세요."), bounds.height - 68)
+      } else {
+        hint(tr("Only limits reported in the last hour appear.", "최근 1시간 안에 도구가 알려 준 한도만 표시해요."), bounds.height - 68)
+      }
       return
     }
     let flow = app.pulse

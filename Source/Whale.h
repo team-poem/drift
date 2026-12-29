@@ -95,7 +95,7 @@ static void finishSwimmer(Pixel *a, double t, int school, double spray, double l
 // even when its spine points straight at the viewer.
 static void drawMaskedWhale(Pixel *a, double t, int school, double spray, int skin, double load,
                             int kind, Breach pose, SwimStyle swim, int stage, int route,
-                            unsigned seed, unsigned accent, uint8_t *body) {
+                            unsigned seed, unsigned accent, int marks, uint8_t *body) {
     memset(a, 0, W * H * 4);
     static const Pixel palettes[][6] = {
         {0x101f40, 0x19325b, 0x204878, 0x31699a, 0x539bc0, 0x99dfe6},
@@ -104,7 +104,7 @@ static void drawMaskedWhale(Pixel *a, double t, int school, double spray, int sk
         {0x59283d, 0x9e3f52, 0xcd5a58, 0xe88966, 0xffc785, 0xffefcc},
         {0x253757, 0x809bbc, 0xaac8df, 0xcde4ef, 0xe6f8ff, 0xffffff}};
     const Pixel *colors = palettes[skin >= 0 && skin < 5 ? skin : 0];
-    LifeArt art = lifeArt(colors, stage, route, seed, accent);
+    LifeArt art = lifeArt(colors, stage, route, seed, accent, marks);
     if (kind == 4 || kind == 5) {
         drawShark(a, kind, t, art, pose, swim, skin);
         finishSwimmer(a, t, school, -1, load, swim.front, cos(t), sin(t), art.ice, art.light, kind,
@@ -179,14 +179,14 @@ static void drawMaskedWhale(Pixel *a, double t, int school, double spray, int sk
 
 static void drawLifeWhale(Pixel *a, double t, int school, double spray, int skin, double load,
                           int kind, Breach pose, SwimStyle swim, int stage, int route,
-                          unsigned seed, unsigned accent) {
+                          unsigned seed, unsigned accent, int marks) {
     drawMaskedWhale(a, t, school, spray, skin, load, kind, pose, swim, stage, route, seed, accent,
-                    NULL);
+                    marks, NULL);
 }
 
 static void drawSwimmingWhale(Pixel *a, double t, int school, double spray, int skin, double load,
                               int kind, Breach pose, SwimStyle swim) {
-    drawLifeWhale(a, t, school, spray, skin, load, kind, pose, swim, 2, 0, 0, 0);
+    drawLifeWhale(a, t, school, spray, skin, load, kind, pose, swim, 2, 0, 0, 0, 0);
 }
 
 static void feedingBubbles(Pixel *a, double u) {

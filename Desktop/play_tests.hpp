@@ -4,7 +4,68 @@
 #include <set>
 
 namespace drift {
+inline void testLivingOcean() {
+    for (int fps : {24, 30, 60}) {
+        State s;
+        s.freeSwim = s.click = s.react = true;
+        Swim v;
+        v.setup({{0, 0, 1600, 800}});
+        v.lastLane = 3;
+        v.pos = {255, 400};
+        v.goal = {1320, 400};
+        v.inputAge = 0;
+        v.idle = false;
+        v.pointer({552, 400});
+        Stats load{};
+        load.cpu = .72;
+        for (int n = 0; n < 10 * fps; ++n) {
+            v.animate(s, load, 1. / fps);
+            assert(!v.gesture.hover && v.move < 0 && !v.party.mask);
+            if (std::abs(v.pos.x - v.cursor.x) < 40)
+                assert(std::abs(v.body.y + v.body.image.h / 2 - v.cursor.y) > 30);
+        }
+        assert(v.pos.x > v.cursor.x + 100);
+    }
+    const unsigned seeds[] = {2, 1, 14};
+    for (int i = 0; i < 3; ++i) {
+        State s;
+        s.grow = s.ambientPlay = s.freeSwim = true;
+        s.react = false;
+        s.kind = s.active().species = 1;
+        s.active().seed = seeds[i];
+        s.dismissed = 127;
+        Swim v;
+        v.setup({{0, 0, 3000, 900}});
+        v.lastLane = 3;
+        v.pos = {280, 400};
+        v.goal = {2350, 400};
+        v.yaw = v.turnGoal = 1;
+        v.age = v.party.idle = 6;
+        v.animate(s, {}, 1. / 60);
+        assert(v.ocean.temper == i);
+        v.ocean.breathAt = .15;
+        for (int n = 0; n < 175; ++n) v.animate(s, {}, 1. / 60);
+        assert(v.ocean.frame.lift > 20 && v.ocean.frame.air > 0);
+        v.inputAge = 0;
+        v.typing = true;
+        double last = v.ocean.frame.lift;
+        for (int n = 0; n < 66; ++n) {
+            v.animate(s, {}, 1. / 60);
+            assert(v.ocean.frame.air < 0 && std::abs(last - v.ocean.frame.lift) < 1.6);
+            last = v.ocean.frame.lift;
+        }
+        assert(!v.ocean.breathing && !v.party.mask && last == 0);
+        v.pointer({v.pos.x + 150, v.pos.y + 2});
+        for (int n = 0; n < 180; ++n) v.animate(s, {}, 1. / 60);
+        assert(v.ocean.offset > 12 && !v.party.mask && !v.nearbyLife);
+        v.reduced = true;
+        for (int n = 0; n < 150; ++n) v.animate(s, {}, 1. / 60);
+        assert(v.ocean.frame.pace == 0 && v.ocean.offset == 0);
+    }
+}
+
 inline void playTests() {
+    testLivingOcean();
     auto frame = [](Swim &v, State &s, int n) {
         for (int i = 0; i < n; i++)
             v.animate(s, {}, .05);
@@ -177,6 +238,60 @@ inline void playTests() {
         v.setup(v.screens, true);
         frame(v, s, 1);
         assert(v.body.visible);
+    }
+    // Follow every species through a solo visit. The first pass and
+    // the turn at 24 seconds stay within the whale's normal envelope.
+    for (int slot = 0; slot < 7; ++slot) {
+        State s;
+        s.grow = true;
+        s.active().xp = threshold(70);
+        s.distance = 2500000;
+        s.dismissed = 127 ^ (1 << slot);
+        Swim v;
+        v.party.seed = 517;
+        v.body.image.clear(230, 168);
+        v.scale = 1;
+        int id = companionID[slot];
+        int fps = slot % 2 ? 24 : 60;
+        double dt = 1. / fps, heading = slot % 2 ? -1 : 1;
+        v.yaw = v.turnGoal = heading > 0;
+        double orbit = 0, nod = 0;
+        for (int frame = 1; frame < 54 * fps; ++frame) {
+            auto old = v.followers[id];
+            v.age = frame * dt;
+            partyClock(&v.party, v.age, 0, dt);
+            v.shoal(s, heading, 0, dt, true);
+            auto &f = v.followers[id];
+            if (!old.visible) continue;
+            assert(f.visible && std::hypot(f.offset.x, f.offset.y) < 89);
+            assert(std::hypot(f.offset.x - old.offset.x, f.offset.y - old.offset.y) < 125 * dt);
+            if (v.age > 24 && v.age < 35)
+                orbit += std::atan2(old.offset.x * f.offset.y - old.offset.y * f.offset.x,
+                                    old.offset.x * f.offset.x + old.offset.y * f.offset.y);
+            nod = std::max(nod, std::abs(v.socialSwim.nod));
+        }
+        assert(v.socialSwim.count == 4 && nod > .07 && std::abs(orbit) > 4.4);
+        v.reduced = true;
+        v.party.idle = 90;
+        v.shoal(s, heading, 0, dt, true);
+        assert(!v.socialSwim.mode);
+        v.reduced = false;
+        v.ocean.breathing = 1;
+        v.shoal(s, heading, 0, dt, true);
+        assert(!v.socialSwim.mode);
+        v.ocean.breathing = 0;
+        v.shoal(s, heading, 0, dt, true);
+        assert(v.socialSwim.mode);
+        auto pose = v.socialSwim;
+        for (int step = 0; step < fps / 2; ++step) {
+            partyClock(&v.party, 0, 1, dt);
+            v.shoal(s, heading, 0, dt, false);
+            assert(!v.socialSwim.nod);
+            if (v.followers[id].visible) {
+                assert(v.socialSwim.mode == pose.mode && v.socialSwim.elapsed == pose.elapsed);
+            }
+        }
+        assert(!v.socialSwim.mode && !v.socialSwim.nod);
     }
     for (double dir : {-1., 1.}) {
         for (double slope : {-1., 1.}) {

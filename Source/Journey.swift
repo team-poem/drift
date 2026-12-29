@@ -54,6 +54,9 @@ struct WhaleProfile: Codable {
     let current = level
     return current == 100 ? nextXP : xp - Self.threshold(current)
   }
+  var markingProgress: SeaMarkProgress {
+    seaMarkProgress(Int64(xp - Self.threshold(100)))
+  }
   var nextStage: Int { min(Journey.milestones.count - 1, stage + 1) }
   var pending: Bool {
     stage < nextStage && xp >= Self.threshold(Journey.milestones[nextStage])
@@ -971,10 +974,22 @@ final class Journey {
       }
       precondition(restored.whale.level == 100 && restored.whale.stage == 5)
       precondition(!restored.whale.pending && restored.whale.levelXP == restored.whale.nextXP)
+      var elder = restored.whale
+      for (extra, count, remaining) in [
+        (0, 0, 300), (299, 0, 1), (300, 1, 900), (1199, 1, 1),
+        (1200, 2, 1800), (2999, 2, 1), (3000, 3, 0), (100_000, 3, 0),
+      ] {
+        elder.xp = WhaleProfile.threshold(100) + extra
+        let p = elder.markingProgress
+        precondition(p.count == count && p.remaining == remaining)
+        precondition(elder.level == 100 && elder.stage == 5 && !elder.pending)
+      }
       precondition(restored.log.recent.count == 30)
       precondition(restored.totalTokens == restored.whale.totalTokens + 2500)
       let reloaded = Journey(prefs: prefs, clock: { date })
       precondition(reloaded.whale.xp == restored.whale.xp && reloaded.pod[1].name == "Dodo")
+      precondition(reloaded.whale.markingProgress.count == 3 && reloaded.pod[1].markingProgress.count == 0)
+      precondition(reloaded.whale.seed == firstSeed && reloaded.whale.route == 2)
       print(
         "Journey XP, token thresholds, catches, caps, provider mix, evolution, discoveries, pod and persistence passed"
       )

@@ -320,6 +320,9 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
     bool partner = s.grow && s.partner >= 0 && s.partner < int(s.pod.size()) && s.partner != s.index;
     bool duet = s.grow && trick == 8;
     partyGather(&party, partner || duet ? 128 : invited, quiet, duet && !focused, dt);
+    bool cruise = quiet && !reduced && !game && !trick && move < 0 && foodTime < 0 &&
+                  !ambient.active && !ocean.breathing && look < .05;
+    schoolStep(&socialSwim, &party, oceanTemper(s.grow ? s.active().seed : 0), heading, dt, cruise);
     bool family = (party.mask & 128) && (partner || duet);
     invited = party.mask & 127;
     const double clock = age - party.slowTime;
@@ -342,7 +345,7 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
         if (!f.visible) fraction = 1;
         f.offset.x += dx * fraction;
         f.offset.y += dy * fraction;
-        f.yaw += (yaw - f.yaw) * (f.visible ? 1 - std::exp(-dt / lag) : 1);
+        if (id == 7) f.yaw += (yaw - f.yaw) * (f.visible ? 1 - std::exp(-dt / lag) : 1);
         f.pitch += (angle - f.pitch) * (f.visible ? 1 - std::exp(-dt * 12) : 1);
         f.visible = true;
         return f;
@@ -380,64 +383,69 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
         uint8_t mask[112 * 60];
         swimmer(raw, mask, &pose, phase * (partner ? 1.06 : 1.36) - 1.3, species, load,
                 partner ? p.stage() : 0, p.route, partner ? p.dye : 0, partner ? p.hat : 0, -1, p.seed,
-                0, s.skin);
+                0, s.skin, partner ? p.markingProgress().count : 0);
         fadeFriend(raw, 7);
         blit(im, raw, 112, 60, cx + int(f.offset.x), cy + int(f.offset.y), width / 112, f.pitch,
              f.yaw > .5);
     } else
         followers[7].visible = false;
 
-    struct Gait {
-        double bearing, radius, size, beat, lag, opening;
-    };
-    constexpr Gait gaits[] = {{3.08, 1.03, .95, 2.18, .24, 0},  {-2.39, .98, 1.06, 3.14, .17, -.36},
-                              {1.4, 1.08, 1.17, 2.6, .13, 0},   {2.22, .90, .88, 6.14, .06, 0},
-                              {-.58, 1.1, 1.12, 3.73, .1, .36}, {-1.5, 1., .94, 3.39, .2, .65},
-                              {.39, .96, .92, 2.46, .27, .45}};
     double unit = std::clamp(28 * scale, 19., 32.);
+    double rangeX = 58.24 * scale + 1.08 * unit;
+    double rangeY = std::max(29.4 * scale + 1.06 * unit, 53.76 * scale * std::abs(std::sin(tilt)) + .72 * unit);
+    auto confine = [&](Point &p, double size) {
+        double limit = std::max(1., std::hypot(p.x / rangeX, p.y / rangeY));
+        p.x = std::clamp(p.x / limit, -cx + .6 * size, cx - .6 * size);
+        p.y = std::clamp(p.y / limit, -cy + .55 * size, cy - .55 * size);
+    };
+    double facings[7]{}, beats[7]{};
     for (int i = 0; i < 7; i++) {
         int id = companionID[i];
         if (!(invited & (1 << i))) {
             if (followers[id].visible) followers[id] = {};
             continue;
         }
-        auto g = gaits[id];
+        auto g = friendGait(id);
         double t = clock + id * 2.3;
         double size = widths[id] = unit * g.size;
         auto action = echo(*this, s.kind, g.lag * .48);
-        double bearing = g.bearing + .44 * heading + (family ? g.opening : 0);
         auto &swimmer = followers[id];
+        swimmer.yaw += (yaw - swimmer.yaw) * (swimmer.visible ? 1 - std::exp(-dt / g.lag) : 1);
+        double facing = -std::cos(pi * movement::sweep(swimmer.yaw));
+        double bearing = g.bearing + .44 * facing + (family ? g.opening : 0);
         double slope = .60 * std::tanh(-tilt / .60);
         swimmer.glide += (slope - swimmer.glide) *
                          (swimmer.visible ? 1 - std::exp(-dt / (.055 + g.lag * .62)) : 1);
         double reach = g.radius, lean = swimmer.glide;
         double nod = 0;
+        SchoolStroke exchange{};
         if (!reduced) {
             auto path = companion_path(id, t, clock * g.beat + id);
-            bearing += path.arc + action.arc * heading + .71 * lean;
+            bearing += path.arc + action.arc * facing + .71 * lean;
             reach += path.reach + action.spread;
-            nod = -(action.tilt + path.tilt) * heading - .83 * lean;
+            nod = -(action.tilt + path.tilt) * facing - .83 * lean;
             double outside = std::cos(g.bearing) * (turnGoal ? 1 : -1) * std::sin(pi * movement::sweep(yaw));
             double strike = move >= 0 && big && s.kind == 1 ? move / movement::duration(1, true)
                             : trick == 2 ? trickTime / trickDuration(2, s.kind) : 0;
             double delay = g.lag * .48;
             double kick = pulse((strike - delay) / (1 - delay), .46, .65, .97);
-            auto social = partyStroke(&party, i, clock, heading, outside, kick,
+            auto social = partyStroke(&party, i, clock, facing, outside, kick,
                                       bubbleUntil > 0 ? age - bubbleUntil + .55 : -1, ambient.frame.play);
-            bearing += social.arc;
-            reach += social.reach;
-            nod -= social.tilt * heading;
+            exchange = schoolStroke(&socialSwim, i, id, facing, slope, swimmer.glide);
+            bearing += social.arc + exchange.arc;
+            reach += social.reach + exchange.reach;
+            nod -= (social.tilt + exchange.tilt) * facing;
             double surge = game || foodTime >= 0 ? std::tanh(std::hypot(pursuit.x, pursuit.y) / 275) : 0;
             swimmer.wake += (surge - swimmer.wake) * (1 - std::exp(-dt / (g.lag + .08)));
-            bearing += swimmer.wake * .17 * std::sin(bearing) * heading;
+            bearing += swimmer.wake * .17 * std::sin(bearing) * facing;
             reach -= .05 * swimmer.wake;
         }
         double rx = 48 * scale + .78 * unit, ry = 20 * scale + .82 * unit;
-        Point p{rx * std::cos(bearing) * reach - 4 * scale * heading, -ry * std::sin(bearing) * reach};
+        Point p{rx * std::cos(bearing) * reach - 4 * scale * facing, -ry * std::sin(bearing) * reach};
         if (!reduced && swimmer.visible) {
             double rise = std::tanh((p.y - swimmer.offset.y) / (.22 * ry));
             swimmer.rise += (rise - swimmer.rise) * (1 - std::exp(-dt * 10));
-            nod += .24 * swimmer.rise * heading;
+            nod += .24 * swimmer.rise * facing;
         }
         auto separate = [&](int other) {
             auto q = followers[other].offset;
@@ -458,16 +466,38 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
             p.x /= gap;
             p.y /= gap;
         }
-        double rangeX = 58.24 * scale + 1.08 * unit;
-        double rangeY = std::max(29.4 * scale + 1.06 * unit, 53.76 * scale * std::abs(sn) + .72 * unit);
-        double limit = std::max(1., std::hypot(p.x / rangeX, p.y / rangeY));
-        p.x /= limit;
-        p.y /= limit;
-        p.x = std::clamp(p.x, -cx + .6 * size, cx - .6 * size);
-        p.y = std::clamp(p.y, -cy + .55 * size, cy - .55 * size);
+        confine(p, size);
+        double previous = swimmer.visible ? swimmer.offset.x : p.x;
         auto &f = follow(id, p, g.lag, id == 0 ? .36 * nod : nod);
+        double lateral = (f.offset.x - previous) / std::max(.001, dt);
+        double direction = reduced ? facing : schoolFacing(&socialSwim, i, facing, lateral, velocity, dt);
+        facings[id] = direction * (1 - exchange.glance);
+        beats[id] = clock * g.beat + id + (reduced ? 0 : action.tilt + exchange.beat + .65 * f.wake);
+        // Two clear destinations can still have crossing paths. Split the
+        // correction so the faster animal slides past instead of stopping.
+        for (int j = 0; j < i; ++j) {
+            int other = companionID[j];
+            if (!(invited & (1 << j))) continue;
+            auto &q = followers[other].offset;
+            double dx = f.offset.x - q.x, dy = f.offset.y - q.y;
+            double gap = std::hypot(dx, dy / .7) / ((size + widths[other]) * .5);
+            if (gap < .001 || gap >= 1) continue;
+            double share = schoolShare(&party, i, j);
+            double a = share * (1 / gap - 1), b = (1 - share) * (1 / gap - 1);
+            f.offset.x += dx * a;
+            f.offset.y += dy * a;
+            q.x -= dx * b;
+            q.y -= dy * b;
+        }
+    }
+    for (int i = 0; i < 7; ++i) {
+        if (!(invited & (1 << i))) continue;
+        int id = companionID[i];
+        double size = widths[id];
+        auto &f = followers[id];
+        confine(f.offset, size);
         Color raw[40 * 28];
-        companion(raw, id, clock * g.beat + id + action.tilt + (reduced ? 0 : .65 * f.wake), -std::cos(pi * movement::sweep(f.yaw)));
+        companion(raw, id, beats[id], facings[id]);
         fadeFriend(raw, i);
         blit(im, raw, 40, 28, cx + int(f.offset.x), cy + int(f.offset.y), size / 40, f.pitch);
     }

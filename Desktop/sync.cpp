@@ -53,27 +53,48 @@ Reading parseQuota(int i, const string &raw) try {
                            [](unsigned char c) { return std::tolower(c); });
             for (auto pattern : {"not signed in", "not logged in", "authentication required", "requires login"})
                 if (message.find(pattern) != string::npos) r.issue = QuotaIssue::SignIn;
+            if (r.issue == QuotaIssue::None) {
+                r.issue = QuotaIssue::Unreported;
+                for (auto pattern : {"timeout", "timed out"})
+                    if (message.find(pattern) != string::npos) r.issue = QuotaIssue::Timeout;
+                for (auto pattern : {"connection failed", "connection refused", "network is unreachable", "error sending request"})
+                    if (message.find(pattern) != string::npos) r.issue = QuotaIssue::Network;
+            }
             return r;
         }
         if (j["id"] != 2 || !j["result"].is_object()) return {};
         auto &result = j["result"];
         auto &byId = result["rateLimitsByLimitId"];
-        auto &pool = byId.is_object() && byId.contains("codex") ? byId["codex"] : result["rateLimits"];
-        if (!pool.is_object() || (!pool["limitId"].is_null() && pool["limitId"] != "codex")) return {};
-        auto &plan = pool["planType"];
-        r.report.shared = plan == "plus" || plan == "business" || plan == "pro";
-        for (auto period : {"primary", "secondary"}) {
-            auto &w = pool[period];
-            if (!w.is_object() || !w["usedPercent"].is_number() ||
-                !w["windowDurationMins"].is_number_integer() || !w["resetsAt"].is_number_integer())
-                continue;
-            auto minutes = w["windowDurationMins"].get<std::int64_t>();
-            if (minutes > 0 && minutes <= 525600)
-                add(int(minutes), 100 - w["usedPercent"].get<double>(),
-                    w["resetsAt"].get<std::int64_t>());
+        // An empty named bucket must not hide a usable account-wide reading.
+        // Never mix windows from different snapshots or other model IDs.
+        for (auto *candidate : {byId.is_object() && byId.contains("codex") ? &byId["codex"] : nullptr,
+                                &result["rateLimits"]}) {
+            if (!candidate || !candidate->is_object()) continue;
+            auto &pool = *candidate;
+            if (!pool["limitId"].is_null() && pool["limitId"] != "codex") continue;
+            for (auto period : {"primary", "secondary"}) {
+                auto &w = pool[period];
+                if (!w.is_object() || !w["usedPercent"].is_number() || !w["resetsAt"].is_number_integer())
+                    continue;
+                const auto &duration = w["windowDurationMins"];
+                int minutes = -1; // Plan, duration not reported.
+                if (!duration.is_null()) {
+                    if (!duration.is_number_integer()) continue;
+                    auto n = duration.get<std::int64_t>();
+                    if (n < 1 || n > 525600) continue;
+                    minutes = int(n);
+                }
+                add(minutes, 100 - w["usedPercent"].get<double>(), w["resetsAt"].get<std::int64_t>());
+            }
+            if (!count) continue;
+            auto &plan = pool["planType"];
+            r.report.shared = plan == "plus" || plan == "business" || plan == "pro";
+            auto &windows = r.report.windows;
+            if (count == 2 && windows[1].minutes > 0 &&
+                (windows[0].minutes < 0 || windows[0].minutes > windows[1].minutes))
+                std::swap(windows[0], windows[1]);
+            break;
         }
-        auto &windows = r.report.windows;
-        if (count == 2 && windows[0].minutes > windows[1].minutes) std::swap(windows[0], windows[1]);
     } else if (i == 0) {
         auto common = j["quota_reset_date_utc"].is_string() ? quotaTime(j["quota_reset_date_utc"]) : 0;
         if (!common) common = quotaTime(j.value("quota_reset_date", "") + "T00:00:00Z");
@@ -452,7 +473,7 @@ void Sync::merge(Limits &data) const {
     for (int i = 0; i < SyncCount; i++) {
         auto &dest = data[syncBrand[i]];
         if (i == 2 || !ok(i)) continue;
-        if (dest.windows[0].minutes && (i < ClaudeWeb || dest.recorded >= recorded(i))) continue;
+        if (dest.windows[0].minutes && dest.recorded >= recorded(i)) continue;
         dest = {};
         dest.shared = jobs[i].history.data.report.shared;
         dest.synced = recorded(i);
@@ -481,14 +502,20 @@ void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
             if (j.task.wait_for(seconds(0)) != std::future_status::ready) continue;
             try {
                 auto result = j.task.get();
-                if (!*j.stop) j.history.receive(std::move(result));
+                if (!*j.stop) {
+                    j.history.receive(std::move(result));
+                    if (j.history.retrying) j.next = steady_clock::now() + seconds(20);
+                }
             } catch (...) {
                 j.history.receive({});
             }
         }
         if (j.resumed) {
             // An ordinary check can finish while the network comes back.
-            if (!ok(i) || std::time(nullptr) - recorded(i) >= 30) j.next = {};
+            if (!ok(i) || std::time(nullptr) - recorded(i) >= 30) {
+                j.history.retrying = false;
+                j.next = {};
+            }
             j.resumed = false;
         }
         if ((pending & (1 << i)) && !j.login) {
@@ -510,6 +537,7 @@ void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
             if (force) j.next = {};
             if (busy(3) || busy(4) || busy(5) || busy(ClaudeWeb)) continue;
         }
+        if (force || j.login) j.history.retrying = false;
         j.next = steady_clock::now() + minutes(5);
         j.stop = std::make_shared<std::atomic_bool>(false);
         try {

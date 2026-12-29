@@ -75,6 +75,9 @@
       for _ in 0..<70 { nextDay() }
       applyProfile()
       precondition(journey.whale.level == 100 && journey.whale.stage == 5)
+      log.show(1)
+      precondition(growthLook.marks == 3 && log.markHint?.stringValue == journey.whale.markSummary)
+      capture(log.window.contentView!, "markings")
       viewTab(1, "leviathan")
       viewTab(2, "journey")
       let card = WhaleCard(self, totals: false, tools: false)
@@ -93,6 +96,7 @@
       log.speciesList!.selectItem(at: 3)
       log.adopt()
       precondition(journey.whale.name == "Dodo" && lookState.stage == 0 && kind == 3)
+      precondition(growthLook.marks == 0 && journey.pod[0].markingProgress.count == 3)
       journey.select(0)
       partner = 1
       applyProfile()

@@ -37,8 +37,8 @@ struct Allowance: Codable, Equatable {
         $0.reset > now && (0...100).contains($0.left) && (0...525600).contains($0.minutes)
       }.prefix(3))
   }
-  init?(_ limits: [String: Any], date: Date, claude: Bool = false) {
-    if !claude, let id = limits["limit_id"] as? String, id != "codex" { return nil }
+  init?(_ limits: [String: Any], date: Date, claude: Bool = false, codex: Bool = false) {
+    if !claude, let id = limits["limit_id"], !(id is NSNull), id as? String != "codex" { return nil }
     var result = [Window]()
     for (key, duration)
       in (claude
@@ -51,8 +51,18 @@ struct Allowance: Codable, Equatable {
         reset.doubleValue > date.timeIntervalSince1970,
         reset.doubleValue < date.timeIntervalSince1970 + 366 * 86400
       else { continue }
-      let mins = claude ? duration : (v["window_minutes"] as? Int ?? 0)
-      guard (1...525600).contains(mins) else { continue }
+      let mins: Int
+      if claude {
+        mins = duration
+      } else if codex && (v["window_minutes"] == nil || v["window_minutes"] is NSNull) {
+        // Keep a measured percentage with a reset. Don't invent a five-hour window.
+        mins = 0
+      } else {
+        guard let n = v["window_minutes"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+          let duration = v["window_minutes"] as? Int, (1...525600).contains(duration)
+        else { continue }
+        mins = duration
+      }
       result.append(
         Window(
           minutes: mins, left: Int(floor(100 - percent.doubleValue)),
@@ -65,7 +75,9 @@ struct Allowance: Codable, Equatable {
     {
       sharedPlan = true
     }
-    windows = result.sorted { $0.minutes < $1.minutes }
+    windows = result.sorted {
+      ($0.minutes == 0 ? Int.max : $0.minutes) < ($1.minutes == 0 ? Int.max : $1.minutes)
+    }
     recorded = date
   }
   static func file(_ home: URL) -> URL {
@@ -127,8 +139,9 @@ extension Allowance {
 }
 
 extension SwiftWhale {
-  var quotaProviders: [String] {
-    let extras = Set(usage["Other"]?.reports.keys.map { $0 } ?? []).union(quotaSync.reports.keys)
+  var quotaProviders: [String] { quotaProviders(synced: quotaSync.reports) }
+  private func quotaProviders(synced: [String: Allowance]) -> [String] {
+    let extras = Set(usage["Other"]?.reports.keys.map { $0 } ?? []).union(synced.keys)
     return AIUsage.providers + extras.subtracting(AIUsage.providers).sorted()
   }
   var pins: [String] {
@@ -176,8 +189,13 @@ extension SwiftWhale {
       return quotaSync.description(source)
     }
     if usage[key]?.allowance != nil { return tr("Expired · refresh", "만료됨 · 새로고침") }
-    if let link = usage[key]?.link, link == .missing || link == .unreadable || link == .checking {
-      return link.title
+    if let link = usage[key]?.link {
+      if link == .unreadable || link == .checking { return link.title }
+      if link == .missing {
+        if key == "Codex" { return tr("Connect Codex CLI", "Codex CLI 연결 필요") }
+        if key == "Claude Code" { return tr("Connect Claude", "Claude 연결 필요") }
+        return link.title
+      }
     }
     switch key {
     case "Claude Code": return tr("Link Claude or status line", "Claude 또는 상태 표시줄 연결")
@@ -186,13 +204,13 @@ extension SwiftWhale {
     }
   }
 
-  var quotas: [(String, [Allowance.Window])] {
+  var quotas: [(String, [Allowance.Window])] { quotas(synced: quotaSync.reports) }
+  func quotas(synced: [String: Allowance]) -> [(String, [Allowance.Window])] {
     guard monitoringAI else { return [] }
     let date = Date()
     let pinned = pins
-    let synced = quotaSync.reports
     var activity = [String: Date]()
-    let valid: [(String, [Allowance.Window])] = quotaProviders.compactMap { key in
+    let valid: [(String, [Allowance.Window])] = quotaProviders(synced: synced).compactMap { key in
       guard let snapshot = activeQuota(key, on: date, synced: synced) else { return nil }
       let values = snapshot.live(at: date)
       guard !values.isEmpty else { return nil }

@@ -13,7 +13,7 @@ static LifeArt sharkPalette(LifeArt art, int spotted, int skin) {
         art.light = whaleMix(spotted ? 0x9bab88 : 0xb8c8cd, art.light, mix);
         art.ice = whaleMix(spotted ? 0xffedbc : 0xe8f2f2, art.ice, mix / 2);
     }
-    return art;
+    return lifeHighlights(art);
 }
 
 // Project the same fin on both sides of the rib cage. Its leading edge
@@ -286,6 +286,11 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
                   center, source);
     Pixel belly = spotted ? 0xe3e2c6 : 0xf9fcfb;
     Pixel shadow = spotted ? 0xa6baae : 0xb4c8d4;
+    // The spots wrap around the head. Scale their spacing with age while
+    // retaining each shark's characteristic stagger from the first day.
+    int repeat = art.seed ? 5 + ((art.seed >> 16) & 1) + (art.stage >= 3) : 6;
+    int stagger = art.seed ? 1 + ((art.seed >> 18) & 3) : 3;
+    int phase = art.seed ? (art.seed >> 22) & 3 : 0;
     for (int col = 0; col < W; col++) {
         if (size[col] <= 0)
             continue;
@@ -301,7 +306,7 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
         // Spread the markings around the curve of the snout.
         double flank = x + (.72 * front + .28 * face) * (32 + col - head - x);
         int rib = round(11 * face + fabs(flank - 32 * face));
-        double zigzag = 1.25 * sin(x * .55) + .75 * sin(x * 1.3);
+        double zigzag = 1.25 * sin(x * .55 + phase) + .75 * sin(x * 1.3);
         double lip = (spotted ? .54 : .29) - .47 * bank * side;
         int jaw = round(cy + lip * r + (spotted ? .35 : 1) * zigzag * side - 1.2 * across);
         int bevel = round(8 * across * across);
@@ -328,8 +333,8 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
                     if (band % 16 == 0 && row < 18)
                         c = light;
                 }
-                int offset = (row / 4) % 2 ? 3 : 0;
-                int spot = (rib + offset) % 6;
+                int offset = (row / 4) % 2 ? stagger : 0;
+                int spot = (rib + phase + offset) % repeat;
                 if (row % 4 == 0 && spot < 2)
                     c = ice;
                 if (row % 4 == 1 && spot == 0)

@@ -28,6 +28,9 @@ async function read(source,origin,reply,cookie='',interactive=false) {
     const reply=url=>url.endsWith('/organizations')?orgs:
         {five_hour:{utilization:25.4,resets_at:iso},seven_day:{utilization:40,resets_at:iso}};
     assert.deepEqual(await read(6,'https://claude.ai',reply),[[300,74,reset],[10080,60,reset]]);
+    const mixed=url=>url.endsWith('/organizations')?orgs:
+        {five_hour:{},limits:[{kind:'session',percent:21.2,resets_at:reset*1000}]};
+    assert.deepEqual(await read(6,'https://claude.ai',mixed),[[300,78,reset]]);
     orgs.push({uuid:'22345678-1234-1234-1234-123456789abc'});
     assert.deepEqual(await read(6,'https://claude.ai',reply),[-409]);
     assert.deepEqual(await read(6,'https://claude.ai',reply,'',true),[]);

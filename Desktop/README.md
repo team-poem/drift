@@ -63,11 +63,15 @@ In **Shop → Today**, open **Deals** for daily discounts or **Quests & trips** 
 
 **View profile → Edit → More → Save PNG** saves a 960 × 1000 card. Token totals and the last 30 days of usage by tool are separate options. Both start off.
 
+**View profile** shows your swimmer’s personality once you start growing. A curious swimmer studies a meal before chasing it. An easygoing one glides longer and a playful one often kicks twice. In free swim your swimmer can steer around the pointer. You can still point directly at the swimmer to click it.
+
+At level 100, extra XP unlocks [three new markings](../Source/Growth.md#after-level-100). You keep the XP you earned before updating.
+
 ### Travel and companions
 
-Open **Map** to explore [13 regions](../Source/Growth.md#explore-with-your-pod). After the first kilometer, a clownfish appears in your field guide. At level 4 and 30 km, Drift takes your pod to Coral Reef. You can revisit any open region.
+Open **Map** to explore [13 regions](../Source/Growth.md#explore-with-your-pod). After the first kilometer, a clownfish appears in your field guide. At level 4 and 30 km, Drift takes your pod to Coral Reef. You can revisit any open region. Your whale can also repeat a stroke it learned in another region.
 
-Your whale swims solo by default. Choose companions in **Map → Friends** or **Settings → Swimming → Field guide**. Close the dashboard and leave the keyboard and pointer still. One friend joins at 3 seconds, a second at 10 and a third at 20. At 40 seconds, the rest of your selection starts to join. They stay close to your whale and fade out when you type, use the pointer or start a focus timer. A second whale takes priority over friends.
+Your whale swims solo by default. Choose companions in **Map → Friends** or **Settings → Swimming → Field guide**. Close the dashboard and leave the keyboard and pointer still. One friend joins at 3 seconds, a second at 10 and a third at 20. At 40 seconds, the rest of your selection starts to join. One friend at a time can pull ahead, circle back or answer a nod. Friends stay close to your whale and fade out when you type, use the pointer or start a focus timer. A second whale takes priority over friends.
 
 To see local wildlife while swimming solo, set **Nearby life** in the same guide to **While charging** or **Always**. The default is **Never**.
 
@@ -106,7 +110,7 @@ Open **Tokens today** or **AI limits** to compare new and cached tokens by tool 
 
 In **Settings → Live readings**, set **AI display** to **Limits**. The top row shows an icon and the percentage left in the shortest active window for up to two recently used tools. RAM and CPU usage appear below. The dashboard counts additional tools with **+N**. **Pin tools** gives up to two tools priority. Choose **Automatic** to clear both pins. A missing report leaves the slot open for another tool. With no reports, RAM and CPU each get a row.
 
-Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. The **Updated** column shows the last successful reading. If a check fails, look for a sign-in, connection or installation message on that row. Reports expire after an hour or at reset, whichever comes first. Drift checks enabled sources again after wake and skips duplicate requests for accounts it just checked. Click **Refresh now** to rescan local data and query connected accounts. Drift checks the ends of recent Codex sessions for percentages. If you’re missing a reading, check the status on that computer and try **Auto limits** below. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
+Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. The **Updated** column shows the last successful reading. If a check fails, look for a sign-in, connection or installation message on that row. Reports expire after an hour or at reset, whichever comes first. Drift checks enabled sources again after wake and skips duplicate requests for accounts it just checked. If the connection fails or times out, Drift retries once after about 20 seconds. Click **Refresh now** to rescan local data and query connected accounts. Drift checks the ends of recent Codex sessions for percentages. If you’re missing a reading, check the status on that computer and try **Auto limits** below. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
 
 ### Auto limits
 

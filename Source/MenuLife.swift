@@ -186,7 +186,8 @@ extension MenuSheet {
       }
       drawIcon(whale, .init(x: 251, y: 74), 126)
       if app.growing {
-        line("Lv. \(w.level)", 21, 110, 12, .bold, mint)
+        let nature = String(cString: oceanName(w.seed, DriftLanguage.korean ? 1 : 0))
+        line("Lv. \(w.level)  ·  " + nature, 21, 110, 12, .bold, mint, 0, 177)
         line(xp, 323, 110, 12, .medium, .white, 1)
         levelMeter(.init(x: 21, y: 124, width: 302, height: 5), w, app.rewards.visible(at: now()))
         divider(242)

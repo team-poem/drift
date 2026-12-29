@@ -4,9 +4,23 @@ let growthWidths = [68.0, 88, 112, 140, 150, 168]
 let displayModes = ["Natural growth", "Compact growth", "Fixed size", "Forever baby"]
 func providerColor(_ name: String) -> Int { Int(Journey.colors[name] ?? 0xffe5ac) }
 
+extension WhaleProfile {
+  var markSummary: String {
+    let p = markingProgress
+    if p.remaining == 0 {
+      return tr("3/3 markings  ·  Foam, Current, Moonlight", "무늬 3/3  ·  물거품, 물결, 달빛")
+    }
+    let name = String(cString: seaMarkName(p.count, DriftLanguage.korean ? 1 : 0))
+    return tr(
+      "\(p.count)/3 markings  ·  \(p.remaining) XP to \(name)",
+      "무늬 \(p.count)/3  ·  \(name)까지 \(p.remaining) XP")
+  }
+}
+
 struct WhaleLook: Equatable {
   var stage = 2, route = 0
   var seed: UInt32 = 0, accent: UInt32 = 0
+  var marks: Int32 = 0
   var width = 112.0
   var market: [Int64]?
   var hat: ShopItem?, dye: ShopItem?
@@ -15,6 +29,7 @@ struct WhaleLook: Equatable {
     stage = mode == 3 ? 0 : w.stage
     route = w.route
     seed = w.seed
+    marks = w.markingProgress.count
     hat = w.hat
     dye = w.dye
     self.accent = accent
@@ -33,8 +48,7 @@ struct WhaleLook: Equatable {
     drawLifeWhale(
       buffer, phase, 0, -1, Int32(skin), 0, Int32(kind), Breach(),
       style, Int32(stage), Int32(route),
-      seed,
-      accent)
+      seed, accent, marks)
     if let market, market[Int(SeaSkin)] != 0 { seaMark(buffer, Int32(market[Int(SeaSkin)] - 1)) }
     dressSwimmer(
       buffer, kind: kind, stage: stage, style: style, pose: Breach(), hat: hat, dye: dye,
@@ -209,7 +223,9 @@ extension SwiftWhale {
     if !pendingShow && (trick != 8 || evolutionSurfaced) {
       lookState = growthLook
       updateSize()
-      if before.level != after.level { settings?.updatePreview() }
+      if before.level != after.level || before.markingProgress.count != after.markingProgress.count {
+        settings?.updatePreview()
+      }
     }
     refreshJourney()
   }

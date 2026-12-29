@@ -159,6 +159,60 @@
       swimmingPose = Swimming()
     }
 
+    private func verifyFriendVisit(_ box: CGRect) {
+      let previousIdle = inputIdle
+      inputIdle = true
+      defer { inputIdle = previousIdle }
+      partner = -1
+      journey.setCompanion(3)
+      var largest = 0.0
+      for facing in [true, false] {
+        resetParty()
+        guideSwimmers.removeAll()
+        swimmingPose = Swimming(right: facing)
+        let dt = 1.0 / 30
+        var previous: CGPoint?
+        var minX = 0.0, maxX = 0.0, angle = 0.0, nod = 0.0
+        for n in 1...(30 * 54) {
+          let t = dt * Double(n)
+          let interrupted = t >= 49
+          let last = socialSwim
+          partyClock(&party, interrupted ? 0 : t, 0, dt)
+          updateCompany(box, t, 0, dt)
+          if interrupted {
+            precondition(socialSwim.nod == 0)
+            if !guideSwimmers.isEmpty {
+              precondition(last.mode != 0 && socialSwim.elapsed == last.elapsed)
+            }
+          }
+          guard let visitor = guideSwimmers.first else { continue }
+          precondition(guideSwimmers.count == 1 && visitor.id == 3)
+          let p = CGPoint(x: visitor.frame.midX - box.midX, y: visitor.frame.midY - box.midY)
+          precondition(hypot(p.x, p.y) < 89)
+          if let q = previous {
+            largest = max(largest, hypot(p.x - q.x, p.y - q.y))
+            if t > 24 && t < 35 {
+              angle += atan2(q.x * p.y - q.y * p.x, q.x * p.x + q.y * p.y)
+            }
+          }
+          if t < 10 {
+            minX = min(minX, p.x)
+            maxX = max(maxX, p.x)
+          }
+          nod = max(nod, abs(socialSwim.nod))
+          previous = p
+        }
+        precondition(maxX - minX > 35 && abs(angle) > 4.4 && nod > 0.07)
+        precondition(guideSwimmers.isEmpty && socialSwim.mode == 0)
+      }
+      precondition(largest < 5)
+      resetParty()
+      guideSwimmers.removeAll()
+      swimmingPose = Swimming()
+      journey.setAllCompanions(true)
+      print(String(format: "Friend pass, orbit and response on both sides, largest step %.2f pt", largest))
+    }
+
     func verifyGuideSwimmers() {
       let swim = SwiftWhale()
       defer { swim.prefs.removePersistentDomain(forName: swim.testDomain) }
@@ -269,7 +323,7 @@
       swim.inputIdle = false
       tick(0.6)
       precondition(!swim.resting && swim.party.rest == 0 && swim.guideSwimmers.isEmpty)
-      swim.resetParty()
+      swim.verifyFriendVisit(frame)
       swim.partner = 0
       // Offscreen snapshots deliberately render every layer, including the second whale.
       swim.party.idle = 42

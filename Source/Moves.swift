@@ -217,6 +217,9 @@ extension SwiftWhale {
     }
     let available = clear && inputIdle && deadline == 0
     partyGather(&party, invited, available ? 1 : 0, duet && deadline == 0 ? 1 : 0, dt)
+    let cruise = available && !quietPod && game == 0 && trick == 0 && !holding
+      && ambient.active == 0 && ocean.breathing == 0 && look < 0.05
+    schoolStep(&socialSwim, &party, oceanTemper(lookState.seed), swimmingPose.heading, dt, cruise ? 1 : 0)
     guard growing, party.mask != 0 else {
       if companionImage != nil { companionImage = nil }
       if !guideSwimmers.isEmpty { guideSwimmers.removeAll() }
@@ -304,7 +307,7 @@ extension SwiftWhale {
       let style = companionPose.style(companionPhase, echo)
       drawLifeWhale(
         buffer, companionPhase, 0, -1, Int32(skin), 0, Int32(w.species), echo,
-        style, Int32(stage), Int32(w.route), w.seed, 0)
+        style, Int32(stage), Int32(w.route), w.seed, 0, w.markingProgress.count)
       if other >= 0 {
         dressSwimmer(
           buffer, kind: w.species, stage: stage, style: style, pose: echo,

@@ -421,11 +421,11 @@ fs::path reportPath(const fs::path &folder, int i) {
     if (i >= SourceCount) return folder / "limits" / (std::string(brands[i]) + ".json");
     return folder / (std::string(keys[i]) + "-limits.json");
 }
-LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = false) {
+LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = false, bool codex = false) {
     LimitReport report;
     auto now = std::time(nullptr);
     if (stamp <= now - 3600 || stamp > now + 60 || !limits.is_object()) return report;
-    if (!text(limits, "limit_id").empty() && text(limits, "limit_id") != "codex") return report;
+    if (!claude && !field(limits, "limit_id").is_null() && text(limits, "limit_id") != "codex") return report;
     auto plan = text(limits, "plan_type");
     report.shared =
         text(limits, "limit_id") == "codex" && (plan == "plus" || plan == "pro" || plan == "business");
@@ -438,14 +438,24 @@ LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = fa
         if (!used.is_number() || !end.is_number_integer()) continue;
         auto reset = end.get<std::int64_t>();
         auto pct = used.get<double>();
-        int minutes = claude ? (i ? 10080 : 300) : int(count(v, "window_minutes"));
-        if (minutes < 1 || minutes > 525600 || pct < 0 || pct > 100 || reset <= stamp ||
-            reset > stamp + 366 * 86400)
+        int minutes = i ? 10080 : 300;
+        if (!claude) {
+            const auto &duration = field(v, "window_minutes");
+            if (codex && duration.is_null()) minutes = -1;
+            else {
+                if (!duration.is_number_integer()) continue;
+                auto value = duration.get<std::int64_t>();
+                if (value < 1 || value > 525600) continue;
+                minutes = int(value);
+            }
+        }
+        if (pct < 0 || pct > 100 || reset <= stamp || reset <= now || reset > stamp + 366 * 86400)
             continue;
         report.recorded = stamp;
         report.windows[n++] = {minutes, int(std::floor(100 - pct)), reset};
     }
-    if (n == 2 && report.windows[0].minutes > report.windows[1].minutes)
+    if (n == 2 && report.windows[1].minutes > 0 &&
+        (report.windows[0].minutes < 0 || report.windows[0].minutes > report.windows[1].minutes))
         std::swap(report.windows[0], report.windows[1]);
     return report;
 }
@@ -460,7 +470,7 @@ class Reader {
         if (!recent(text(row, "timestamp"), system_clock::now() - hours(1), &stamp) ||
             stamp < report.recorded)
             return false;
-        auto value = parseLimits(field(payload, "rate_limits"), stamp);
+        auto value = parseLimits(field(payload, "rate_limits"), stamp, false, true);
         if (!value.recorded) return false;
         report = value;
         return true;

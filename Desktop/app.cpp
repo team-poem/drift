@@ -689,6 +689,8 @@ void App::input(Activity activity) {
     swim.inputAge = activity.inputAge;
     if ((activity.suspended || hidden()) && (swim.party.idle || swim.party.mask || swim.ambient.active)) {
         ambientStop(&swim.ambient);
+        swim.socialSwim = {};
+        swim.ocean = {};
         swim.party = {};
         swim.followers = {};
     }

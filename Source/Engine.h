@@ -5,6 +5,8 @@
 #import "Whale.h"
 #import "Steering.h"
 #import "Ambient.h"
+#import "LivingOcean.h"
+#import "School.h"
 #import "FeedingStroke.h"
 #import "Companion.h"
 static double smooth(double t) {

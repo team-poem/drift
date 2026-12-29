@@ -41,6 +41,18 @@ void growthStateTests() {
     assert(s.evolve(2, 3) && s.active().route == 3);
     s.earn(threshold(100) - s.active().xp);
     assert(s.active().stage() == 5 && !s.active().pending() && s.canAdopt());
+    for (int n = 0; n < 3; n++) {
+        const int goals[] = {300, 1200, 3000};
+        int gap = threshold(100) + goals[n] - s.active().xp;
+        auto marks = s.active().markingProgress();
+        assert(marks.count == n && marks.remaining == gap);
+        s.earn(gap - 1);
+        assert(s.active().markingProgress().remaining == 1);
+        s.earn(1);
+        assert(s.active().markingProgress().count == n + 1);
+        assert(s.active().level() == 100 && !s.active().pending());
+    }
+    assert(s.active().markingProgress().remaining == 0);
     constexpr double widths[] = {168, 100, 112, 68};
     for (int i = 0; i < 4; ++i) {
         s.growthMode = i;
@@ -80,6 +92,7 @@ void growthStateTests() {
     State loaded;
     assert(loaded.load(h.dir) && loaded.pod.size() == 2 && loaded.index == 1 && loaded.partner == 0);
     assert(loaded.pod[0].seed == seed && loaded.pod[0].route == 3 && loaded.active().name == "Pip");
+    assert(loaded.pod[0].markingProgress().count == 3 && !loaded.active().markingProgress().count);
     assert(loaded.showMix && !loaded.showTotals && loaded.quietEvolution && !loaded.evolved);
     assert(loaded.scales["0-1"] == 115 && loaded.mix() == s.mix() && loaded.accent() == s.accent());
     loaded.rollDay(750000);
@@ -195,7 +208,7 @@ void outfitTests() {
                 pose.roll = i * pi * .5;
                 auto render = [&](auto &image, int dye, int hat) {
                     swimmer(image.data(), mask.data(), &pose, .6, k, 0, stage, 5, dye, hat, -1, 49452,
-                            0xef956d, 0);
+                            0xef956d, 0, 3);
                 };
                 render(plain, 0, 0);
                 initial = mask;

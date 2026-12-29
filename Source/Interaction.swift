@@ -241,8 +241,9 @@ extension SwiftWhale {
     let armed = trick == 0 && direct && option && abs(dx) < 52 && abs(dy) < 22 && game == 0
     checkDashboardPress(down: down, time: t)
     if direct && dashboardPress == nil && !holding && trick == 0 && game == 0 && clickDue == 0
-      && !down
+      && !down && (ocean.detour == 0 || t - pointerMovedAt < 0.15 || touch.hover > 0)
     {
+      // A detour around a stationary pointer is not a petting or spin gesture.
       let action = observeGesture(&touch, dx, dy, t, dt)
       if touch.hover >= 0.98 { hoverUntil = t + 0.45 }
       if action == Pat {
@@ -358,7 +359,8 @@ extension SwiftWhale {
     let dy = target.y - p.y
     let v: ChaseVelocity
     if feeding {
-      v = feedingVelocity(bait.run, Int32(kind), phase, age, pursuit.x, pursuit.y, dx, dy,
+      let launch = oceanLaunch(lookState.seed, Int32(kind), age, quietPod ? 1 : 0)
+      v = feedingVelocity(bait.run, Int32(kind), phase, launch, pursuit.x, pursuit.y, dx, dy,
                           heading, swimmingPose.bank, room - mx, scale, dt)
     } else {
       let top = game == 5 ? (dest == screenIndex ? Bait.approachSpeed : 545.0) : 640

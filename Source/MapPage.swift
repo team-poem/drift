@@ -143,7 +143,10 @@ final class MapPage: DeckPage {
   private var details: String {
     let count = "\(app.journey.furthestRegion + 1) / \(Journey.regions.count)"
     var fields = [regionName(selected), state(selected), scene, tr("Food", "먹이") + " " + foodName]
-    if let creature { fields.append(tr("Wildlife", "해양 생물") + " " + creatureName(creature)) }
+    if let creature {
+      fields.append(tr("Wildlife", "해양 생물") + " " + creatureName(creature))
+      fields.append(tr("Swim rhythm", "유영 리듬") + " " + regionStroke(selected))
+    }
     return (fields + [progress, tr("\(count) open", "\(count) 열림")]).joined(separator: ", ")
   }
 

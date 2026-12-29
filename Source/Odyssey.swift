@@ -255,7 +255,7 @@ final class WhalePage: NSView {
         w.pending
           ? tr("Ready for ", "다음 진화   ·   ") + stageName(w.nextStage, w.species)
           : w.stage == 5
-            ? tr("All stages unlocked", "모든 성장 단계 달성")
+            ? w.markSummary
             : tr(
               "Next stage   ·   \(stageName(w.nextStage, w.species)) at level \(Journey.milestones[w.nextStage])",
               "다음 진화   ·   레벨 \(Journey.milestones[w.nextStage]) \(stageName(w.nextStage, w.species))"),

@@ -146,6 +146,7 @@ case Page::Tokens: {
         limitPage = (limitPage + pages) % pages;
         if (rows.empty())
             c.foot(t("Connect a tool to see its limits.", "도구를 연결하면 한도가 표시돼요."), 201);
+        bool suggestLink = false;
         int y = 123;
         std::time_t now = std::time(nullptr);
         auto today = *std::localtime(&now);
@@ -174,9 +175,13 @@ case Page::Tokens: {
                 else if (stamp) reason = t("Expired · refresh", "만료됨 · 새로고침");
                 else if (usage.status(i) == LinkState::Checking) reason = t("Checking…", "확인 중");
                 else if (usage.status(i) == LinkState::Unreadable) reason = t("Can't read", "읽기 불가");
-                else if (usage.status(i) == LinkState::Missing) reason = t("No local data", "로컬 기록 없음");
+                else if (usage.status(i) == LinkState::Missing)
+                    reason = !i ? t("Connect Claude", "Claude 연결 필요")
+                             : i == 1 ? t("Connect Codex CLI", "Codex CLI 연결 필요")
+                                      : t("No local data", "로컬 기록 없음");
                 else if (!i) reason = t("Link Claude or status line", "Claude 또는 상태 표시줄 연결");
                 else if (i == 1) reason = t("Link CLI or use Codex", "CLI 연결 또는 Codex 사용");
+                if (i < 2 && !linked) suggestLink = true;
                 c.text(reason, stamp ? 218 : 148, y, stamp ? 130 : 200, 29, stamp ? 11 : 12, c.hint, false, 2);
                 continue;
             }
@@ -188,6 +193,8 @@ case Page::Tokens: {
                 std::strftime(when, sizeof when, "%m/%d %H:%M", local);
             c.text(when, 262, y, 86, 29, 12, c.hint, false, 2);
         }
+        if (suggestLink && y <= 328)
+            c.foot(t("Connect an account in AI tools → Auto limits.", "도구 연결 → 한도 연동에서 계정을 연결하세요."), 328);
         if (s.monitoring())
             c.button(SyncNow, t("Refresh now", "지금 새로고침"), 14, 360, pages > 1 ? 165 : 340, 34);
         if (pages > 1) {

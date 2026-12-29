@@ -163,6 +163,9 @@ struct QuotaResult {
     }
   }
   var problem: Problem?
+  func shouldRetry(afterRetry: Bool) -> Bool {
+    !afterRetry && (problem == .network || problem == .timeout)
+  }
   typealias Row = [String: Any]
   static func number(_ value: Any?) -> Double? {
     guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
@@ -226,13 +229,13 @@ struct QuotaResult {
 }
 
 final class QuotaSync {
-  private var timer: Timer?
+  private var timers = [QuotaSource: Timer]()
   private var active = Set<QuotaSource>()
   private var results = [QuotaSource: QuotaResult]()
   private var successes = [QuotaSource: Date]()
   private var wake: DispatchWorkItem?
   private var busy = Set<QuotaSource>()
-  private var generation = 0
+  private var generation = [QuotaSource: Int]()
   private var requests = [QuotaSource: Task<Void, Never>]()
   var balance: String? {
     guard let value = results[.deepseek], -value.readAt.timeIntervalSinceNow < 3600 else {
@@ -295,52 +298,63 @@ final class QuotaSync {
   }
   func configure(_ selection: Set<QuotaSource>, change: @escaping () -> Void) {
     guard selection != active else { return }
-    timer?.invalidate()
-    timer = nil
-    generation += 1
-    for task in requests.values { task.cancel() }
-    requests.removeAll()
-    active = selection
-    results = results.filter { active.contains($0.key) }
-    successes = successes.filter { active.contains($0.key) }
-    busy.removeAll()
-    guard !active.isEmpty else { return }
-    let tick = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
-      self?.refresh(change)
+    let added = selection.subtracting(active)
+    for source in active.subtracting(selection) {
+      timers.removeValue(forKey: source)?.invalidate()
+      generation[source, default: 0] += 1
+      requests.removeValue(forKey: source)?.cancel()
+      busy.remove(source)
+      results[source] = nil
+      successes[source] = nil
     }
-    tick.tolerance = 30
-    RunLoop.main.add(tick, forMode: .common)
-    timer = tick
-    refresh(change)
+    active = selection
+    for source in added {
+      // Linking a web account already made a quota request. Reuse that result.
+      if results[source] != nil { schedule(source, retry: false, change) }
+      else { start(source, change) }
+    }
   }
   deinit {
-    timer?.invalidate()
+    for timer in timers.values { timer.invalidate() }
+    for request in requests.values { request.cancel() }
     wake?.cancel()
   }
   func refresh(afterWake: Bool = false, _ change: @escaping () -> Void) {
-    let token = generation
-    for source in active where !busy.contains(source) {
-      if afterWake, let recent = successes[source], (0..<30).contains(-recent.timeIntervalSinceNow) {
-        continue
+    for source in active {
+      if afterWake, results[source]?.problem == nil, let recent = successes[source],
+        (0..<30).contains(-recent.timeIntervalSinceNow) { continue }
+      start(source, change)
+    }
+  }
+  private func schedule(_ source: QuotaSource, retry: Bool, _ change: @escaping () -> Void) {
+    timers.removeValue(forKey: source)?.invalidate()
+    let timer = Timer(timeInterval: retry ? 20 : 300, repeats: false) { [weak self] _ in
+      self?.start(source, retry: retry, change)
+    }
+    timer.tolerance = retry ? 2 : 30
+    timers[source] = timer
+    RunLoop.main.add(timer, forMode: .common)
+  }
+  private func start(_ source: QuotaSource, retry: Bool = false, _ change: @escaping () -> Void) {
+    guard active.contains(source), busy.insert(source).inserted else { return }
+    timers.removeValue(forKey: source)?.invalidate()
+    let token = generation[source]
+    let finish: (QuotaResult) -> Void = { [weak self] result in
+      guard let self, self.generation[source] == token else { return }
+      self.requests[source] = nil
+      self.receive(result, from: source)
+      self.schedule(source, retry: result.shouldRetry(afterRetry: retry), change)
+      change()
+    }
+    if let account = source.account {
+      requests[source] = Task { @MainActor in
+        let value = await account.check()
+        if !Task.isCancelled { finish(value) }
       }
-      busy.insert(source)
-      if let account = source.account {
-        requests[source] = Task { @MainActor [weak self] in
-          let value = await account.check()
-          guard !Task.isCancelled, let self, self.generation == token else { return }
-          self.requests[source] = nil
-          self.receive(value, from: source)
-          change()
-        }
-        continue
-      }
-      DispatchQueue.global(qos: .utility).async { [weak self] in
+    } else {
+      DispatchQueue.global(qos: .utility).async {
         let result = source.read()
-        DispatchQueue.main.async { [weak self] in
-          guard let self, self.generation == token else { return }
-          self.receive(result, from: source)
-          change()
-        }
+        DispatchQueue.main.async { finish(result) }
       }
     }
   }

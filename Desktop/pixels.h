@@ -11,7 +11,7 @@ const char *growth_title(int kind, int stage, int korean);
 void leap_pose(Pose *p, int kind, double time, int high, int sign);
 void swimmer(uint32_t *image, uint8_t *mask, const Pose *pose, double phase, int kind, double load,
              int stage, int route, int dye, int hat, double breath, uint32_t seed, uint32_t accent,
-             int skin);
+             int skin, int marks);
 void bite(uint32_t *image, int kind, double amount);
 void catch_bubbles(uint32_t *image, double progress);
 typedef struct { double arc, reach, tilt; } LocalPath;

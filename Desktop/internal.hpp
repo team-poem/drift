@@ -6,6 +6,8 @@
 #include "pixels.h"
 #include "../Source/Steering.h"
 #include "../Source/Ambient.h"
+#include "../Source/LivingOcean.h"
+#include "../Source/School.h"
 #include "../Source/FeedingStroke.h"
 #include "play.hpp"
 #include <array>
@@ -229,6 +231,8 @@ struct Swim {
     std::mt19937 random{std::random_device{}()};
     bool crossing = false;
     double age = 0, phase = 0, yaw = 1, pitch = 0, load = 0, velocity = 34, hold = 0;
+    OceanSwim ocean{};
+    SchoolCycle socialSwim{};
     FeedingRun mealRun{};
     double chaseDrive = 0, chaseReach = 0;
     double bubbleUntil = 0;

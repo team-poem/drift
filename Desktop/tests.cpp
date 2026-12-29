@@ -217,6 +217,15 @@ void quotaTests() {
     Json answer = {{"id", 2}, {"result", {{"rateLimits", pool}}}};
     auto codex = parseQuota(CodexCLI, answer.dump()).report;
     assert(codex.shared && codex.windows[0].left == 68 && codex.windows[0].minutes == 300);
+    auto &named = answer["result"]["rateLimitsByLimitId"]["codex"];
+    named = {{"primary", nullptr}};
+    assert(parseQuota(CodexCLI, answer.dump()).report.windows[0].left == 68);
+    named = pool;
+    named["primary"]["windowDurationMins"] = nullptr;
+    named["primary"]["usedPercent"] = 18;
+    auto plan = parseQuota(CodexCLI, answer.dump()).report.windows[0];
+    assert(plan.minutes == -1 && plan.left == 82);
+    named["limitId"] = "other";
     answer["result"]["rateLimits"]["limitId"] = "someOtherLimit";
     assert(!parseQuota(CodexCLI, answer.dump()).report.recorded);
     answer["result"]["rateLimitsByLimitId"]["codex"] = pool;
@@ -226,7 +235,14 @@ void quotaTests() {
     auto stamp = history.lastSuccess;
     history.receive(parseQuota(CodexCLI, R"({"id":2,"error":{"message":"Not signed in"}})"));
     assert(stamp && stamp == history.lastSuccess && !history.data.report.recorded);
-    assert(history.data.issue == QuotaIssue::SignIn);
+    assert(history.data.issue == QuotaIssue::SignIn && !history.retrying);
+    auto offline = parseQuota(CodexCLI, R"({"id":2,"error":{"message":"Error sending request"}})");
+    history.receive(offline);
+    assert(history.data.issue == QuotaIssue::Network && history.retrying);
+    history.receive(offline);
+    assert(!history.retrying && history.lastSuccess == stamp);
+    history.receive(parseQuota(ClaudeWeb, "[-429]"));
+    assert(!history.retrying);
     Json q = {{"unlimited", false},
               {"entitlement", 350},
               {"percent_remaining", 84.6},

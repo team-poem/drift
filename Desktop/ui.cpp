@@ -76,7 +76,7 @@ struct Canvas {
         uint8_t mask[112 * 60];
         swimmer(pixels, mask, &p, phase, k, 0, s.displayStage(), s.grow ? a.route : 0,
                 s.grow ? a.dye : 0, s.grow ? a.hat : 0, -1, s.grow ? a.seed : 0,
-                s.grow ? s.accent() : 0, s.skin);
+                s.grow ? s.accent() : 0, s.skin, s.grow ? a.markingProgress().count : 0);
         if (s.grow) seaPaint(pixels, market.data(), phase, 0, 0, seaMonth(), item == 22, item == 23);
         blit(im, pixels, 112, 60, x, y, scale);
     }
@@ -359,7 +359,7 @@ void App::Impl::paint(int hover) {
             c.meter(16, 462, 186, s.distance / (1000. * stop.km), c.accent);
             c.meter(219, 462, 133, double(s.bestLevel()) / stop.level, 0x739ee9);
         } else
-            c.foot(deep ? t(stop.stroke, stop.koStroke) : buddy(selected), 438);
+            c.foot((deep ? string() : buddy(selected) + "   ·   ") + t(stop.stroke, stop.koStroke), 438);
         break;
     }
     case Page::Friends: {

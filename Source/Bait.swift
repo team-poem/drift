@@ -166,7 +166,7 @@ extension SwiftWhale {
   func ambientPlay(_ t: Double) {
     if bait.pending != nil { checkFood(t) }
     guard t >= nextIdlePlay && swimming && prefs.bool(forKey: "ambientPlay") else { return }
-    guard ambientDue(&ambient, party.idle) != 0, idleForPlay, !pendingShow,
+    guard ambientDue(&ambient, party.idle) != 0, idleForPlay, !pendingShow, ocean.breathing == 0,
       gateStage != 2, returnStart == 0, attenuation > 0.95,
       !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     else {
@@ -243,6 +243,10 @@ extension SwiftWhale {
     bait.chaseLimit = max(14, elapsed + distance / (feedingSpeed(Int32(kind)) * 0.92) + 5)
   }
   func startChase() {
+    // positionNow already includes all free-swim offsets.
+    ocean.offset = 0
+    ocean.offsetSpeed = 0
+    ocean.detour = 0
     pursuit = CGPoint(x: speed * swimmingPose.heading, y: speed * sin(swimmingPose.inclination))
     chaseLink = transferToChase()
     screenIndex = screen(at: positionNow)

@@ -5,6 +5,15 @@ Page beforeEvolution = Page::Profile, beforePod = Page::Profile, beforeBadges = 
 std::string stageLabel(int i, int kind = -1) const {
     return growth_title(kind < 0 ? s.kind : kind, i, s.ko);
 }
+std::string markSummary(const Profile &p) const {
+    auto marks = p.markingProgress();
+    if (!marks.remaining)
+        return t("3/3 markings  ·  Foam, Current, Moonlight", "무늬 3/3  ·  물거품, 물결, 달빛");
+    std::string name = seaMarkName(marks.count, s.ko);
+    std::string count = std::to_string(marks.count) + "/3", xp = std::to_string(marks.remaining);
+    if (s.ko) return "무늬 " + count + "  ·  " + name + "까지 " + xp + " XP";
+    return count + " markings  ·  " + xp + " XP to " + name;
+}
 std::string themeLabel(int i) const {
     static const char *en[] = {"Ocean", "Abyss", "Arctic", "Coral", "Cosmic", "Spectral"};
     static const char *ko[] = {"대양", "심연", "북극", "산호", "우주", "유령"};
@@ -34,6 +43,6 @@ void portrait(Image &im, const Profile &p, int x, int y, double scale, int skin 
     Color pixels[112 * 60];
     uint8_t mask[112 * 60];
     swimmer(pixels, mask, &pose, swim.phase, p.species, 0, p.stage(), p.route, p.dye, p.hat, -1, p.seed,
-            s.accent(), skin < 0 ? s.skin : skin);
+            s.accent(), skin < 0 ? s.skin : skin, p.markingProgress().count);
     blit(im, pixels, 112, 60, x, y, scale);
 }

@@ -23,6 +23,7 @@ final class LifeScene: NSView {
     state.stage = stage
     state.route = route
     state.seed = w.seed
+    state.marks = w.markingProgress.count
     let title = demo ? stageName(stage, kind) : w.name
     caption(
       demo
@@ -36,10 +37,10 @@ final class LifeScene: NSView {
       tr("\(seaName(route)) theme", "\(seaName(route)) 테마") + "  ·  " + speciesName(kind), 24, 76,
       13, .medium, rgb(0xd4efff))
     if demo {
-      caption(
-        tr(
-          "\(Int(growthWidths[stage])) pt at default size", "기본 크기에서 \(Int(growthWidths[stage]))pt"),
-        24, 104, 12, .medium, .white)
+      let size = Int(growthWidths[stage])
+      let sizeLabel = tr("\(size) pt at default size", "기본 크기에서 \(size)pt")
+      let opal = seaOpal(w.seed) != 0 ? tr("  ·  Rare opal", "  ·  희귀 오팔빛") : ""
+      caption(sizeLabel + opal, 24, 104, 12, .medium, .white)
     } else {
       meterBar(
         CGRect(x: 24, y: 102, width: 206, height: 6), Double(w.levelXP) / Double(w.nextXP),
@@ -76,6 +77,7 @@ final class Logbook: NSObject, NSWindowDelegate {
   let root = NSView(frame: CGRect(x: 0, y: 0, width: 540, height: 390))
   var previewStage = 0, previewRoute = 0
   var name: NSTextField?, adoption: NSTextField?, speciesList: NSPopUpButton?
+  var markHint: NSTextField?
   var amount: NSTextField?, bond: NSTextField?, distance: NSTextField?
   var distanceText: String {
     String(
@@ -184,6 +186,7 @@ final class Logbook: NSObject, NSWindowDelegate {
     scene.needsDisplay = true
     bond?.stringValue = bondText
     distance?.stringValue = distanceText
+    markHint?.stringValue = j.whale.markSummary
     if revision != key && !(window.firstResponder is NSTextView) {
       switchPage()
       return
@@ -212,6 +215,7 @@ final class Logbook: NSObject, NSWindowDelegate {
     amount = nil
     bond = nil
     distance = nil
+    markHint = nil
     counters = []
     name = nil
     adoption = nil
@@ -294,7 +298,10 @@ final class Logbook: NSObject, NSWindowDelegate {
     case 1:
       text(tr("Life stages", "성장 단계"), 24, 355, 300, 15, true)
       text(
-        tr("Preview any stage or theme without spending XP.", "XP를 쓰지 않고 성장 단계와 테마를 미리 볼 수 있어요."),
+        previewStage == 5 && w.stage < 5
+          ? tr("After level 100, keep earning XP to collect three markings.",
+               "레벨 100에 도달한 뒤에도 XP를 쌓아 무늬 3종을 모을 수 있어요.")
+          : tr("Preview any stage or theme without spending XP.", "XP를 쓰지 않고 성장 단계와 테마를 미리 볼 수 있어요."),
         24, 330, 480, 12)
       let stages = NSSegmentedControl(
         labels: Journey.milestones.map { "Lv. " + String($0) }, trackingMode: .selectOne,
@@ -324,12 +331,13 @@ final class Logbook: NSObject, NSWindowDelegate {
         ? tr(
           "Your next stage is \(stageName(w.nextStage, w.species)).", "다음 진화 단계 · \(stageName(w.nextStage, w.species))")
         : w.stage == 5
-          ? tr("Final stage · \(stageName(5, w.species))", "최종 진화 · \(stageName(5, w.species))")
+          ? w.markSummary
           : tr(
             "Next stage at level \(Journey.milestones[w.nextStage])  ·  ",
             "다음 진화는 레벨 \(Journey.milestones[w.nextStage])  ·  ")
             + stageName(w.nextStage, w.species)
-      text(subtitle, 24, 92, 480, 14, true)
+      let hint = text(subtitle, 24, 92, 480, 14, true)
+      if w.stage == 5 { markHint = hint }
       text(
         tr(
           "A theme changes your markings. It keeps you in your current region.",

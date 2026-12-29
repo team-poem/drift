@@ -121,7 +121,12 @@ enum CodexQuota {
                 .contains(where: message.contains) {
                 return .init(problem: .signIn)
               }
-              return .init()
+              if ["timeout", "timed out"].contains(where: message.contains) {
+                return .init(problem: .timeout)
+              }
+              if ["connection failed", "connection refused", "network is unreachable", "error sending request"]
+                .contains(where: message.contains) { return .init(problem: .network) }
+              return .init(problem: .unreported)
             }
             return parse(result)
           }
@@ -134,17 +139,23 @@ enum CodexQuota {
   static func parse(_ result: QuotaResult.Row, now: Date = Date()) -> QuotaResult {
     typealias Row = QuotaResult.Row
     let buckets = result["rateLimitsByLimitId"] as? Row
-    guard let limits = (buckets?["codex"] ?? result["rateLimits"]) as? Row else { return .init() }
-    if let id = limits["limitId"] as? String, id != "codex" { return .init() }
-    var normalized: Row = ["limit_id": "codex"]
-    normalized["plan_type"] = limits["planType"]
-    for key in ["primary", "secondary"] {
-      guard let item = limits[key] as? Row, let percent = item["usedPercent"],
-        let minutes = item["windowDurationMins"], let reset = item["resetsAt"]
-      else { continue }
-      normalized[key] = ["used_percent": percent, "window_minutes": minutes, "resets_at": reset]
+    // Some versions send a placeholder in one field and the live plan in the other.
+    // Use a single complete snapshot. Never merge a model-specific bucket into it.
+    for entry in [buckets?["codex"], result["rateLimits"]] {
+      guard let limits = entry as? Row else { continue }
+      if let id = limits["limitId"], !(id is NSNull), id as? String != "codex" { continue }
+      var normalized: Row = ["limit_id": "codex"]
+      normalized["plan_type"] = limits["planType"]
+      for key in ["primary", "secondary"] {
+        guard let item = limits[key] as? Row, let percent = item["usedPercent"],
+          let reset = item["resetsAt"] else { continue }
+        normalized[key] = ["used_percent": percent, "window_minutes": item["windowDurationMins"] ?? NSNull(),
+                           "resets_at": reset]
+      }
+      if let value = Allowance(normalized, date: now, codex: true) {
+        return QuotaResult(values: ["Codex": value])
+      }
     }
-    guard let value = Allowance(normalized, date: now) else { return .init(problem: .unreported) }
-    return QuotaResult(values: ["Codex": value])
+    return .init(problem: .unreported)
   }
 }

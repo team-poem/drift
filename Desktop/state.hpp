@@ -35,6 +35,7 @@ struct Profile {
         return l;
     }
     int stage() const { return form; }
+    SeaMarkProgress markingProgress() const { return seaMarkProgress(xp - threshold(100)); }
     int nextStage() const { return std::min(form + 1, 5); }
     bool pending() const { return form < 5 && xp >= threshold(milestones[form + 1]); }
 };

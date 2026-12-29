@@ -11,6 +11,8 @@ case Page::Profile: {
     c.text(s.grow ? species(s.kind) + "   ·   " + themeLabel(a.route)
                   : t("Grow at your own pace", "천천히 키워 보세요"),
            18, 121, 178, 25, 12, 0xc5e5f2);
+    if (s.grow)
+        c.text(oceanName(a.seed, s.ko), 18, 145, 177, 22, 12, mint, true);
     auto preview = a;
     if (!s.grow && !a.born) preview.species = s.kind;
     if (s.grow) preview.form = s.displayStage();
@@ -69,8 +71,7 @@ case Page::GrowthDetails: {
         (s.ko ? "오늘 +" + to_string(s.today.xp) + " XP" : "+" + to_string(s.today.xp) + " XP today") +
             "   ›",
         148, 42, true, 26, 146);
-    sub(level == 100 && !a.pending() ? t("Milestones", "성장 기록") : t("Next goals", "다음 목표"),
-        204);
+    sub(a.stage() == 5 ? markSummary(a) : t("Next goals", "다음 목표"), 204);
     int next = a.nextStage();
     c.row(Evolution, a.pending() ? t("Evolve", "진화하기") : t("Evolution", "진화"),
           stageLabel(next) + "   ·   Lv. " + to_string(milestones[next]) + "   ›", 233, 43, a.pending(),
@@ -155,7 +156,12 @@ case Page::Evolution: {
     c.text(themeLabel(previewTheme) + "   ·   " + to_string(growthWidths[previewStage]) + " px", 18,
            126, 151, 23, 13, 0xc5e5f2);
     portrait(im, look, 260, 112, growthWidths[previewStage] / 97.);
-    sub(t("Life stages", "성장 단계"), 182);
+    if (seaOpal(a.seed))
+        c.text(t("Rare opal", "희귀 오팔빛"), 18, 149, 151, 20, 12, mint, true);
+    sub(previewStage == 5 && a.stage() < 5
+            ? t("3 markings after level 100", "레벨 100 달성 후 무늬 3종 수집")
+            : t("Life stages", "성장 단계"),
+        182);
     int x = 14;
     for (int i = 0; i < 6; ++i) {
         int width = i < 2 ? 48 : i < 5 ? 54 : 62;
@@ -170,11 +176,11 @@ case Page::Evolution: {
     bool ready = a.pending() && previewStage == a.nextStage();
     bool apply = a.stage() >= 2 && previewStage == a.stage() && previewTheme != a.route;
     string hint =
-        !s.grow ? t("Preview any stage before you start.", "키우기 전에 각 단계를 미리 볼 수 있어요.")
-        : a.pending()    ? t("Ready for ", "진화 가능   ·   ") + stageLabel(a.nextStage())
-        : a.stage() == 5 ? t("All six stages unlocked", "모든 성장 단계를 거쳤어요.")
-                         : t("Next stage   ·   ", "다음 단계   ·   ") + stageLabel(a.nextStage()) +
-                               "   ·   Lv. " + to_string(milestones[a.nextStage()]);
+        a.stage() == 5 ? markSummary(a)
+        : !s.grow ? t("Preview any stage before you start.", "키우기 전에 각 단계를 미리 볼 수 있어요.")
+        : a.pending() ? t("Ready for ", "진화 가능   ·   ") + stageLabel(a.nextStage())
+                      : t("Next stage   ·   ", "다음 단계   ·   ") + stageLabel(a.nextStage()) +
+                            "   ·   Lv. " + to_string(milestones[a.nextStage()]);
     c.foot(hint, 365);
     c.button(CurrentStage, t("Current stage", "현재 단계"), 14, 403, 136, 46, false, 13);
     if (!s.grow)

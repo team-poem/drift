@@ -24,7 +24,7 @@ extension SwiftWhale {
   }
 
   func allowHabitatLife(near: Bool, active: Bool) -> Bool {
-    growing && habitatEnabled && inputIdle && !near && !active
+    growing && habitatEnabled && !quietPod && inputIdle && !near && !active
       && focus < 1 && deadline == 0 && !paused && !aligning && !bait.isChasing
       && !locked && !sleeping && diving == 0 && journey.equippedCompanions.isEmpty && partner < 0 && party.mask == 0 && !resting
   }
@@ -54,15 +54,35 @@ extension SwiftWhale {
     if let previous = lastPointer, previous != mouse {
       inputIdle = false
       lastInput = t
+      pointerMovedAt = t
     }
     lastPointer = mouse
-    if t - keyAt >= (party.mask != 0 || ambient.active != 0 || ambient.automaticSignature != 0 ? 0.10 : 0.25) {
+    if t - keyAt >= (ocean.breathing > 0 || party.mask != 0 || ambient.active != 0 || ambient.automaticSignature != 0 ? 0.10 : 0.25) {
       let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
       let since = inputAge(keyIdle: idle)
       lastInput = max(lastInput, t - since)
       updateActivity(at: t, keyIdle: idle, quiet: t - lastInput >= 3 && popover == nil)
     }
     advance(at: t, dt: dt, pointer: mouse)
+  }
+
+  private func swimRhythm(_ elapsed: Double, _ dt: Double, _ mouse: CGPoint) -> OceanFrame {
+    let cruise = game == 0 && trick == 0 && !holding && ambient.active == 0 && !resting
+      && returnStart == 0 && gateStage != 2 && look < 0.05 && touch.hover == 0
+    let free = cruise && inputIdle && party.idle >= 3 && popover == nil && deadline == 0
+      && abs(mouse.x - positionNow.x) + abs(mouse.y - positionNow.y) > 130 * scale
+    let canBreathe = idleActions && !swimmingPose.turning && attenuation > 0.88
+      && socialSwim.mode == 0 && (ocean.breathing > 0 || positionNow.y < sea.maxY - 71 * scale)
+    let meal = game == 5 && bait.isChasing
+    // Computing the frontier walks the pod. Refresh it only at a stroke boundary.
+    let refresh = ocean.clock + 1.2 * dt >= ocean.duration || ocean.seed != lookState.seed
+      || ocean.kind != Int32(kind) || ocean.region != Int32(habitat)
+    let open = growing && refresh ? Int32(journey.furthestRegion) : ocean.unlocked
+    oceanStep(&ocean, lookState.seed, Int32(kind), Int32(lookState.stage), Int32(habitat), open,
+              dt, swimmingPose.inclination, swimmingPose.bank, react ? load : 0,
+              cruise ? 1 : 0, free ? 1 : 0, canBreathe ? 1 : 0, quietPod ? 1 : 0,
+              meal ? elapsed : -1, bait.destination.y - positionNow.y)
+    return ocean.frame
   }
 
   func advance(at t: Double, dt: Double, pointer: CGPoint) {
@@ -100,18 +120,19 @@ extension SwiftWhale {
       if holding {
         ambientStop(&ambient)
       } else {
-        let uninterrupted = party.idle >= 3 && inputIdle && !quietPod && !swimmingPose.turning
+        let uninterrupted = idleActions && party.idle >= 3 && inputIdle && !quietPod && !swimmingPose.turning
           && game == 0 && trick == 0 && gateStage != 2 && look < 0.05 && attenuation > 0.9
         ambientStep(&ambient, Int32(kind), dt, uninterrupted ? 1 : 0)
       }
     }
     let gesture = ambient.frame
-    step *= 1 + gesture.pace
+    let rhythm = swimRhythm(elapsed, dt, mouse)
+    step *= (1 + gesture.pace) * (1 + rhythm.pace)
     swimmingPose.beat(age: age, dt: dt, species: kind, load: react ? load : 0)
     let cruiseRate =
       ageTempo(lookState.stage) * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2)
       * sqrt(rate) * (game == 0 && trick == 0 ? seaCurrent(Int32(habitat), age) : 1)
-      * (1 - 0.62 * look) * (1 - 0.78 * drift) * (1 + gesture.beat)
+      * (1 - 0.62 * look) * (1 - 0.78 * drift) * (1 + gesture.beat) * (1 + rhythm.beat)
     let feeding = (game == 5 && bait.isChasing) || game == 6
     if feeding || chaseDrive > 0 || chaseReach > 0 {
       let jaw = mouth(positionNow)
@@ -141,6 +162,7 @@ extension SwiftWhale {
       rise = advanceLane(step, dt)
       if entering && x >= sea.width / 2 { entering = false }
     }
+    let priorPitch = pitch
     pitch = 0
     scale += (target - scale) * dt * 0.5
     let recover = waterEase((t - bait.biteTime - 0.43) / 0.48)
@@ -152,9 +174,7 @@ extension SwiftWhale {
       p = roam(step)
       p.y += bob * 0.46
       if gateStage != 2 {
-        let room = tanh((sea.midY - p.y) / 120 + 0.72)
-        let level = 1 - 0.91 * waterEase(abs(swimmingPose.inclination) / 0.95)
-        p.y += 26 * scale * room * swimmingPose.bank * swimmingPose.bank * level
+        p.y += oceanBend(sea.midY - p.y, swimmingPose.inclination, swimmingPose.bank, scale)
       }
     } else if !chasing && next >= 0 && !entering {
       p = swim(step, bob: bob)
@@ -172,7 +192,10 @@ extension SwiftWhale {
       }
     #endif
     if chasing {
-      if feeding { preyStep(t, elapsed: elapsed, dt: dt) }
+      if feeding {
+        pitch = priorPitch
+        preyStep(t, elapsed: elapsed, dt: dt)
+      }
       if game == 5 {
         // Aim at the landing point, not the falling arc above it.
         mouse = elapsed < 1.65 ? bait.destination : bait.point
@@ -194,12 +217,31 @@ extension SwiftWhale {
         : limit((p.y - positionNow.y) / max(1, dt * 480), -0.54, 0.54)
       pitch = (right ? 1.0 : -1.0) * rise
     }
+    if !chasing && !holding {
+      let room = 40 * scale
+      let up = sea.maxY - p.y - room, down = p.y - sea.minY - room
+      let avoid = lane == 3 && gateStage == 0 && !leap && trick == 0 && !quietPod
+        && !resting && returnStart == 0 && !swimmingPose.turning && look < 0.05
+        && touch.hover == 0 && abs(touch.angleSum) < 0.3 && dashboardPress == nil
+      let side = (mouse.x - p.x) * swimmingPose.heading
+      let offset = oceanAvoid(&ocean, side, mouse.y - p.y, up, down, scale, dt, avoid ? 1 : 0)
+      p.y += limitLift(rhythm.lift * scale + offset, up, down)
+    }
     let direction: Double = right ? 1 : -1
     var angle = pitch * direction
     if !leap && !chasing && returnStart == 0 {
       let level = 1 - smooth(abs(angle) / 0.48)
       angle += swimmingPose.trim(age, phase) * level * (lane == 3 ? 0.46 : 1)
       angle += swimmingPose.edgePitch
+    }
+    if !leap && trick == 0 {
+      angle += rhythm.pitch
+      if !chasing {
+        angle += 0.24 * tanh(ocean.offsetSpeed / 60)
+        if party.idle >= 3 && !resting && !quietPod && ambient.active == 0 {
+          angle += socialSwim.nod
+        }
+      }
     }
     swimmingPose.steer(right: right, angle: angle, dt: dt, chasing: chasing, leaping: leap || trick == 2)
     let lean = kind == 1 || kind == 4 ? 0.14 : kind == 2 || kind == 5 ? 0.06 : 0.10

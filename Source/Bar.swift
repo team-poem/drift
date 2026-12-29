@@ -334,7 +334,8 @@ extension SwiftWhale {
       if n == 33 && bait.automatic { cancelPlay() }
     case 41: prefs.set(showGains, forKey: "hideXP")
     case 40:
-      prefs.set(!prefs.bool(forKey: "ambientPlay"), forKey: "ambientPlay")
+      idleActions = !prefs.bool(forKey: "ambientPlay")
+      prefs.set(idleActions, forKey: "ambientPlay")
       nextIdlePlay = now() + 60
     default: return
     }

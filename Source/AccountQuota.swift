@@ -240,7 +240,7 @@ extension QuotaResult {
     return .init(minutes: minutes, left: Int(floor(100 - used + 1e-9)), reset: end)
   }
   private static func reading(_ key: String, _ windows: [Allowance.Window], _ now: Date) -> Self {
-    guard !windows.isEmpty else { return .init() }
+    guard !windows.isEmpty else { return .init(problem: .unreported) }
     return Self(values: [
       key: Allowance(
         recorded: now,
@@ -343,7 +343,10 @@ extension QuotaResult {
       let candidates = [root[key] as? Row, limits.first { $0["kind"] as? String == kind }]
       for row in candidates.compactMap({ $0 }) {
         let used = number(row["utilization"]) ?? number(row["percent"])
-        guard let w = window(used, date(row["resets_at"]), minutes, now) else { continue }
+        let end = date(row["resets_at"]) ?? number(row["resets_at"]).map {
+          Date(timeIntervalSince1970: $0 < 1e11 ? $0 : $0 / 1000)
+        }
+        guard let w = window(used, end, minutes, now) else { continue }
         windows.append(w)
         break
       }

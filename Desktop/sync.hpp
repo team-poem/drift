@@ -29,7 +29,9 @@ struct Reading {
 struct QuotaHistory {
     Reading data;
     std::int64_t lastSuccess = 0;
+    bool retrying = false;
     void receive(Reading value) {
+        retrying = !retrying && (value.issue == QuotaIssue::Timeout || value.issue == QuotaIssue::Network);
         if (value.report.recorded) lastSuccess = value.report.recorded;
         data = std::move(value);
     }

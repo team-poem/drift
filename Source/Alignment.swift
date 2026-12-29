@@ -332,7 +332,7 @@ final class Calibration: NSObject, NSWindowDelegate {
     let look = app.lookState
     drawLifeWhale(
       app.pixels, phase, 0, -1, Int32(app.skin), 0, Int32(app.kind), pose, style,
-      Int32(look.stage), Int32(look.route), look.seed, look.accent)
+      Int32(look.stage), Int32(look.route), look.seed, look.accent, look.marks)
     dressSwimmer(
       app.pixels, kind: app.kind, stage: look.stage, style: style, pose: pose,
       hat: look.hat, dye: look.dye, phase: phase)

@@ -14,6 +14,21 @@
       let limits = CodexQuota.parse(["rateLimitsByLimitId": ["codex": codex]], now: now)
       precondition(limits.values["Codex"]?.windows.first?.left == 25)
       precondition(limits.values["Codex"]?.sharedPlan == true)
+      let fallback = CodexQuota.parse(
+        ["rateLimitsByLimitId": ["codex": ["primary": NSNull()]], "rateLimits": codex], now: now)
+      precondition(fallback.values["Codex"] == limits.values["Codex"])
+      var noDuration = codex
+      noDuration["primary"] = ["usedPercent": 18, "resetsAt": Int(now.timeIntervalSince1970) + 100]
+      let plan = CodexQuota.parse(["rateLimits": noDuration], now: now).values["Codex"]
+      precondition(plan?.windows.first?.minutes == 0 && plan?.windows.first?.left == 82)
+      noDuration["limitId"] = "other"
+      let excluded = CodexQuota.parse(["rateLimitsByLimitId": ["codex": noDuration]], now: now)
+      precondition(excluded.problem == .unreported && excluded.values.isEmpty)
+      let timeout = QuotaResult(problem: .timeout)
+      precondition(timeout.shouldRetry(afterRetry: false) && !timeout.shouldRetry(afterRetry: true))
+      for issue in [Problem.signIn, .throttled, .denied, .unreported] {
+        precondition(!QuotaResult(problem: issue).shouldRetry(afterRetry: false))
+      }
       let history = QuotaSync()
       history.receive(limits, from: .codex)
       precondition(history.lastSuccess(.codex) == now)
@@ -28,6 +43,10 @@
       let report = claude(json(["limits": [claudeWindow]]), now: now)
       precondition(report.values["Claude Code"]?.windows.first?.left == 78)
       precondition(claude(json(["limits": [claudeWindow]]), now: now.addingTimeInterval(1300)).values.isEmpty)
+      var epoch = claudeWindow
+      epoch["resets_at"] = Int(now.timeIntervalSince1970 + 1200) * 1000
+      let mixed = claude(json(["five_hour": [:], "limits": [epoch]]), now: now)
+      precondition(mixed.values["Claude Code"] == report.values["Claude Code"])
       let chat: Row = ["entitlement": 500, "percent_remaining": 84.6, "unlimited": false]
       let empty: Row = ["entitlement": 0, "percent_remaining": 0, "unlimited": false]
       let free = json([
@@ -216,6 +235,10 @@
         + #"echo '{"id":2,"error":{"message":"Not signed in"}}'"#
       try! Data(signedOut.utf8).write(to: fixture)
       precondition(CodexQuota.request(fixture.path, home: app.testHome, env: [:]).problem == .signIn)
+      let failed = script.components(separatedBy: "echo '{\"id\":2").first!
+        + #"echo '{"id":2,"error":{"message":"Error sending request"}}'"#
+      try! Data(failed.utf8).write(to: fixture)
+      precondition(CodexQuota.request(fixture.path, home: app.testHome, env: [:]).problem == .network)
       var wakes = 0
       for _ in 0..<3 { app.quotaSync.afterWake { wakes += 1 } }
       for _ in 0..<50 where wakes == 0 { try? await Task.sleep(nanoseconds: 100_000_000) }

@@ -80,8 +80,12 @@ R"JS((function(){
     if(!org || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(org.uuid))return;
     const usage=await read('https://claude.ai/api/organizations/'+org.uuid+'/usage');
     for(const [period,kind,minutes] of [['five_hour','session',300],['seven_day','weekly_all',10080]]){
-        const pool=usage[period]??usage.limits?.find(p=>p.kind===kind);
-        if(pool)add(minutes,pool.utilization??pool.percent,pool.resets_at);
+        for(const pool of [usage[period], usage.limits?.find(p=>p.kind===kind)]){
+            if(!pool)continue;
+            const prior=rows.length;
+            add(minutes,pool.utilization??pool.percent,pool.resets_at);
+            if(rows.length>prior)break;
+        }
     }
  }
  [cursor,gemini,qwen,claude][source-3]().then(()=>{

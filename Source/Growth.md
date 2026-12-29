@@ -95,6 +95,12 @@ Your whale’s markings can pick up colors from the last 30 days of AI use acros
 
 Under **My whale → Edit → Growth size**, choose **Natural growth** for the full size range or **Compact growth** for a smaller whale. **Fixed size** keeps your chosen size as your whale ages. **Forever baby** keeps the calf’s appearance.
 
+### After level 100
+
+Each whale keeps the XP it earns beyond level 100. Open **Growth → Evolution** to see the next marking. Foam appears at 300 extra XP, Current at 1,200 and Moonlight at 3,000. Each threshold uses the total since level 100, including XP from before you updated. The markings appear on the final form. If you use **Forever baby**, switch to **Natural growth** to see them.
+
+Each whale also has its own pattern. A few have an opal tint. A change of name or theme keeps the same pattern and personality.
+
 ## Try a new move
 
 Open **Play → Moves**. Each move unlocks once per whale. Only **Whale song** plays audio, and only when you select it.
@@ -116,15 +122,15 @@ Drift moves your pod to each new region as it opens. In **Map**, click a stop to
 
 Shallow Waters is open from the start. Each new region requires both the distance and the level shown below. **Distance** adds up across the pod at 1 km per 1,000 new tokens from connected tools. Cached reads don’t count. **Best level** is the highest level any swimmer in the pod has reached. If your best level is 12 at 360 km, Frozen Sea opens when one swimmer reaches level 14.
 
-| Region | Distance | Best level | Food | New friend or swimming rhythm |
+| Region | Distance | Best level | Food | Swimming rhythm and new friend |
 | --- | ---: | ---: | --- | --- |
-| Shallow Waters | 0 km | 1 | Shrimp | Clownfish |
-| Coral Reef | 30 km | 4 | Seaweed | Sea turtle |
-| Open Ocean | 120 km | 8 | Silver sardine | Manta ray |
-| Frozen Sea | 360 km | 14 | Krill | Jellyfish |
-| Midnight Zone | 800 km | 21 | Glowing squid | Anglerfish |
-| Hydrothermal Vents | 1,500 km | 30 | Red crab | Giant squid |
-| Astral Ocean | 2,500 km | 40 | Star candy | Nautilus |
+| Shallow Waters | 0 km | 1 | Shrimp | Fin sweep · clownfish |
+| Coral Reef | 30 km | 4 | Seaweed | Side bank · sea turtle |
+| Open Ocean | 120 km | 8 | Silver sardine | Tail drive · manta ray |
+| Frozen Sea | 360 km | 14 | Krill | Ice glide · jellyfish |
+| Midnight Zone | 800 km | 21 | Glowing squid | Deep dip · anglerfish |
+| Hydrothermal Vents | 1,500 km | 30 | Red crab | Rising kick · giant squid |
+| Astral Ocean | 2,500 km | 40 | Star candy | Star roll · nautilus |
 | Whale Graveyard | 4,000 km | 50 | Bone worm | Slow strokes |
 | Blue Trench | 6,000 km | 60 | Lanternfish | Quick strokes |
 | Sunken City | 9,000 km | 70 | Golden clam | Double beat |
@@ -136,7 +142,7 @@ If you’re upgrading from a version that unlocked regions by distance alone, Dr
 
 At 100,000 new tokens a day, your pod travels 100 km and earns 208 XP from token use each day.
 
-Travel changes the food you see when you feed your swimmer, when food drops from the menu bar, and during Fish Hunt. The local wildlife can swim by when your desktop is quiet. See [how to control nearby wildlife](README.md#control-nearby-wildlife).
+Each region adds a new stroke. During a break you may see your whale use one from another region you’ve unlocked. Travel changes the food you see when you feed your swimmer, when food drops from the menu bar, and during Fish Hunt. The local wildlife can swim by when your desktop is quiet. See [how to control nearby wildlife](README.md#control-nearby-wildlife).
 
 ### Swim with your companions
 
@@ -144,7 +150,7 @@ The first kilometer adds a clownfish to your guide. Six more friends appear as y
 
 Your whale swims solo by default. In **Map → Guide**, click **+** to invite a friend or click a checkmark to remove one. **Select all** invites everyone you’ve discovered so far. **Clear all** lets your whale swim alone again. Every whale in your pod shares the selection.
 
-Close the dashboard, then leave the keyboard and pointer still. Friends join in a different order each break. One arrives at 3 seconds, a second at 10 and a third at 20. At 40 seconds, any remaining friends start swimming in. They stay close to your whale, spreading out as it turns and gathering after a catch.
+Close the dashboard, then leave the keyboard and pointer still. Friends join in a different order each break. One arrives at 3 seconds, a second at 10 and a third at 20. At 40 seconds, any remaining friends start swimming in. They stay close through turns and dives. One friend at a time can swim ahead, circle back or respond when your whale nods.
 
 Typing, using the pointer or starting a focus timer sends friends away. After five minutes of inactivity, the group rests. Drift slows the swim, lowers the frame rate and pauses new automatic food drops.
 

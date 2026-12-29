@@ -10,7 +10,18 @@ extension SwiftWhale {
     var pose = pose
     var style = swimmingPose.style(phase, pose)
     let gesture = ambient.frame
-    var air = (age - breath) / 1.45
+    let rhythm = ocean.frame
+    var air = rhythm.air > 0 ? rhythm.air : (age - breath) / 1.45
+    if !leap && trick == 0 {
+      style.front += (1 - style.front) * rhythm.front
+      style.fin += rhythm.fin
+      style.curl += rhythm.curl
+      style.nod += rhythm.nod
+      style.power *= 1 + rhythm.power
+      pose.roll += rhythm.roll
+      pose.kick += rhythm.kick
+      pose.sweep += rhythm.sweep
+    }
     if ambient.active != 0 {
       style.front += (1 - style.front) * gesture.front
       style.slip += gesture.slip
@@ -38,10 +49,10 @@ extension SwiftWhale {
       if chasing || bitten { air = -1 }
     }
     drawMaskedWhale(
-      pixels, phase, !growing && school && inputIdle && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
-      leap || resting ? -1 : air,
+      pixels, phase, !growing && school && inputIdle && !quietPod && focus < 1 && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
+      leap || resting || kind >= 4 || !inputIdle || deadline != 0 || quietPod ? -1 : air,
       Int32(skin), react && !leap && !resting ? load : 0, Int32(kind), pose, style,
-      Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent, &bodyMask)
+      Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent, lookState.marks, &bodyMask)
     if growing, let state = lookState.market, state[Int(SeaSkin)] != 0 {
       seaMark(pixels, Int32(state[Int(SeaSkin)] - 1))
     }

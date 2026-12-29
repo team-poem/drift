@@ -131,7 +131,8 @@ void run() {
     auto now = std::time(nullptr);
     auto reset = std::to_string(now + 3600);
     char date[32];
-    std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&now));
+    auto recorded = now - 10;
+    std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&recorded));
     write(
         openai,
         std::string(R"({"timestamp":")") + date +
@@ -144,6 +145,11 @@ void run() {
             "invalid percent");
     require(drift::recordLimit({"--record-limit", "other", "300", "42", "1"}, folder) == 64,
             "stale reset");
+    // The newest valid reading wins even when several reports share one timestamp.
+    const auto prefix = std::string(R"({"timestamp":")") + date +
+        R"(","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":)";
+    write(openai, prefix + R"(35,"resets_at":)" + reset + "}}}}\n", true);
+    write(openai, prefix + R"(89,"resets_at":)" + std::to_string(now - 1) + "}}}}\n", true);
     // Restore the seventh-most-recent report even if a large tool event follows it.
     write(openai, std::string(340000, 'x') + "\n", true);
     fs::last_write_time(openai, fs::file_time_type::clock::now() - 30s);
@@ -152,7 +158,8 @@ void run() {
     watcher.enable(31);
     for (int attempt = 0; attempt < 250 && !watcher.limits()[1].windows[0].minutes; attempt++)
         std::this_thread::sleep_for(20ms);
-    require(watcher.limits()[1].windows[0].left == 77, "startup recovery behind a large tool event");
+    auto recovered = watcher.limits()[1].windows[0];
+    require(recovered.left == 65 && recovered.minutes == -1, "startup recovery behind a large tool event");
     write(anthropic, claude(5) + claude(7) + claude(7), true);
     write(openai, codex(210, 90, 60) + codex(210, 90, 60), true);
     write(snapshot, "{\"messages\":[" + gemini("a", 10) + "]}");
@@ -167,7 +174,7 @@ void run() {
     auto limits = watcher.limits();
     require(watcher.lastLimit(1) > 0, "Codex timestamp");
     watcher.refreshLimits();
-    require(limits[1].windows[0].left == 77 && limits[3].windows[0].left == 14, "limit reports");
+    require(limits[1].windows[0].left == 65 && limits[3].windows[0].left == 14, "limit reports");
     write(bridge, "200,\"output\":20,\"cached\":30}\n", true);
     write(bridge, "{\"timestamp\":\"invalid\",\"id\":\"bad-date\",\"input\":70}\n", true);
     write(bridge, "{\"timestamp\":\"2001-01-01T00:00:00Z\",\"id\":\"old-date\",\"input\":70}\n", true);

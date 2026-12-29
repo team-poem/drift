@@ -1,4 +1,5 @@
 #pragma once
+#include "Voyage.h"
 
 static const char *growthTitle(int kind, int stage, int korean) {
     static const char *const names[][6] = {
@@ -22,7 +23,7 @@ static const char *growthTitle(int kind, int stage, int korean) {
 // the projected rib cage instead of staying fixed on the 112 by 60 canvas.
 typedef struct {
     Pixel ink, deep, blue, mid, light, ice, mark;
-    int stage, route;
+    int stage, route, marks, opal;
     unsigned seed;
     double youth, age;
 } LifeArt;
@@ -34,7 +35,7 @@ static Pixel whaleMix(Pixel a, Pixel b, int percent) {
            (((a & 255) * keep + (b & 255) * percent) / 100);
 }
 
-static LifeArt lifeArt(const Pixel *base, int stage, int route, unsigned seed, Pixel accent) {
+static LifeArt lifeArt(const Pixel *base, int stage, int route, unsigned seed, Pixel accent, int marks) {
     static const Pixel palettes[][6] = {
         {0}, // Ocean retains the player's chosen palette.
         {0x070d30, 0x0c1841, 0x152c68, 0x115889, 0x15c5c3, 0x96fff2},
@@ -50,10 +51,9 @@ static LifeArt lifeArt(const Pixel *base, int stage, int route, unsigned seed, P
         c[i] = route ? whaleMix(base[i], palettes[route][i], stage >= 4 ? 86 : 73) : base[i];
 
     Pixel mark = accent ? whaleMix(accent, 0xffffff, 18) : c[5];
-    // Mix all seed bits so neighboring adoption IDs don't share a pattern.
-    seed ^= seed >> 16;
-    seed *= 0x7feb352du;
-    seed ^= seed >> 15;
+    // Only the final form wears the extra marks. The calf option and earlier
+    // stages in the evolution preview keep their own proportions and colors.
+    if (stage != 5) marks = 0;
     return (LifeArt){c[0],
                      c[1],
                      c[2],
@@ -63,11 +63,25 @@ static LifeArt lifeArt(const Pixel *base, int stage, int route, unsigned seed, P
                      mark,
                      stage,
                      route,
-                     seed,
+                     marks,
+                     seaOpal(seed),
+                     seaPattern(seed),
                      stage == 0   ? 1.
                      : stage == 1 ? .43
                                   : 0.,
                      stage < 3 ? 0. : (stage - 2) / 3.};
+}
+
+// The opal tint catches the edges and midtones but leaves the darkest
+// colors intact. Apply it before any purchased dye, pattern or accessory.
+static LifeArt lifeHighlights(LifeArt art) {
+    if (art.opal) {
+        art.mid = whaleMix(art.mid, 0x9e87cd, 31);
+        art.light = whaleMix(art.light, 0x7deade, 56);
+        art.ice = whaleMix(art.ice, 0xffd8fc, 63);
+        art.mark = whaleMix(art.mark, 0xbfffe7, 55);
+    }
+    return art;
 }
 
 static void lifeEye(Pixel *a, int x, int y, LifeArt art) {
@@ -82,6 +96,74 @@ static void lifeEye(Pixel *a, int x, int y, LifeArt art) {
     dot(a, x + r - 2, y + r - 2, art.ice);
 }
 
+// Paint only existing body pixels. The spectral theme is premultiplied and
+// its partially transparent flank must keep exactly the same click mask.
+static inline void lifePigment(Pixel *a, int x, int row, Pixel color, int coverage) {
+    if ((unsigned)row >= H) return;
+    Pixel *p = a + row * W + x;
+    unsigned opacity = *p >> 24;
+    if (!opacity) return;
+    if (opacity < 255) color = whaleMix(0, color, opacity * 100 / 255);
+    if (coverage < 100) color = whaleMix(*p, color, coverage);
+    *p = (opacity << 24) | color;
+}
+
+// Three keepsakes follow the swimmer's actual ribs, including on turns.
+// Foam sits behind the fin. Current follows the spine. Moonlight reaches
+// forward and catches the upper edge of the shoulder.
+static void lifeKeepsakes(Pixel *a, LifeArt art, int kind, double side, double bank,
+                          double head, double span, const int *tops, const int *bottoms) {
+    if (!art.marks || side < .24) return;
+    int coverage = round(100 * betweenB(side, .24, .54));
+    const Pixel currents[] = {0x42f5ff, 0xffb244, 0xff835c, 0x8684ff, 0x95faff, 0xffce57};
+    Pixel flow = whaleMix(currents[kind], art.mark, art.opal ? 62 : 26);
+    Pixel foam = whaleMix(flow, 0xffffff, 69);
+    Pixel edge = whaleMix(flow, art.ink, 69);
+    Pixel shade = whaleMix(flow, art.deep, 48);
+    double origin = ((art.seed >> 21) & 7) * .42;
+    for (int x = 0; x < W; ++x) {
+        double rib = 57 * (x - head) / span;
+        int h = bottoms[x] - tops[x];
+        if (h < 6 || rib < 5 || rib > 51) continue;
+        double base = tops[x] + (.45 - bank * .18) * h;
+        double q = rib - origin;
+        if (q >= 24 && q <= 47) {
+            int bead = (int)((q - 24) / 6);
+            double u = q - 27 - 6 * bead;
+            int y = round(base + h * ((bead & 1) ? .04 : -.11));
+            if (fabs(u) < 1.65) {
+                int radius = fabs(u) < .72 ? 1 : 0;
+                lifePigment(a, x, y - radius - 1, edge, coverage);
+                lifePigment(a, x, y + radius + 1, edge, coverage);
+                lifePigment(a, x, y, radius ? foam : flow, coverage);
+                if (radius) {
+                    lifePigment(a, x, y - 1, foam, coverage);
+                    lifePigment(a, x, y + 1, flow, coverage);
+                }
+            }
+        }
+        if (art.marks >= 2 && rib >= 10 && rib <= 36) {
+            double wave = kind == 0 ? .14 * sin(.36 * q)
+                        : kind == 1 ? -.13 * cos(.25 * (q - 12))
+                        : kind == 2 ? .11 * sin(.59 * q)
+                        : kind == 3 ? .17 * cos(.24 * q)
+                        : kind == 4 ? .13 - .032 * fmod(q, 8)
+                                    : -.09 + .18 * ((int)(q / 4) % 2);
+            int y = round(base + (.07 + wave) * h);
+            lifePigment(a, x, y, flow, coverage);
+            if (rib > 14 && rib < 28 && kind != 5) lifePigment(a, x, y + 1, shade, coverage);
+        }
+        if (art.marks >= 3) {
+            double u = (q - 17) / 12;
+            if (fabs(u) >= 1) continue;
+            int y = round(tops[x] + h * (.12 + .16 * u * u - .07 * bank));
+            lifePigment(a, x, y, foam, coverage);
+            if (fabs(u) < .73) lifePigment(a, x, y + 1, flow, coverage);
+            if (fabs(u) < .37) lifePigment(a, x, y + 2, edge, coverage);
+        }
+    }
+}
+
 // Project each species' markings onto the current body columns. The sea and
 // adoption seed affect the colors and spacing, not the animal's identity.
 static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank, double head,
@@ -90,9 +172,17 @@ static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank,
     if (side < .14 || end <= head) return;
     const Pixel tones[] = {0x82ecff, 0xffd17c, 0xff966c, 0x7892ff, 0xc8edff, 0xffce60};
     int stage = art.stage;
+    int coverage = round(100 * betweenB(side, .14, .43));
     Pixel bright = whaleMix(tones[kind], art.mark, art.route ? 60 : 22);
+    // Vary position, spacing, line weight and undertone independently.
+    const Pixel glints[] = {0x83e7ea, 0xe2acff, 0xffd892, 0xbdd4ff};
+    if (art.seed) bright = whaleMix(bright, glints[(art.seed >> 6) & 3], 32);
+    if (art.opal) bright = whaleMix(0x6dffe4, art.ice, 26);
     Pixel dim = whaleMix(art.deep, bright, 53);
-    double seed = (art.seed & 7) * .27;
+    double seed = (art.seed & 31) * .19;
+    double spacing = .86 + ((art.seed >> 8) & 7) * .04;
+    double drift = ((art.seed >> 11) & 7) * .019 - .06;
+    int thick = stage >= 4 || (stage >= 1 && (art.seed & 32));
     double span = end - head;
     // A calf has just a hint of its adult markings.
     bright = whaleMix(art.mid, bright, 35 + 13 * stage);
@@ -100,26 +190,29 @@ static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank,
         double u = (x - head) / span;
         if (u < -.07 || u > .14 + stage * .135 || bottoms[x] - tops[x] < 6) continue;
         double h = bottoms[x] - tops[x];
-        double v = .32 - bank * .18;
-        double rib = 57 * u;
+        double v = .32 - bank * .18 + drift;
+        double rib = 57 * u * spacing;
         int count = 1 + (stage >= 3) + (stage == 5);
+        if (stage == 2 && art.seed && (kind == 2 || (kind == 4 && thick))) ++count;
         for (int j = 0; j < count; j++) {
             double y = v;
             Pixel c = j == 0 ? bright : dim;
             switch (kind) {
             case 0: // Lines of song over the shoulder, with a broken harmony.
                 y += .095 * sin(.29 * rib + seed - j * .64) + .107 * j;
-                if (j == 1 && fmod(rib + 8, 9) < 3) continue;
+                if (j == 1 && fmod(rib + 8 + seed, 9) < 3) continue;
+                if (j == 0 && (art.seed & 128) && fmod(rib + 7, 13) < 2) continue;
                 break;
             case 1: { // A pale saddle opens into nested crescents.
-                double r = (rib - 7 - .8 * stage - j * 6) / (5 + stage);
+                double r = (rib - 4 - seed - .8 * stage - j * 6) / (5 + stage);
                 if (fabs(r) > 1) continue;
                 y += .15 - .29 * sqrt(1 - r * r) + .066 * j;
-                c = j == 0 ? art.ice : bright;
+                c = j == 0 ? whaleMix(art.ice, bright, art.opal ? 70 : 16) : bright;
                 break;
             }
             case 2: { // Broken rings like sucker scars.
-                double r = (fmod(rib + 6 + seed, 13) - 6) / (2.1 + .34 * stage);
+                double radius = 1.85 + .34 * stage + .21 * ((art.seed >> 17) & 7);
+                double r = (fmod(rib + 6 + seed, 13) - 6) / radius;
                 if (fabs(r) > 1 || (j == 2 && r > .36)) continue;
                 y += (j == 1 ? -.12 : .12) * sqrt(1 - r * r) + (j == 2 ? .076 : 0);
                 break;
@@ -129,9 +222,9 @@ static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank,
                 c = j == 1 ? 0x48cfc8 : j == 2 ? 0xc6a6ff : bright;
                 break;
             case 4: { // Swept, silver chevrons behind the gills.
-                double r = rib - 4 - 9 * j;
+                double r = rib - 1 - seed - 9 * j;
                 if (r < 0 || r > 6) continue;
-                y += .17 - .051 * r;
+                y += .17 - .051 * ((art.seed & 512) ? 6 - r : r);
                 c = j == 1 ? art.ice : bright;
                 break;
             }
@@ -142,11 +235,12 @@ static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank,
             }
             int row = tops[x] + round(y * h);
             if (row <= tops[x] || row >= bottoms[x] - 1) continue;
-            dot(a, x, row, c);
-            if (stage >= 4 && !j && h > 12 && kind != 2)
-                dot(a, x, row + 1, kind == 5 ? c : dim);
+            lifePigment(a, x, row, c, coverage);
+            if (thick && !j && h > 12 && kind != 2)
+                lifePigment(a, x, row + 1, kind == 5 ? c : dim, coverage);
         }
     }
+    lifeKeepsakes(a, art, kind, side, bank, head, span, tops, bottoms);
 }
 
 // Project attachments with the dorsal plane. Roots stay under the body and
@@ -160,7 +254,11 @@ static void mantle(Pixel *a, LifeArt art, int kind, double head, double side, do
     double sway = sin(phase * .53);
     const Pixel hues[] = {0x59eeff, 0xffbf47, 0xff723e, 0x68ffe4, 0x80dfff, 0xffd367};
     Pixel hue = whaleMix(hues[kind], art.mark, art.route ? 38 : 8);
+    if (art.opal) hue = whaleMix(hue, 0x66ffdd, 48);
+    // Moonlight reaches the tips of the fully grown dorsal fin, too.
+    if (art.marks >= 3) hue = whaleMix(hue, 0xafa1ff, 56);
     Pixel gleam = whaleMix(hue, 0xffffff, 62), shade = whaleMix(art.deep, hue, 39);
+    if (art.marks >= 3) gleam = 0xfff3ce;
 #define crest(color, ...) do { \
     Pt pts[] = {__VA_ARGS__}; \
     int count = sizeof(pts) / sizeof(*pts); \

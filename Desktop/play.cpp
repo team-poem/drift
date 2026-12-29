@@ -129,8 +129,17 @@ double Swim::gestures(State &s, double dt) {
     Point p = local(cursor, s);
     bool ready = hasCursor && s.click && !pressed && !game && !trick && move < 0 && foodTime < 0 &&
                  hold <= 0 && sleeping <= 0;
-    if (ready) {
-        int action = touch::sample(gesture, (p.x - pos.x) / scale, (p.y - pos.y) / scale, age, dt);
+    // A detour itself sweeps an arc around a stationary pointer. Only a
+    // moving pointer can start a gesture while the swimmer passes it.
+    if (ready && (!ocean.detour || age - movedAt < .15 || gesture.hover > 0)) {
+        // pos is the route, not the center of the painted whale. Sampling
+        // the route turns a successful detour into a hover over empty water.
+        Point at = pos;
+        if (body.visible && !straight && body.image.w) {
+            at.x = body.x + body.image.w / 2;
+            at.y = body.y + body.image.h / 2;
+        }
+        int action = touch::sample(gesture, (p.x - at.x) / scale, (p.y - at.y) / scale, age, dt);
         if (gesture.hover >= .98) hover = .45;
         if (action == touch::Pat) {
             love = 1.35;
@@ -240,7 +249,7 @@ void Swim::playStep(State &s, double dt) {
         double travel = screen == preyScreen ? distance(pos, landing) : std::hypot(here.w, here.h);
         chaseLimit = std::max(14., travel / 260 + 6);
     } else if (free && quiet && s.ambientPlay && age >= nextMove && !s.evolved &&
-               !straight && fade > .95 && (yaw == 0 || yaw == 1) && ambientDue(&ambient, party.idle)) {
+               !straight && !ocean.breathing && fade > .95 && (yaw == 0 || yaw == 1) && ambientDue(&ambient, party.idle)) {
         auto area = screens[screen];
         double side = pos.y > area.y + area.h * .5 ? 1 : -1;
         if (s.kind == 3) {

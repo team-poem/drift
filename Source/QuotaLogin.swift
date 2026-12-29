@@ -9,11 +9,11 @@ final class QuotaLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
   private let browser: WKWebView
   private let message = NSTextField(labelWithString: "")
   private let check = NSButton()
-  private var connected = false
+  private var connected: QuotaResult?
   private var attempt: Task<Void, Never>?
-  private let completion: (Bool) -> Void
+  private let completion: (QuotaResult?) -> Void
 
-  init(_ account: QuotaAccount, completion: @escaping (Bool) -> Void) {
+  init(_ account: QuotaAccount, completion: @escaping (QuotaResult?) -> Void) {
     self.account = account
     self.completion = completion
     let config = WKWebViewConfiguration()
@@ -98,7 +98,7 @@ final class QuotaLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
           "No current quota found. Check the account and plan, then retry.",
           "유효한 한도가 없어요. 계정과 요금제를 확인한 뒤 다시 시도하세요.")
       } else {
-        connected = true
+        connected = result
         window.close()
       }
     }
@@ -125,7 +125,8 @@ extension SwiftWhale {
     let login = QuotaLogin(account) { [weak self] connected in
       guard let self else { return }
       self.quotaLogin = nil
-      if connected && self.monitoringAI {
+      if let connected, self.monitoringAI {
+        self.quotaSync.receive(connected, from: source)
         self.syncSelection.insert(source)
       } else {
         self.clearSession(account)

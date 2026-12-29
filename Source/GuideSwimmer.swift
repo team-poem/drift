@@ -91,27 +91,6 @@ struct GuideSwimmer {
   private var blend = 1.0
   private var stride = Double.infinity
 
-  private struct Gait {
-    let bearing, radius, size, beat, lag: Double
-    init(_ bearing: Double, _ radius: Double, _ size: Double, _ beat: Double, _ lag: Double) {
-      self.bearing = bearing
-      self.radius = radius
-      self.size = size
-      self.beat = beat
-      self.lag = lag
-    }
-  }
-
-  private static let gaits = [
-    Gait(3.08, 1.03, 0.95, 2.18, 0.24),  // Moon jelly
-    Gait(-2.39, 0.98, 1.06, 3.14, 0.17),  // Sea turtle
-    Gait(1.40, 1.08, 1.17, 2.60, 0.13),  // Manta
-    Gait(2.22, 0.90, 0.88, 6.14, 0.06),  // Clownfish
-    Gait(-0.58, 1.10, 1.12, 3.73, 0.10),  // Squid
-    Gait(-1.50, 1.00, 0.94, 3.39, 0.20),  // Anglerfish
-    Gait(0.39, 0.96, 0.92, 2.46, 0.27),  // Nautilus
-  ]
-
   init(id: Int, at t: Double, pose: Swimming) {
     self.id = id
     slot = Int32(Journey.discoveryOrder.firstIndex(of: id)!)
@@ -119,13 +98,13 @@ struct GuideSwimmer {
     lastHeading = pose.heading
     lastTime = t
     nextBeat = t + 0.08 + Double(id) * 0.01
-    sprite = buddySprite(id, phase: t * Self.gaits[id].beat + Double(id), heading: pose.heading)
+    sprite = buddySprite(id, phase: t * friendGait(Int32(id)).beat + Double(id), heading: pose.heading)
   }
 
   mutating func swim(
     with whale: SwiftWhale, body: CGRect, at t: Double, move: SchoolMove, family: Bool
   ) {
-    let gait = Self.gaits[id]
+    let gait = friendGait(Int32(id))
     let dt = t - lastTime
     let reset = frame.isEmpty || dt < 0 || dt > 0.45
     lastTime = t
@@ -151,7 +130,7 @@ struct GuideSwimmer {
 
     // Leave a wider opening below the belly for a second whale or calf.
     var bearing = gait.bearing
-    if family { bearing += [0.0, -0.36, 0.0, 0.0, 0.36, 0.65, 0.45][id] }
+    if family { bearing += gait.opening }
     // Bank the formation around the leader. Each swimmer enters the slope
     // at its own pace without delaying the shared displacement.
     let slope = 0.60 * tanh(whale.pitch / 0.60)
@@ -167,25 +146,32 @@ struct GuideSwimmer {
     let kick = move.motion == .slap ? pulseB(move.echo(after: gait.lag * 0.48), 0.46, 0.65, 0.97) : 0
     let social = partyStroke(&whale.party, slot, clock, heading, bank * outside, kick,
                              t - whale.bait.biteTime, whale.ambient.frame.play)
-    bearing += motion * (social.arc + wake * 0.17 * sin(bearing) * heading)
-    reach += motion * (social.reach - 0.05 * wake)
+    let exchange = schoolStroke(&whale.socialSwim, slot, Int32(id), heading, slope, glide)
+    bearing += motion * (social.arc + exchange.arc + wake * 0.17 * sin(bearing) * heading)
+    reach += motion * (social.reach + exchange.reach - 0.05 * wake)
     let goal = CGPoint(
       x: rx * cos(bearing) * reach - 0.04 * body.width * heading,
       y: ry * sin(bearing) * reach + motion * bank * 0.12 * ry * sin(gait.bearing))
     let rise = reset ? 0 : tanh((goal.y - offset.y) / (0.22 * ry))
     localRise += (rise - localRise) * blend
-    let nod = (local.tilt + action.tilt + social.tilt + 0.24 * localRise) * heading + 0.83 * lean
+    let nod = (local.tilt + action.tilt + social.tilt + exchange.tilt + 0.24 * localRise) * heading
+      + 0.83 * lean
     let tilt = id == 0 ? nod * 0.36 : nod
     pitch += (motion * (tilt + bank * pose.slip * 0.17) - pitch) * blend
     frame = CGRect(
       x: body.midX + goal.x - size / 2, y: body.midY + goal.y - height / 2,
       width: size, height: height)
 
-    let turning = abs(heading - lastHeading) > 0.035
+    let lateral = reset ? 0 : (goal.x - offset.x) * blend / max(0.001, dt)
+    let direction = whale.quietPod ? heading :
+      schoolFacing(&whale.socialSwim, slot, heading, lateral, whale.speed, dt)
+    let facing = direction * (1 - motion * exchange.glance)
+    let turning = abs(facing - lastHeading) > 0.035
     if t >= nextBeat || turning || dt < 0 {
       nextBeat = t + (whale.quietPod ? 0.20 : whale.resting ? 0.12 : (abs(glide) > 0.08 || whale.game != 0 ? 0.015 : 0.032))
-      lastHeading = heading
-      sprite = buddySprite(id, phase: phase + motion * (action.tilt + wake * 0.65), heading: heading)
+      lastHeading = facing
+      let beat = phase + motion * (action.tilt + exchange.beat + wake * 0.65)
+      sprite = buddySprite(id, phase: beat, heading: facing)
     }
   }
 
@@ -334,9 +320,11 @@ extension SwiftWhale {
         let y = a.midY - b.midY
         let gap = hypot(2 * x / (a.width + b.width), 2 * y / (a.height + b.height))
         guard gap > 0 && gap < 1 else { continue }
-        let weight = (1 / gap - 1) * 0.5
-        guideSwimmers[i].place(at: CGPoint(x: a.midX + x * weight, y: a.midY + y * weight))
-        guideSwimmers[j].place(at: CGPoint(x: b.midX - x * weight, y: b.midY - y * weight))
+        let fraction = schoolShare(&party, guideSwimmers[i].slot, guideSwimmers[j].slot)
+        let left = (1 / gap - 1) * fraction
+        let right = (1 / gap - 1) * (1 - fraction)
+        guideSwimmers[i].place(at: CGPoint(x: a.midX + x * left, y: a.midY + y * left))
+        guideSwimmers[j].place(at: CGPoint(x: b.midX - x * right, y: b.midY - y * right))
       }
     }
     for i in guideSwimmers.indices { guideSwimmers[i].finishStroke(body, with: self) }

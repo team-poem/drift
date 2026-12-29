@@ -254,7 +254,8 @@ void App::Impl::exportCard() {
         pose.power = 1;
         pose.fin = .2;
         swimmer(image, mask, &pose, .6, member.species, 0, member.stage(), member.route, member.dye,
-                member.hat, -1, member.seed, primary && s.showMix ? s.accent() : 0, s.skin);
+                member.hat, -1, member.seed, primary && s.showMix ? s.accent() : 0, s.skin,
+                member.markingProgress().count);
         blit(bg, image, 112, 60, x, y, scale);
     };
     char serial[24];

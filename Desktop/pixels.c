@@ -263,11 +263,11 @@ static void headwear(Pixel *a, int hat, int kind, int stage, const Pose *p, doub
     }
 }
 void swimmer(Pixel *image, uint8_t *mask, const Pose *p, double phase, int kind, double load, int stage,
-             int route, int dye, int hat, double breath, uint32_t seed, uint32_t accent, int skin) {
+             int route, int dye, int hat, double breath, uint32_t seed, uint32_t accent, int skin, int marks) {
     Breach b = {p->lift, p->pitch,  p->roll,   p->flex,  p->sweep,
                 p->kick, p->weight, p->impact, p->drive, p->entry};
     SwimStyle s = {p->front, p->slip, p->power, p->curl, p->fin, p->nod, p->gape};
-    drawMaskedWhale(image, phase, 0, breath, skin, load, kind, b, s, stage, route, seed, accent, mask);
+    drawMaskedWhale(image, phase, 0, breath, skin, load, kind, b, s, stage, route, seed, accent, marks, mask);
     if (dye < 0) seaMark(image, -dye-1);
     if (dye > 0 && dye <= 5) tint(image, dye, kind);
     if (hat > 0 && hat <= 5) headwear(image, hat, kind, stage, p, phase);

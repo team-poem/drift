@@ -1,0 +1,157 @@
+#pragma once
+#include "Steering.h"
+
+// Swimmer IDs are species indices. Slots in SwimParty follow discovery order.
+typedef struct { double bearing, radius, size, beat, lag, opening; } FriendGait;
+static inline FriendGait friendGait(int id) {
+    static const FriendGait gaits[] = {
+        {3.08, 1.03, .95, 2.18, .24, 0},     // Jellyfish
+        {-2.39, .98, 1.06, 3.14, .17, -.36}, // Turtle
+        {1.40, 1.08, 1.17, 2.60, .13, 0},    // Manta
+        {2.22, .90, .88, 6.14, .06, 0},      // Clownfish
+        {-.58, 1.10, 1.12, 3.73, .10, .36},  // Squid
+        {-1.50, 1, .94, 3.39, .20, .65},     // Anglerfish
+        {.39, .96, .92, 2.46, .27, .45}     // Nautilus
+    };
+    return gaits[id];
+}
+
+// Give the newcomer room to enter without displacing a fully visible friend.
+static inline double schoolShare(const SwimParty *p, int a, int b) {
+    double first = partyOpacity(p, a), second = partyOpacity(p, b);
+    return first + second > 0 ? second / (first + second) : .5;
+}
+
+enum { SchoolPass = 1, SchoolCircle, SchoolDuet };
+typedef struct {
+    double elapsed, duration, next, release, nod, turn;
+    int mode, slot, count, side, direction, temper, crowded;
+} SchoolCycle;
+
+static inline double schoolPulse(double u, double a, double b, double c) {
+    return waterEase((u - a) / (b - a)) - waterEase((u - b) / (c - b));
+}
+
+// Start one exchange at a time. Use arrival order so a selection of seven
+// doesn't always give the same friend the first turn. No extra timers.
+static inline void schoolStep(SchoolCycle *s, const SwimParty *party, int temper,
+                              double heading, double dt, int quiet) {
+    int mask = party->mask & 127;
+    if (!mask || party->idle >= 300 || (party->mask & 128)) {
+        SchoolCycle empty = {};
+        *s = empty;
+        return;
+    }
+    // Input stops the whale's gesture immediately. Keep the visitor's pose
+    // through the short fade so a backwards-facing fish doesn't flip in place.
+    if (party->idle < 3) {
+        s->nod = 0;
+        return;
+    }
+    if (!s->mode) {
+        if (!s->next) s->next = 5;
+        if (!quiet || fabs(heading) < .96 || party->idle < s->next || party->idle > 288) return;
+        int n = 0;
+        for (int i = 0; i < 7; ++i) n += !!(mask & (1 << i));
+        int slot = party->order[s->count % n];
+        if (!(mask & (1 << slot)) || partyOpacity(party, slot) < .99) return;
+        static const int top[] = {1, -1, 1, 1, -1, -1, 1};
+        s->slot = slot;
+        s->direction = heading > 0 ? 1 : -1;
+        s->side = top[slot];
+        s->crowded = n > 2;
+        s->temper = temper;
+        int turn = s->count++;
+        s->mode = turn % 3 == 2 ? SchoolCircle : turn && turn % 3 == 0 ? SchoolDuet : SchoolPass;
+        double rate = temper == 1 ? 1.10 : temper == 2 ? .91 : 1;
+        s->duration = rate * (s->mode == SchoolPass ? 4.3 : s->mode == SchoolDuet ? 5.8 : 9.2);
+        s->elapsed = s->release = s->turn = 0;
+        double delay = turn == 0 ? 8 : turn == 1 ? 11 : turn == 2 ? 21 : 35 * rate + slot;
+        s->next = party->idle + delay;
+    }
+    if (!quiet || !(mask & (1 << s->slot)) || s->release > 0)
+        s->release += dt / .86;
+    else
+        s->elapsed += dt;
+    s->nod = 0;
+    if (s->release >= 1 || s->elapsed >= s->duration) {
+        s->mode = 0;
+        return;
+    }
+    if (s->mode == SchoolDuet) {
+        // The whale looks over first. Its friend replies, then they dip together.
+        double u = s->elapsed / s->duration;
+        s->nod = s->side * (.084 * schoolPulse(u, 0, .17, .36) -
+                             .072 * schoolPulse(u, .52, .69, .91)) * (1 - waterEase(s->release));
+    }
+}
+
+typedef struct { double arc, reach, tilt, beat, glance; } SchoolStroke;
+static inline SchoolStroke schoolStroke(const SchoolCycle *s, int slot, int id, double heading,
+                                         double slope, double glide) {
+    SchoolStroke f = {};
+    FriendGait g = friendGait(id);
+    // A descent reaches the whale first, then the quick fish and the ray,
+    // and finally the drifters. Keep the delay local to the whale's ellipse.
+    double lag = heading * tanh(3.1 * (glide - slope));
+    f.arc = .24 * lag * cos(g.bearing);
+    f.reach = .19 * lag * sin(g.bearing);
+    f.tilt = -.16 * lag;
+    if (!s->mode || s->slot != slot) return f;
+    const double pi = 3.141592653589793;
+    double u = s->elapsed / s->duration;
+    double gain = 1 - waterEase(s->release);
+    double crest = .5 - .5 * cos(2 * pi * u);
+    double wave = sin(2 * pi * u) * crest;
+    double direction = -s->direction * s->side;
+    double strength = s->temper == 1 ? .80 : s->temper == 2 ? 1.10 : 1;
+    if (s->mode == SchoolPass) {
+        // Pass above or below the shoulder, then fall back into the wake.
+        double ahead = s->direction * cos(g.bearing);
+        double pass = ahead > .28 ? -1 : 1;
+        double distance = s->crowded ? .41 : .98 + .69 * fabs(ahead);
+        f.arc += gain * strength * direction * pass * distance * crest;
+        f.reach += gain * .13 * crest;
+        f.tilt += gain * .24 * s->side * wave;
+        f.glance = gain * .29 * crest;
+        f.beat = gain * .70 * wave;
+    } else if (s->mode == SchoolCircle) {
+        // A lone visitor can go all the way around. With a full school, trace
+        // a smaller ellipse in its own lane so it needn't push through the others.
+        double angle = 2 * pi * (u - sin(2 * pi * u) / (2 * pi));
+        if (s->crowded) {
+            f.arc += gain * direction * .40 * sin(angle);
+            f.reach += gain * .19 * (1 - cos(angle));
+        } else {
+            // An interruption takes the shorter arc home even late in a lap.
+            double arc = angle > pi ? angle - 2 * pi : angle;
+            f.arc += gain * direction * arc;
+            f.reach += gain * .10 * crest;
+        }
+        f.tilt += gain * .37 * s->side * cos(g.bearing + direction * angle) * crest;
+        f.glance = gain * .42 * crest;
+        f.beat = gain * .65 * sin(angle);
+    } else {
+        double reply = schoolPulse(u, .19, .33, .50);
+        double dip = schoolPulse(u, .50 + .22 * g.lag, .69 + .22 * g.lag, .96);
+        f.arc += gain * direction * (s->crowded ? .27 : .56) * crest;
+        f.reach += gain * (.13 * dip - .13 * reply);
+        f.tilt -= gain * s->side * (.45 * reply + .32 * dip);
+        f.glance = gain * (.38 * reply + .12 * dip);
+        f.beat = gain * (.56 * reply + .40 * dip);
+    }
+    return f;
+}
+
+// In a tight orbit the local stream can briefly outrun the whale. Bank
+// through the front view instead of drifting backwards with a rigid profile.
+static inline double schoolFacing(SchoolCycle *s, int slot, double heading, double glide,
+                                  double speed, double dt) {
+    if (!s->mode || s->slot != slot || s->crowded || s->mode == SchoolDuet) return heading;
+    double u = s->elapsed / s->duration;
+    double sideways = waterEase((-heading * glide - speed + 12) / 40);
+    double limit = fmax(0, dt * 2.3);
+    s->turn += fmax(-limit, fmin(limit, (sideways - s->turn) * (1 - exp(-dt * 7))));
+    double weight = waterEase(u / .16) * waterEase((1 - u) / .2) * (1 - waterEase(s->release));
+    return heading * cos(3.141592653589793 * s->turn * weight);
+}

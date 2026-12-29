@@ -24,7 +24,7 @@ static LifeArt whalePalette(int kind, int skin, LifeArt art) {
             art.ice = whaleMix(art.ice, art.mid, gray);
         }
     }
-    return art;
+    return lifeHighlights(art);
 }
 
 // Two points on the spine and a separate fluke angle. The back starts a beat
@@ -201,6 +201,11 @@ static void whaleFlipper(Pixel *a, LifeArt art, int kind, int sign, double side,
             {.8, .53}, {.5, .69}, {.28, .53});
         fin(0xa7b8bc, {.25, .43}, {.63, .39}, {.97, .1}, {.8, .55}, {.48, .71});
         fin(art.ice, {.17, -.75}, {.48, -.62}, {.31, -.41});
+        if (art.seed) {
+            double u = .36 + .043 * ((art.seed >> 18) & 7);
+            fin(art.blue, {u-.06, .46}, {u, .02}, {u+.08, .18}, {u+.04, .51});
+            if (art.stage >= 2) fin(art.light, {.7, .23}, {.82, .01}, {.84, .18}, {.74, .35});
+        }
     } else {
         fin(art.ink, {-.09, -.3}, {.22, -.89}, {.49, -1.05}, {.82, -.86}, {1.05, -.35}, {1.04, .32},
             {.85, .82}, {.6, .89}, {.24, .6}, {.04, .38});
@@ -291,7 +296,11 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
     double bank = sin(pose.roll) * side, tilt = cos(pose.roll);
     // Project the eye patch from the temple and clip it to the actual cheek.
     double patchX = head - 2 * side;
+    // The orca eye patch grows with the calf. Its proportions and the
+    // notch of the saddle persist across themes and changes of direction.
     double patchWidth = 4 + 4 * side;
+    if (art.seed) patchWidth += side * (.5 * ((art.seed >> 19) & 7) - 1.75 - art.youth);
+    int saddle = art.seed ? 51 + ((art.seed >> 16) & 7) : 52;
     double farWidth = patchWidth * betweenB(front, .82, 1);
     static const double hinge[] = {28, 21, 30, 16};
     static const double jawHeight[] = {8.5, 6.5, 6.0, 4.0};
@@ -357,8 +366,8 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
                     if (patch * patch + eye * eye < 1)
                         c = 0xfffef5;
                 }
-                if (x > 52 && x < 70 && row < 9 && row > 1 + .3 * (x - 52))
-                    c = row < 5 ? 0x9fa7ac : 0x647382;
+                if (x > saddle && x < 70 + 3 * art.age && row < 9 && row > 1 + .3 * (x - saddle))
+                    c = row < 5 ? art.opal ? art.ice : 0x9fa7ac : art.opal ? art.light : 0x647382;
                 int bib = jaw + round((1 + 2 * sin(.15 * x) - 5 * pulseB(x, 44, 54, 62)) * side);
                 if (skinY > bib && x < 62)
                     c = h < 2 ? 0xbfcad0 : 0xfffef6;

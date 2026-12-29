@@ -169,7 +169,7 @@ void paint(const State &s, Color *raw, uint8_t *mask, const Pose &pose, double p
     swimmer(raw, mask, &pose, phase, s.kind, load, stage, s.grow ? a.route : 0,
             s.grow ? (s.harbor[SeaSkin] ? -int(s.harbor[SeaSkin]) : a.dye) : 0,
             s.grow && !s.harbor[SeaHat] ? a.hat : 0, spout, s.grow ? a.seed : 0,
-            s.grow ? s.accent() : 0, s.skin);
+            s.grow ? s.accent() : 0, s.skin, s.grow ? a.markingProgress().count : 0);
 }
 } // namespace
 Point Swim::guideAnchor(const State &s, const Crossing &link) const {
@@ -550,9 +550,32 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     dx = aim.x - pos.x;
     double dy = aim.y - pos.y;
     double distance = std::max(.01, std::hypot(dx, dy));
+    auto seed = s.grow ? s.active().seed : 0u;
+    bool cruise = !playing && hold <= 0 && !ambient.active && !resting() && !straight &&
+                  look < .05 && gesture.hover == 0;
+    bool relaxed = cruise && quiet && party.idle >= 3 &&
+                   (!hasCursor || std::abs(cursor.x - pos.x) + std::abs(cursor.y - pos.y) > 130 * scale);
+    bool breathe = s.ambientPlay && !turning && fade > .88 && !socialSwim.mode &&
+                   (ocean.breathing || pos.y > r.y + 71 * scale);
+    int region = s.grow ? s.region : 0;
+    bool refresh = ocean.clock + dt * 1.2 >= ocean.duration || seed != ocean.seed ||
+                   ocean.kind != k || ocean.region != region;
+    int open = s.grow && refresh ? s.unlocked() : ocean.unlocked;
+    oceanStep(&ocean, seed, k, stage, region, open, dt, depth.angle, bank, load, cruise, relaxed,
+              breathe, reduced, foodTime, foodTime >= 0 ? pos.y - landing.y : 0);
+    const auto &rhythm = ocean.frame;
+    stride *= 1 + rhythm.pace;
     double targetPitch = chasing ? std::clamp(-dy / 110, -.54, .54) : cruisePitch(dx, -dy);
     if (foodTime >= 0 || game == 6) targetPitch = feedingPitch(pursuit.x, -pursuit.y);
     if (gliding && hold > 0) targetPitch = 0;
+    if (move < 0 && !trick) {
+        targetPitch += rhythm.pitch;
+        if (!chasing) {
+            targetPitch += .24 * std::tanh(ocean.offsetSpeed / 60);
+            if (party.idle >= 3 && !resting() && !reduced && !ambient.active)
+                targetPitch += socialSwim.nod;
+        }
+    }
     pitch += (targetPitch - pitch) * (1 - std::exp(-dt * (chasing ? 9 : 3)));
     depth = depthStroke(depth, k, pitch, dt);
     double tempo[] = {.96,  1.09 + .25 * ease((std::sin(1.41 * age) + .2) / 1.17),
@@ -565,7 +588,7 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     double cruiseRate = tempo[k] * (1 - coast + .12 * bank + .13 * std::sin(depth.angle)) *
                         (3.2 + load * 4.2) * cadence[stage] *
                         (!playing && s.grow ? seaCurrent(s.region,age) : 1) *
-                        std::sqrt(speeds[s.pace]) * (1 - .62 * look) * (1 - .78 * drift) * (1 + gesturePose.beat);
+                        std::sqrt(speeds[s.pace]) * (1 - .62 * look) * (1 - .78 * drift) * (1 + gesturePose.beat) * (1 + rhythm.beat);
     if (foodTime >= 0 || game == 6 || chaseDrive || chaseReach) {
         auto jaw = feedingJaw(k, scale, heading, heading * depth.angle);
         double gap = eating ? std::hypot(foodX - pos.x - jaw.x, foodY - pos.y + jaw.y) : INFINITY;
@@ -605,7 +628,8 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     }
     if (feeding) {
         double room = heading > 0 ? r.x + r.w - pos.x : pos.x - r.x;
-        auto v = feedingVelocity(mealRun, k, phase, foodTime, pursuit.x, pursuit.y, dx, dy,
+        double launch = oceanLaunch(seed, k, foodTime, reduced);
+        auto v = feedingVelocity(mealRun, k, phase, launch, pursuit.x, pursuit.y, dx, dy,
                                  heading, bank, room - 56 * scale, scale, dt);
         pursuit = {v.x, v.y};
         pos.x += v.x * dt;
@@ -653,6 +677,10 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     bob *= recover;
     if (chasing) bob *= ambient.active ? 1 - waterEase(ambient.release) : 0;
     Point center = {pos.x, pos.y + bob * (1 - pose.weight) - lift};
+    if (s.freeSwim && !straight && !chasing && hold <= 0) {
+        double arc = oceanBend(pos.y - (r.y + r.h * .5), depth.angle, bank, scale);
+        center.y -= limitLift(arc, center.y - r.y - 40 * scale, r.y + r.h - center.y - 40 * scale);
+    }
     if (ambient.active) {
         double room = 40 * scale;
         center.y -= limitLift(gesturePose.lift * scale, center.y - r.y - room,
@@ -667,6 +695,23 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
         pose.nod += gesturePose.nod;
     }
     Point mouse = local(cursor, s);
+    if (move < 0 && !trick) {
+        pose.front += (1 - pose.front) * rhythm.front;
+        pose.fin += rhythm.fin;
+        pose.curl += rhythm.curl;
+        pose.nod += rhythm.nod;
+        pose.power *= 1 + rhythm.power;
+        pose.roll += rhythm.roll;
+        pose.kick += rhythm.kick;
+        pose.sweep += rhythm.sweep;
+    }
+    double up = center.y - r.y - 40 * scale, down = r.y + r.h - center.y - 40 * scale;
+    bool avoid = hasCursor && s.freeSwim && !crossing && !playing && !reduced && !resting() &&
+                 !turning && look < .05 && gesture.hover == 0 && !pressed && hold <= 0 &&
+                 std::abs(gesture.angleSum) < .3;
+    double offset = oceanAvoid(&ocean, (mouse.x - center.x) * heading, center.y - mouse.y, up, down,
+                               scale, dt, avoid);
+    center.y -= limitLift(rhythm.lift * scale + offset, up, down);
     if (look > 0) tilt += sign * look * std::clamp((mouse.y - center.y) / 90, -.22, .22);
     if (trick) poseMove(pose, center, tilt, dt, k);
     if (eating) {
@@ -711,7 +756,7 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     if (!muted) effects(s, pose, tilt, sign, false);
     Color raw[112 * 60];
     uint8_t mask[112 * 60];
-    double air = breath >= 0 ? breath / 1.45 : (std::fmod(age, 19.) - 12) / 1.45;
+    double air = breath >= 0 ? breath / 1.45 : rhythm.air;
     if (ambient.active) air = gesturePose.breath > 0 ? gesturePose.breath : -1;
     double afterBite = bubbleUntil > 0 && (love <= 0 || game == 6) && game != 3
                        ? age - bubbleUntil + .55 : -1;
@@ -731,7 +776,7 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
         if (chasing || bitten) air = -1;
     }
     paint(s, raw, mask, pose, phase, resting() ? 0 : load, stage,
-          k < 4 && move < 0 && !resting() ? air : -1.);
+          k < 4 && move < 0 && !resting() && quiet && !reduced ? air : -1.);
     if (resting() && !reduced && pose.front < .45) restingBubbles(raw, party.idle);
     if (s.grow && s.harbor[SeaOwned])
         seaPaintScene(raw, s.harbor.data(), reduced ? 0 : phase, pose.front, pose.roll,

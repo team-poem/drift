@@ -88,7 +88,7 @@ extension SwiftWhale {
     heartUntil = 0
     score = 0
     x = game != 0 ? sea.width / 2 : first ? sea.width * 0.20 : -112 * base * 0.55
-    breath = awake ? 1.8 : Double.random(in: 5...22)
+    breath = -100  // Automatic breaths follow the surfacing stroke.
     rest = Double.random(in: 0...1)
     depth = 47 * base + rest * 34
     next = -1

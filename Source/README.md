@@ -23,6 +23,8 @@ Drift starts in Korean if Korean is your first preferred language in macOS. Othe
 
 Open **My whale → Edit → Species** and choose a humpback, orca, sperm whale, beluga, great white, or whale shark. All six are included. Under **Color**, choose **Natural** to see each species’ coloring or select a custom tint. Click **Done** to return to **My whale** and see the result. For a live preview alongside the settings, open **Settings → General → All settings…**.
 
+After you start growing, **My whale** shows your swimmer’s personality next to its level. A curious whale pauses to study a meal, an easygoing one takes longer glides and a playful one gives a second kick. In free swim the whale steers around a pointer ahead of it. Moving the pointer directly onto the whale still lets you click it.
+
 Each species has its own [swimming rhythm](../docs/images/Cruise.gif). The humpback sweeps its long flippers back, the orca accelerates in short bursts, and the sperm whale glides between strokes as it climbs. The beluga can tilt its head independently. The great white drives its tail with little motion up front. The whale shark bends farther along its back.
 
 Watch the pace over several strokes to judge how busy your Mac is. To see the percentage, choose **Settings → Menu bar → System reading → CPU usage**. Turn off **React to CPU and memory** in **Settings → Swimming → Advanced** to keep the same rhythm and size as the load changes.

@@ -12,13 +12,13 @@ typedef struct {
 enum { SeaStops = 13, SeaCoast = 7 };
 static inline SeaStop seaStop(int i) {
     static const SeaStop stops[SeaStops] = {
-        {0, 1, 0x127876, "Shallow Waters", "얕은 바다", "Shrimp", "새우", "", ""},
-        {30, 4, 0x903e61, "Coral Reef", "산호초", "Seaweed", "해초", "", ""},
-        {120, 8, 0x1669a6, "Open Ocean", "대양", "Silver sardine", "은빛 정어리", "", ""},
-        {360, 14, 0x377690, "Frozen Sea", "얼어붙은 바다", "Krill", "크릴", "", ""},
-        {800, 21, 0x332777, "Midnight Zone", "심해", "Glowing squid", "빛오징어", "", ""},
-        {1500, 30, 0x864434, "Hydrothermal Vents", "열수 분출구", "Red crab", "붉은 게", "", ""},
-        {2500, 40, 0x703e9a, "Astral Ocean", "별빛 바다", "Star candy", "별사탕", "", ""},
+        {0, 1, 0x127876, "Shallow Waters", "얕은 바다", "Shrimp", "새우", "Fin sweep", "지느러미 젓기"},
+        {30, 4, 0x903e61, "Coral Reef", "산호초", "Seaweed", "해초", "Side bank", "옆으로 기울기"},
+        {120, 8, 0x1669a6, "Open Ocean", "대양", "Silver sardine", "은빛 정어리", "Tail drive", "꼬리로 밀기"},
+        {360, 14, 0x377690, "Frozen Sea", "얼어붙은 바다", "Krill", "크릴", "Ice glide", "빙하 활공"},
+        {800, 21, 0x332777, "Midnight Zone", "심해", "Glowing squid", "빛오징어", "Deep dip", "깊이 잠수하기"},
+        {1500, 30, 0x864434, "Hydrothermal Vents", "열수 분출구", "Red crab", "붉은 게", "Rising kick", "차고 오르기"},
+        {2500, 40, 0x703e9a, "Astral Ocean", "별빛 바다", "Star candy", "별사탕", "Star roll", "비스듬히 돌기"},
         {4000, 50, 0x5f7183, "Whale Graveyard", "고대 고래의 무덤", "Bone worm", "뼈벌레", "Slow strokes", "느린 꼬리질"},
         {6000, 60, 0x114b99, "Blue Trench", "푸른 해구", "Lanternfish", "샛비늘치", "Quick strokes", "빠른 꼬리질"},
         {9000, 70, 0x167577, "Sunken City", "침몰한 도시", "Golden clam", "황금 조개", "Double beat", "두 번 젓기"},
@@ -82,4 +82,35 @@ static inline uint32_t seaMorsel(int region, int x, int y) {
         case 'w': return 0xffffee;
         default: return 0;
     }
+}
+
+// XP keeps accumulating after level 100. Reading it directly credits old
+// saves, and a theme change never resets an individual swimmer's markings.
+typedef struct { int count, remaining; } SeaMarkProgress;
+
+static inline SeaMarkProgress seaMarkProgress(int64_t extraXP) {
+    const int goals[] = {300, 1200, 3000};
+    if (extraXP < 0) extraXP = 0;
+    SeaMarkProgress p = {0, 0};
+    while (p.count < 3 && extraXP >= goals[p.count]) ++p.count;
+    if (p.count < 3) p.remaining = goals[p.count] - (int)extraXP;
+    return p;
+}
+
+static inline const char *seaMarkName(int index, int korean) {
+    static const char *const names[2][3] = {
+        {"Foam", "Current", "Moonlight"}, {"물거품", "물결", "달빛"}
+    };
+    return index >= 0 && index < 3 ? names[korean != 0][index] : "";
+}
+
+// Keep the same rib pattern for a given adoption ID, including older saves.
+static inline uint32_t seaPattern(uint32_t seed) {
+    seed ^= seed >> 16;
+    seed *= 0x7feb352du;
+    return seed ^ (seed >> 15);
+}
+
+static inline int seaOpal(uint32_t seed) {
+    return seed && (seaPattern(seed) >> 28) == 15;
 }

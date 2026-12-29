@@ -195,15 +195,16 @@ private final class Reader {
   private var allowanceFile: URL?
   private var allowanceModified: Date?
   private var newest = Date.distantPast
-  private func quota(_ row: Record) {
+  @discardableResult private func quota(_ row: Record) -> Bool {
     guard let p = row["payload"] as? Record, p["type"] as? String == "token_count",
       let limits = p["rate_limits"] as? Record, let stamp = row["timestamp"] as? String,
       let date = withFraction.date(from: stamp) ?? withoutFraction.date(from: stamp),
       date >= newest, date.timeIntervalSinceNow <= 60, date.timeIntervalSinceNow > -3600,
-      let value = Allowance(limits, date: date)
-    else { return }
+      let value = Allowance(limits, date: date, codex: true), !value.live(at: Date()).isEmpty
+    else { return false }
     newest = date
     onQuota?(value)
+    return true
   }
   private func recentQuota(_ entry: URL) {
     let url = entry.resolvingSymlinksInPath()
@@ -212,12 +213,21 @@ private final class Reader {
       let f = try? FileHandle(forReadingFrom: url)
     else { return }
     defer { try? f.close() }
-    guard let end = try? f.seekToEnd(), (try? f.seek(toOffset: end - min(end, 1_048_576))) != nil,
+    guard let fileSize = try? f.seekToEnd(), (try? f.seek(toOffset: fileSize - min(fileSize, 1_048_576))) != nil,
       let data = try? f.read(upToCount: 1_048_576)
     else { return }
-    for line in data.split(separator: 10).reversed()
-    where line.range(of: Data("rate_limits".utf8)) != nil {
-      if let row = try? JSONSerialization.jsonObject(with: line) as? Record { quota(row) }
+    // Read backwards without splitting an entire megabyte into individual records.
+    // Stop on the newest usable entry, including when two events share a timestamp.
+    let needle = Data("rate_limits".utf8)
+    let newline = Data([10])
+    var end = data.endIndex
+    while end > data.startIndex {
+      let start = data.range(of: newline, options: .backwards, in: data.startIndex..<end)?.upperBound
+        ?? data.startIndex
+      if data.range(of: needle, in: start..<end) != nil,
+        let row = try? JSONSerialization.jsonObject(with: data[start..<end]) as? Record, quota(row) { return }
+      if start == data.startIndex { break }
+      end = start - 1
     }
   }
   var report: ((UsageLink) -> Void)?
@@ -677,6 +687,10 @@ private final class Reader {
       write(
         limitFile,
         String(data: try! JSONSerialization.data(withJSONObject: row), encoding: .utf8)! + "\n")
+      // The last valid reading wins when events share a timestamp.
+      let prefix = #"{"timestamp":"\#(stamp)","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":"#
+      write(limitFile, prefix + #"35,"resets_at":\#(resets)}}}}"# + "\n", true)
+      write(limitFile, prefix + #"89,"resets_at":\#(resets - 125)}}}}"# + "\n", true)
       // Recent large tool output can place the last quota beyond the previous 256 KiB tail.
       write(limitFile, String(repeating: " ", count: 300_000) + "\n", true)
       let testReader = Reader(home: sample, env: [:], enabled: ["Codex"]) { _, _, _ in
@@ -686,11 +700,11 @@ private final class Reader {
       testReader.onQuota = { limit = $0 }
       testReader.poll()
       precondition(
-        limit?.live(at: now).first?.left == 55
+        limit?.live(at: now).first?.left == 65 && limit?.windows.first?.minutes == 0
           && limit?.live(at: now.addingTimeInterval(130)).isEmpty == true)
       limit = nil
       testReader.refreshLimits()
-      precondition(limit?.live(at: now).first?.left == 55)
+      precondition(limit?.live(at: now).first?.left == 65)
       let other = Reader(home: sample, env: [:], enabled: ["Other"]) { _, _, _ in
         preconditionFailure("A limit report cannot grant XP")
       }
