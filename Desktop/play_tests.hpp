@@ -108,11 +108,30 @@ inline void playTests() {
         v.pointer({0, 0});
         frame(v, s, 45);
         assert(!v.nearbyLife && !v.body.hits.empty());
-        for (const auto &f : v.followers)
-            assert(f.visible);
+        auto visible = [&] {
+            int n = 0;
+            for (const auto &f : v.followers) n += f.visible;
+            return n;
+        };
+        assert(visible() == 1 && v.followers[7].visible);
+        assert(s.dismissed == 127 && s.nearby == 2);
         s.partner = -1;
-        s.dismissed = s.friends();
-        frame(v, s, 1);
+        s.dismissed = 0;
+        frame(v, s, 45);
+        assert(visible() == 1 && v.escort.slot == 0);
+        v.escort.seconds = 90;
+        for (int i = 0; i < 110; ++i) {
+            frame(v, s, 1);
+            assert(visible() <= 1);
+        }
+        assert(visible() == 1 && v.escort.slot == 1);
+        v.typing = true;
+        frame(v, s, 12);
+        assert(!visible());
+        v.typing = false;
+        s.nearby = 0;
+        s.dismissed = 127;
+        frame(v, s, 40);
         assert(v.nearbyLife);
         v.charging = false;
         frame(v, s, 1);
@@ -131,6 +150,36 @@ inline void playTests() {
         v.setup(v.screens, true);
         frame(v, s, 1);
         assert(v.body.visible);
+    }
+    for (double dir : {-1., 1.}) {
+        for (double slope : {-1., 1.}) {
+            State s;
+            s.kind = 1;
+            s.freeSwim = true;
+            Swim v;
+            v.setup({{0, 0, 1400, 960}});
+            frame(v, s, 1);
+            v.pos = {700, 480};
+            v.goal = {700 + 180 * dir, 480 + 430 * slope};
+            v.yaw = .5;
+            assert(v.leap(true));
+            frame(v, s, 4);
+            assert(v.move == 0);
+            int y = v.body.y;
+            bool seenStrike = false;
+            for (int i = 0; i < 330; ++i) {
+                v.animate(s, {}, 1. / 60);
+                if (v.move > 0) {
+                    assert(v.yaw == (dir > 0 ? 1 : 0));
+                    if (v.move > 1.94 && v.move < 2.0) seenStrike = true;
+                }
+                assert(std::abs(v.body.y - y) < 6);
+                y = v.body.y;
+            }
+            assert(v.move < 0 && seenStrike && v.pitch * slope < -.55);
+            auto load = tailBeat(1, .40), strike = tailBeat(1, .62);
+            assert(load.pitch < -.4 && load.flex < -.7 && strike.pitch > .2 && strike.kick > .8);
+        }
     }
     for (bool vertical : {false, true}) {
         State s;

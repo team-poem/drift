@@ -174,7 +174,7 @@ extension SwiftWhale {
       prefs.set(true, forKey: "importedLocalPreferences")
     }
     prefs.register(defaults: [
-      "size": 100, "alpha": 88, "interval": 0, "lane": Self.defaultLane,
+      "size": 100, "alpha": 88, "fish": 2, "interval": 0, "lane": Self.defaultLane,
       "mode": (prefs.object(forKey: "focus") as? Bool == false ? 0 : 1), "number": true,
       "animate": true, "pace": 100, "focus": true, "direct": true, "react": true,
     ])

@@ -118,6 +118,7 @@ void achievementTests() {
     s.consume(t);
     assert(s.achievements == 63 && s.region == 6 && s.today.untilXP() == 0);
     s.region = 1;
+    t.fresh[0] = 10000; // Stay below 4000 km to test manual travel without an unlock.
     assert(!s.consume(t) && s.region == 1);
     assert(s.recent.size() == 29 && s.active().stage() == 1);
     assert(s.evolve(2, 4) && s.region == 1 && s.active().route == 4);

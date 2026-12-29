@@ -28,7 +28,7 @@ string App::Impl::shortTool(int i) const {
 }
 std::vector<int> App::Impl::ranked(const Limits &limits) const {
     std::vector<int> list;
-    if (!s.grow) return list;
+    if (!s.monitoring()) return list;
     for (int i = 0; i < brandCount; i++)
         if (limits[i].windows[0].minutes) list.push_back(i);
     auto rank = [&](int i) {
@@ -113,7 +113,7 @@ string App::Impl::metric() const {
     }
 }
 string App::Impl::live() const {
-    if (!s.grow || !s.counter || !s.sources || swim.game) return {};
+    if (!s.monitoring() || !s.counter || !s.sources || swim.game) return {};
     if (s.counter == 1) {
         if (s.barLevel && swim.showXP > 0 && swim.extra && swim.earned > 0)
             return "+" + to_string(swim.earned) + t(" bonus XP", " 보너스 XP");
@@ -130,7 +130,7 @@ string App::Impl::live() const {
         }
     }
     if (s.counter == 2) return compactTokens(total(pulse.minute.fresh)) + t(" /min", " /분");
-    auto value = s.counter == 3 ? total(pulse.session.fresh) : s.today.fresh();
+    auto value = s.counter == 3 ? total(pulse.session.fresh) : total(displayCounts().fresh);
     return compactTokens(value) + t(" tok", " 토큰");
 }
 string App::Impl::dropStatus() const {
@@ -311,7 +311,7 @@ void App::Impl::exportCard() {
 namespace drift {
 Limits App::Impl::limits() const {
     auto data = usage.limits();
-    if (s.grow) sync.merge(data);
+    if (s.monitoring()) sync.merge(data);
     data[1].shared = !data[7].windows[0].minutes && (data[1].shared || s.sharedIcon);
     return data;
 }

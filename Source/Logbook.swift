@@ -173,7 +173,7 @@ final class Logbook: NSObject, NSWindowDelegate {
     let w = j.whale
     let guide = page == 2 ? "\(j.activeRegion)-\(j.equippedCompanions)" : ""
     return
-      "\(j.active)-\(w.level)-\(w.stage)-\(w.route)-\(w.species)-\(j.discoveries.count)-\(j.achievements.count)-\(app.growing)-\(guide)"
+      "\(j.active)-\(w.level)-\(w.stage)-\(w.route)-\(w.species)-\(j.discoveries.count)-\(j.achievements.count)-\(app.growing)-\(app.monitoringAI)-\(guide)"
   }
   func refresh() {
     if !scene.demo {
@@ -189,7 +189,7 @@ final class Logbook: NSObject, NSWindowDelegate {
       return
     }
     if page == 4 {
-      let today = j.today
+      let today = app.growing ? j.today : app.pulse.sessionByProvider
       for (i, l) in counters.enumerated() {
         let source = AIUsage.providers[i]
         let count = today.filter { AIUsage.source(for: $0.key, enabled: app.sources) == source }.values.reduce(0, +)
@@ -201,7 +201,9 @@ final class Logbook: NSObject, NSWindowDelegate {
         }
       }
       let total = UsagePulse.compact(today.values.reduce(0, +))
-      amount?.stringValue = tr("\(total) tokens today", "오늘 \(total)토큰")
+      amount?.stringValue = app.growing
+        ? tr("\(total) tokens today", "오늘 \(total)토큰")
+        : tr("\(total) since launch", "실행 후 \(total)토큰")
     }
   }
   func build() {
@@ -220,7 +222,7 @@ final class Logbook: NSObject, NSWindowDelegate {
     scene.route = scene.demo ? previewRoute : w.route
     scene.kind = w.species
     scene.needsDisplay = true
-    if !app.growing && page != 1 {
+    if !app.growing && page != 1 && !(page == 4 && app.monitoringAI) {
       text(tr("Grow with your whale", "고래 키우기"), 24, 341, 480, 17, true)
       text(
         tr(
@@ -347,15 +349,15 @@ final class Logbook: NSObject, NSWindowDelegate {
         b.isEnabled = ready || (w.stage >= 2 && previewStage == w.stage && previewRoute != w.route)
       }
     case 2:
-      text(local(j.region), 24, 355, 300, 16, true)
+      text(regionName(j.activeRegion), 24, 355, 300, 16, true)
       distance = text(distanceText, 255, 355, 256, 12)
       distance?.alignment = .right
       let allJoined = j.equippedCompanions.count == j.discoveries.count
       text(
-        tr("New friends join the whole pod automatically.", "새로 발견한 친구는 무리에 자동으로 합류해요."), 24, 322,
+        tr("One friend at a time while you’re idle.", "쉴 때 선택한 친구가 한 마리씩 번갈아 와요."), 24, 322,
         352, 12)
       button(
-        allJoined ? tr("Dismiss all", "모두 해제") : tr("Invite all", "모두 함께 수영"),
+        allJoined ? tr("Dismiss all", "모두 해제") : tr("Select all", "모두 선택"),
         390, 316, 128, #selector(toggleAllCompanions)
       ).isEnabled = !j.discoveries.isEmpty
       for (i, index) in Journey.discoveryOrder.enumerated() {
@@ -405,8 +407,8 @@ final class Logbook: NSObject, NSWindowDelegate {
       for (i, id) in ids.enumerated() { follower.item(at: i)?.tag = id }
       text(
         tr(
-          "Your second whale swims alongside your field guide friends.",
-          "무리에서 고른 고래와 도감 친구들이 함께 헤엄쳐요."), 24, 205, 490, 12)
+          "A second whale takes priority over field guide friends.",
+          "두 번째 고래를 고르면 도감 친구는 잠시 쉬어요."), 24, 205, 490, 12)
       divider(180)
       text(tr("Adopt a calf", "새끼 고래 입양"), 24, 140, 400, 16, true)
       text(
@@ -431,8 +433,8 @@ final class Logbook: NSObject, NSWindowDelegate {
           "Drift가 실행 중일 때 추가된 사용량을 집계해요. 키체인 접근은 필요 없어요."), 24, 327, 493, 12)
       text(
         tr(
-          "Drift saves daily counts on this Mac and discards the chat text.",
-          "이 Mac에 일별 사용량을 저장해요. 대화 내용은 저장하지 않아요."), 24, 307, 493, 12
+          "With growth off, counts stay in memory and earn no XP.",
+          "성장이 꺼져 있으면 사용량은 메모리에만 남고 XP가 쌓이지 않아요."), 24, 307, 493, 12
       )
       for (i, key) in AIUsage.providers.enumerated() {
         let y = 275.0 - 34 * Double(i)

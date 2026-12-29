@@ -96,6 +96,9 @@
       journey.select(0)
       partner = 1
       applyProfile()
+      inputIdle = true
+      keyAt = now()
+      last = keyAt - 0.033
       frame(nil)
       precondition(companionImage != nil && partner == 1)
       let followerPhase = companionPhase
@@ -108,6 +111,9 @@
       partner = -1
       journey.setCompanion(1)
       applyProfile()
+      inputIdle = true
+      keyAt = now()
+      last = keyAt - 0.033
       frame(nil)
       precondition(companionImage == nil && guideSwimmers.map(\.id) == [1])
       precondition(guideSwimmers[0].sprite.width == BuddyWidth)

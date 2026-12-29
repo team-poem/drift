@@ -52,9 +52,6 @@ case Page::Swimming: {
           s.freeSwim ? t("Off in free swim", "자유 유영 중에는 꺼짐") : rest[s.afterCross], 96, 35);
     c.row(Typing, t("While typing", "입력 중"), typing[s.typing], 136, 35);
     c.row(Nearby, t("Nearby life", "주변 생물"), nearby[s.nearby], 176, 35);
-    c.foot(t("Slalom · Cross gold centers in a row for up to 4 pts.",
-             "슬라럼 · 금색 중심을 연속 통과하면 최대 4점이에요."),
-           374);
     c.row(Click, t("Pointer gestures", "클릭과 제스처"), on(s.click), 216, 35, s.click);
     c.row(React, t("React to CPU and memory", "CPU와 메모리에 반응"), on(s.react), 256, 35, s.react, 26,
           282);
@@ -127,14 +124,13 @@ case Page::Play: {
                            "Bubble roll", "Ambush leap", "Filter sweep"};
     const char *movesKo[] = {"브리칭",    "꼬리 내려치기", "깊이 잠수",
                              "거품 회전", "기습 점프",     "먹이 훑기"};
-    const char *foods[] = {"Drop shrimp", "Drop seaweed", "Drop sardine", "Drop krill",
-                           "Drop squid",  "Drop crab",    "Drop candy"};
-    const char *foodsKo[] = {"새우 주기",   "해초 주기", "정어리 주기", "크릴 주기",
-                             "오징어 주기", "게 주기",   "별사탕 주기"};
-    int r = s.grow ? s.region : 0;
+    auto water = seaStop(s.grow ? s.region : 0);
+    string mealName = water.food;
+    if (!mealName.empty()) mealName[0] = char(std::tolower(static_cast<unsigned char>(mealName[0])));
     c.button(Signature, t(moves[s.kind], movesKo[s.kind]), 14, 62, 166, 43, true);
     c.button(Moves, t("Moves   ›", "동작   ›"), 188, 62, 166, 43);
-    c.button(Feed, t(foods[r], foodsKo[r]), 14, 112, 166, 40);
+    c.button(Feed, s.ko ? string(water.koFood) + " 주기" : "Drop " + mealName,
+             14, 112, 166, 40, false, 13);
     c.button(Leap, t("Jump", "점프"), 188, 112, 166, 40);
     if (!swim.game)
         c.row(Slalom, t("Bubble slalom · 30s", "버블 슬라럼 · 30초"),

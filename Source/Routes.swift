@@ -286,12 +286,13 @@ extension SwiftWhale {
     // Repay that distance on exit instead of adding it to the path speed.
     let heading = swimmingPose.heading
     let step = dt * cruise
-    var advance = reversing ? 0 : 1 - 0.52 * swimmingPose.bank
+    let vertical = waterEase((abs(ty) / max(0.001, hypot(tx, ty)) - 0.68) / 0.32)
+    var advance = reversing ? 0.86 * vertical : 1 - 0.52 * swimmingPose.bank * (1 - vertical)
     if reversing && gateStage != 2 {
       let room = heading > 0 ? sea.maxX - p.x : p.x - sea.minX
       let radius = max(0, min(36 * scale, room - 56 * scale))
       let coast = smooth((radius - abs(turnDrift)) / max(1, radius))
-      turnDrift += heading * step * coast
+      turnDrift += heading * step * coast * (1 - vertical) - advance * step * tx / max(0.001, hypot(tx, ty))
     } else if turnDrift != 0 && step > 0 {
       let unwind = min(abs(turnDrift), step * abs(heading) * 0.74)
       turnDrift += turnDrift > 0 ? -unwind : unwind
@@ -313,11 +314,11 @@ extension SwiftWhale {
     // Steering and braking must agree on which side of a bend we are on.
     // Looking farther ahead for steering can reverse the turn on every frame
     // while braking holds the swimmer on the incoming side of the bend.
-    if game != 2 && game != 4 && dt > 0 && horizontal {
+    if game != 2 && game != 4 && trick != 2 && dt > 0 && horizontal {
       right = tx > 0
     }
-    let angle = limit(atan2(dy, abs(dx)) * 0.8, -0.8, 0.8)
-    roamAngle += (angle - roamAngle) * min(1, dt * 5)
+    let angle = cruisePitch(dx, dy)
+    roamAngle += (angle - roamAngle) * (1 - exp(-dt * 5))
     pitch = (right ? 1.0 : -1.0) * roamAngle
     p.x += turnDrift
     return p

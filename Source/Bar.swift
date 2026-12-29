@@ -53,7 +53,8 @@ struct QuotaStack {
 }
 extension SwiftWhale {
   var tokenSummary: String {
-    guard growing else { return tr("Growth is off", "성장 꺼짐") }
+    guard monitoringAI else { return tr("Tracking off", "집계 꺼짐") }
+    if !growing { return tr("\(UsagePulse.compact(pulse.session)) this session", "실행 후 \(UsagePulse.compact(pulse.session))개") }
     let today = UsagePulse.compact(journey.newToday)
     let minute = UsagePulse.compact(pulse.minute)
     return tr("\(today) today   ·   \(minute) in 60s", "오늘 \(today)개   ·   최근 60초 \(minute)개")
@@ -102,7 +103,7 @@ extension SwiftWhale {
     var stack: QuotaStack?
     let t = now()
     let limits = quotas
-    let hasTokens = growing && tokenDisplay < 3 && !usage.isEmpty
+    let hasTokens = monitoringAI && tokenDisplay < 3 && !usage.isEmpty
     let compact = tokenDisplay == 4
     let cpu = lastCPUValid ? percent : "–"
     var parts = [String]()
@@ -190,7 +191,7 @@ extension SwiftWhale {
           switch tokenDisplay {
           case 1: parts.append(short(pulse.minute) + tr("/m", "/분"))
           case 2: parts.append(short(pulse.session) + tr(" tok", " 토큰"))
-          default: parts.append(short(journey.newToday) + tr(" tok", " 토큰"))
+          default: parts.append(short(growing ? journey.newToday : pulse.session) + tr(" tok", " 토큰"))
           }
         }
         width += 81
@@ -214,6 +215,15 @@ extension SwiftWhale {
             from: w.reset, dateStyle: .short, timeStyle: .short)
           return w.label + " " + String(w.left) + tr("% · resets ", "% · 초기화 ") + time
         }.joined(separator: "   ") + "\n"
+    }
+    if compact && monitoringAI {
+      let synced = quotaSync.reports
+      for (name, key) in [("Claude", "Claude Code"), ("Codex", "Codex")] {
+        guard sources.contains(key) || syncSelection.contains(where: { $0.tool == key }) else { continue }
+        let updated = activeQuota(key, on: Date(), synced: synced)?.recorded
+        let stamp = updated.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
+        hint += name + " · " + (stamp.map { tr("Updated ", "갱신 ") + $0 } ?? quotaNotice(name)) + "\n"
+      }
     }
     if let balance = quotaSync.balance { hint += "DeepSeek   " + balance + "\n" }
     if let version = updates.noticeVersion {

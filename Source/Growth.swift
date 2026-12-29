@@ -107,12 +107,26 @@ extension SwiftWhale {
       refreshJourney()
     }
   }
+  var monitorWhilePaused: Bool {
+    get { prefs.bool(forKey: "monitorWhilePaused") }
+    set {
+      prefs.set(newValue, forKey: "monitorWhilePaused")
+      connectUsage()
+      refreshJourney()
+    }
+  }
+  var monitoringAI: Bool { growing || monitorWhilePaused }
+  func refreshLimits() {
+    guard monitoringAI else { return }
+    for reader in usage.values { reader.refreshLimits() }
+    quotaSync.refresh { [weak self] in self?.refreshJourney() }
+  }
   func connectUsage() {
-    quotaSync.configure(growing && !CommandLine.arguments.contains("--measure") ? syncSelection : []) {
+    quotaSync.configure(monitoringAI && !CommandLine.arguments.contains("--measure") ? syncSelection : []) {
       [weak self] in self?.refreshJourney()
     }
     let enabled: Set<String> =
-      growing && !CommandLine.arguments.contains("--measure") ? sources : []
+      monitoringAI && !CommandLine.arguments.contains("--measure") ? sources : []
     // Keep the offsets and pending events of any source that stays connected.
     for key in Set(usage.keys).subtracting(enabled) { usage.removeValue(forKey: key)?.stop() }
     if enabled.isEmpty { bait.pending = nil }
@@ -125,14 +139,25 @@ extension SwiftWhale {
       usage[key] = reader
       reader.onLinkChange = { [weak self] in self?.refreshJourney() }
       reader.start(enabled: [key]) { [weak self, weak reader] source, tokens, cached in
-        guard let self, let reader, self.usage[key] === reader, self.growing else { return }
+        guard let self, let reader, self.usage[key] === reader, self.monitoringAI else { return }
         // A native reader takes precedence over the shared legacy bridge.
         guard key != "Other" || source == key || self.usage[source] == nil else { return }
-        self.receiveUsage(source, tokens, cached)
+        if self.growing {
+          self.receiveUsage(source, tokens, cached)
+        } else {
+          // Monitoring without growth is session-only. Never mutate Journey or drop food.
+          self.pulse.record(source, tokens, cached)
+          self.refreshJourney()
+        }
       }
     }
   }
   func enableGrowth(_ enabled: Bool) {
+    if growing != enabled && monitorWhilePaused {
+      // Prevent queued or accumulated pre-growth usage from becoming new XP.
+      for reader in usage.values { reader.stop() }
+      usage.removeAll()
+    }
     growing = enabled
     prefs.set(enabled, forKey: "growthEnabled")
     if enabled { journey.begin() }
@@ -147,6 +172,7 @@ extension SwiftWhale {
     pendingShow = false
     lookState = growthLook
     companionImage = nil
+    escort = Escort(slot: -1, opacity: 0, seconds: 0)
     guideSwimmers.removeAll()
     trick = 0
     if growing { kind = journey.whale.species }

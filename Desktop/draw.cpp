@@ -70,8 +70,7 @@ void blit(Image &dst, const Color *src, int w, int h, int x, int y, double scale
     }
 }
 void ocean(Image &im, int h, int region) {
-    constexpr Color palette[] = {0x11647c, 0x784772, 0x136399, 0x3f87a5, 0x284573, 0x87425b, 0x553f90};
-    auto end = palette[region];
+    auto end = seaStop(region).water;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < im.w; x++) {
             double t = x / double(im.w);
@@ -93,6 +92,20 @@ void ocean(Image &im, int h, int region) {
 }
 void meal(Image &im, int region) {
     im.clear(36, 36);
+    if (region >= SeaCoast) {
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int y = 0; y < 13; ++y) {
+                for (int x = 0; x < 13; ++x) {
+                    auto ink = seaMorsel(region, x, y);
+                    if (!ink) continue;
+                    int border = 1 - pass;
+                    block(im, 5 + 2 * x - border, 5 + 2 * y - border, 2 + 2 * border,
+                          2 + 2 * border, pass ? ink : 0x123454);
+                }
+            }
+        }
+        return;
+    }
     static const char *glyphs[] = {"  oo o   "
                                    " oxxxoo  "
                                    "oxxxxwo o"

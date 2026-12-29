@@ -199,6 +199,18 @@ private struct MarineArt {
         ...a......a
         """, 0x953f87, 0xf78384, 0xffed91, tint ?? 0xffc84c)
       sparkle(2 * sway, beat - 1, 0xfff1af)
+    case 7...12:
+      let id = Int32(region)
+      for row in 0..<13 {
+        for col in 0..<13 {
+          let color = seaMorsel(id, Int32(col), Int32(row))
+          if color != 0 {
+            let shift = row < 4 ? sway : row > 8 ? -sway : 0
+            put(col - 6 + shift, row - 6 + beat, color)
+          }
+        }
+      }
+      sparkle(6 * sway, -6 + beat, tint ?? 0xc6feff)
     default:  // Shrimp
       stamp(
         -7, -6,
@@ -279,6 +291,7 @@ func drawHabitatTreat(_ pixels: UnsafeMutablePointer<Pixel>, region: Int, progre
 func drawHabitatLife(
   _ pixels: UnsafeMutablePointer<Pixel>, region: Int, kind: Int, time: Double, front: Double
 ) {
+  guard region < Int(SeaCoast) else { return }
   let opacity = Pixel(215 * (1 - smooth((front - 0.25) / 0.55)))
   guard opacity > 0 else { return }
   // Keep clear of long humpback flippers and vertical shark tails.

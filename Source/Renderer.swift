@@ -9,7 +9,7 @@ extension SwiftWhale {
 
     let style = swimmingPose.style(phase, pose)
     drawMaskedWhale(
-      pixels, phase, !growing && school && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
+      pixels, phase, !growing && school && inputIdle && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
       leap ? -1 : (age - breath) / 1.45,
       Int32(skin), react && !leap ? load : 0, Int32(kind), pose, style,
       Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent, &bodyMask)
@@ -20,11 +20,12 @@ extension SwiftWhale {
       pixels, kind: kind, stage: lookState.stage, style: style, pose: pose,
       hat: lookState.hat, dye: lookState.dye, phase: phase)
     if growing, let state = lookState.market, state[Int(SeaOwned)] != 0 {
-      seaPaint(
+      seaPaintScene(
         pixels, state, quietPod ? 0 : phase, style.front, pose.roll,
         state[Int(SeaWater)] == 16 ? seaMonth() : 1,
         game == 4 && !quietPod ? 1 : 0,
-        (game == 1 || time - bait.biteTime < 0.55) && !quietPod ? 1 : 0)
+        (game == 1 || time - bait.biteTime < 0.55) && !quietPod ? 1 : 0,
+        deadline != 0 || !inputIdle ? 1 : 0, escort.slot >= 0 || showHabitatLife ? 1 : 0)
     }
     if showHabitatLife {
       drawHabitatLife(pixels, region: habitat, kind: kind, time: age, front: style.front)
@@ -219,6 +220,9 @@ extension SwiftWhale {
         water.frame = mist.offsetBy(dx: -rect.minX, dy: -rect.minY)
       }
       view.displayFriends(guideSwimmers, in: rect, transform: calibrated ? alignment : nil)
+      let companionOpacity = Float(waterEase(escort.opacity))
+      for layer in view.friends { layer.opacity = companionOpacity }
+      view.follower.opacity = companionOpacity
       view.follower.contents = companionImage
       if companionImage != nil {
         let world = calibrated ? mapBox(alignment, companionBox, true) : companionBox

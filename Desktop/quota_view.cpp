@@ -14,7 +14,8 @@ namespace {
 using std::string;
 using std::filesystem::path;
 const char *sites[] = {"https://cursor.com/dashboard?tab=usage", "https://gemini.google.com/usage",
-                       "https://home.qwencloud.com/billing/subscription/token-plan-individual"};
+                       "https://home.qwencloud.com/billing/subscription/token-plan-individual",
+                       "https://claude.ai/settings/usage"};
 string script, result;
 int source;
 bool accept(const string &raw) {
@@ -216,7 +217,7 @@ void launch(const path &profile, bool login) {
 #endif
 } // namespace
 int quotaView(const std::vector<string> &args, const path &folder) try {
-    if (args[1] != "3" && args[1] != "4" && args[1] != "5") return 1;
+    if (args[1] != "3" && args[1] != "4" && args[1] != "5" && args[1] != "6") return 1;
     source = args[1][0] - '0';
     auto profile = folder / "quota-profiles" / args[1];
     std::filesystem::create_directories(profile);

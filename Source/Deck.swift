@@ -62,7 +62,6 @@ final class TokenPage: DeckPage {
     update()
   }
   @objc func sources() {
-    if !app.growing { app.enableGrowth(true) }
     if let host = superview as? DriftTabs { host.open(.sources) } else { app.showLog(4) }
   }
   @objc func change() {
@@ -78,20 +77,20 @@ final class TokenPage: DeckPage {
     needsDisplay = true
   }
   override func update() {
-    connect.title = app.growing ? tr("AI tools…", "AI 도구…") : tr("Start growth", "키우기 시작")
+    connect.title = tr("AI tools…", "AI 도구…")
     needsDisplay = true
   }
   override func draw(_ rect: NSRect) {
     let flow = app.pulse
     let j = app.journey
-    let enabled = app.growing ? app.sources : []
+    let enabled = app.monitoringAI ? app.sources : []
     tile(bounds, 0, bg)
     sky(
       CGRect(x: 0, y: 0, width: 360, height: 139), route: app.lookState.route,
       region: app.growing ? app.habitat : nil)
     let tint = rgb(0x80f2d5)
-    caption(tr("NEW TOKENS TODAY", "오늘 사용한 새 토큰"), 18, 11, 10, .bold, tint)
-    headline(UsagePulse.compact(j.newToday), CGRect(x: 17, y: 25, width: 199, height: 34), 25, .white)
+    caption(app.growing ? tr("NEW TOKENS TODAY", "오늘 사용한 새 토큰") : tr("SINCE LAUNCH", "앱 실행 후"), 18, 11, 10, .bold, tint)
+    headline(UsagePulse.compact(app.growing ? j.newToday : flow.session), CGRect(x: 17, y: 25, width: 199, height: 34), 25, .white)
     caption(
       tr("60s    ", "60초    ") + UsagePulse.compact(flow.minute), 341, 13, 12, .semibold, .white,
       true)
@@ -113,7 +112,7 @@ final class TokenPage: DeckPage {
         "\(59-index)s ago   ·   \(UsagePulse.compact(series[index])) new tokens",
         "\(59-index)초 전   ·   새 토큰 \(UsagePulse.compact(series[index]))개")
     } else if !app.growing {
-      info = tr("Enable growth to connect your AI tools", "성장을 켜면 AI 도구를 연결할 수 있어요")
+      info = tr("Tracking without growth earns no XP", "성장이 꺼져 있을 때는 XP가 쌓이지 않아요")
     } else if enabled.isEmpty {
       info = tr("Choose AI tools to start tracking on this Mac", "이 Mac에서 집계할 AI 도구를 선택하세요")
     } else if let e = flow.latest {
@@ -126,7 +125,7 @@ final class TokenPage: DeckPage {
     } else {
       info = tr("Waiting for usage from your connected tools", "연결한 도구의 사용 기록을 기다리는 중")
     }
-    if !hovering && !enabled.isEmpty {
+    if !hovering && !enabled.isEmpty && app.growing {
       let goal: String
       if let n = j.tokensUntilXP {
         goal =
@@ -176,7 +175,9 @@ final class TokenPage: DeckPage {
     let threshold = app.threshold
     let next = threshold > 0 ? threshold - j.newToday % threshold : 0
     let status: String
-    if !app.growing || enabled.isEmpty {
+    if !app.growing && app.monitoringAI {
+      status = tr("Growth paused", "성장 일시 정지")
+    } else if enabled.isEmpty {
       status = tr("No tools connected", "연결한 도구 없음")
     } else if threshold == 0 {
       status = tr("Automatic drops off", "자동 먹이 꺼짐")
@@ -193,10 +194,10 @@ final class TokenPage: DeckPage {
     caption(status, 340, 403, 12, .medium, teal, true)
     meterBar(
       CGRect(x: 20, y: 424, width: 320, height: 6),
-      threshold > 0 && !enabled.isEmpty
+      app.growing && threshold > 0 && !enabled.isEmpty
         ? app.bait.pending == nil && !app.bait.automatic ? 1 - Double(next) / Double(threshold) : 1
         : 0, teal)
-    if !enabled.isEmpty && threshold > 0 {
+    if app.growing && !enabled.isEmpty && threshold > 0 {
       let gold = rgb(dark ? 0xffd168 : 0x975600)
       let caught = j.catchesToday
       let award = tr("Next auto catch   +\(j.nextCatchXP) XP", "자동 먹이 보너스   +\(j.nextCatchXP) XP")
@@ -229,6 +230,9 @@ final class PlayPage: DeckPage {
     super.init(app)
     special = button(local(signatureName(app.kind)), #selector(playAction(_:)), 17, 106, 163, 4)
     drop = button("", #selector(playAction(_:)), 181, 106, 162, 5)
+    // The two controls sit on dark water under both system appearances.
+    special.appearance = NSAppearance(named: .darkAqua)
+    drop.appearance = special.appearance
     start = button(tr("Start Fish Hunt", "먹이 사냥 시작"), #selector(playAction(_:)), 20, 264, 193, 6)
     hearts = button(tr("Hearts", "하트 놀이"), #selector(playAction(_:)), 214, 264, 126, 3)
     moves.frame = CGRect(x: 20, y: 358, width: 320, height: 28)

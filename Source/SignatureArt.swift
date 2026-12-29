@@ -290,7 +290,7 @@ func signatureArt(_ kind: Int, _ elapsed: Double, _ phase: Double) -> CGImage? {
   switch kind {
   case 0: guard elapsed > 0.41 && u < 0.69 else { return nil }
   case 1:
-    guard elapsed > 0.13 && elapsed < 2.91 else {
+    guard elapsed > 1.86 && elapsed < 2.91 else {
       return nil
     }
   case 2: guard u > 0.17 && u < 0.77 else { return nil }
@@ -309,8 +309,7 @@ func signatureArt(_ kind: Int, _ elapsed: Double, _ phase: Double) -> CGImage? {
     case 0:
       water.spray(elapsed - 0.41, x: 23, y: 36 + 24 * max(0, pose.lift), size: 0.64, ripples: false)
     case 1:
-      water.spray(elapsed - 0.13, x: 21, y: 30 + 30 * max(0, pose.lift), size: 0.52, ripples: false)
-      water.spray(elapsed - 1.87, x: 22, y: 28 + 52 * pose.lift, size: 1.00)
+      water.spray(elapsed - 1.88, x: 33, y: 23 + 15 * pose.lift, size: 0.82)
     case 2: water.vortex(u, phase)
     case 3: water.bubbles(u)
     case 4: water.hunt(elapsed, pose.pitch)

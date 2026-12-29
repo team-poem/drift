@@ -10,6 +10,7 @@ struct Swimming {
   var slip = 0.0
   var cadence = 1.0
   private var kind = 0
+  private var depth = DepthStroke()
   private var angularSpeed = 0.0
   var turnTime: Double {
     switch kind {
@@ -80,6 +81,7 @@ struct Swimming {
     let drive = limit(angularSpeed * duration, -1, 1)
     slip += (drive - slip) * (1 - exp(-dt * (chasing ? 7 : 4.5)))
     inclination += (angle - inclination) * (1 - exp(-dt * 6.5))
+    depth = depthStroke(depth, Int32(kind), inclination, dt)
     slope += (limit(inclination * 1.85, -1, 1) - slope) * lag
     trailingSlope += (slope - trailingSlope) * (1 - exp(-dt * 2.9))
   }
@@ -189,7 +191,7 @@ struct Swimming {
 
   func style(_ phase: Double, _ pose: Breach) -> SwimStyle {
     let free = 1 - pose.weight
-    let curl = 0.46 * (slope - trailingSlope) + 0.12 * slope
+    let curl = depth.bend + 0.18 * (slope - trailingSlope)
     let paddle: Double
     switch kind {
     case 1: paddle = 0.12 * stroke * sin(phase - 0.68) - 0.26 * surge + 0.15 * coast
@@ -201,10 +203,10 @@ struct Swimming {
     }
     // The inside fin catches water before the tail stock swings through.
     let bend = bank * (kind >= 4 ? 0.43 : 0.31)
-    let fin = 0.48 * slope + paddle + 0.62 * bank
+    let fin = depth.fin + paddle + 0.62 * bank
     return SwimStyle(
       front: bank, slip: slip * bank * (facingRight ? -1 : 1),
-      power: 1 + (stroke - 1) * free, curl: (curl + bend * heading * slip) * free, fin: fin * free,
+      power: 1 + (min(1.32, stroke * depth.stroke) - 1) * free, curl: (curl + bend * heading * slip) * free, fin: fin * free,
       nod: nod * free)
   }
 }

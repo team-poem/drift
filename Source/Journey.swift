@@ -71,15 +71,13 @@ final class Journey {
   static let creatures = [
     "Jellyfish", "Sea turtle", "Manta ray", "Clownfish", "Giant squid", "Anglerfish", "Nautilus",
   ]
-  static let regions = [
-    "Shallow Waters", "Coral Reef", "Open Ocean", "Frozen Sea", "Midnight Zone",
-    "Hydrothermal Vents", "Astral Ocean",
-  ]
+  static let seas = (0..<Int(SeaStops)).map { seaStop(Int32($0)) }
+  static let regions = seas.map { String(cString: $0.name) }
   static let discoveryOrder = [3, 1, 2, 0, 5, 4, 6]
   // The shallows are always open. Their first companion appears at 1 km.
-  static let regionKM = [0, 30, 120, 360, 800, 1500, 2500]
-  static let regionLevels = [1, 4, 8, 14, 21, 30, 40]
-  static let discoveryKm = [1.0] + regionKM.dropFirst().map(Double.init)
+  static let regionKM = seas.map { Int($0.km) }
+  static let regionLevels = seas.map { Int($0.level) }
+  static let discoveryKm = [1.0] + regionKM.prefix(discoveryOrder.count).dropFirst().map(Double.init)
   static let dailySnacks = 3
   static let colors: [String: UInt32] = [
     "Claude Code": 0xEF956D, "Codex": 0x67C8FF, "Gemini CLI": 0xBB98FF,
@@ -120,7 +118,7 @@ final class Journey {
   private struct Voyage: Codable {
     var region = 0
     var legacyFrontier = 0
-    // Only explicit dismissals are saved. New discoveries join the whole pod.
+    // Keep the old save key. Undiscovered friends are opt-in too.
     var dismissedCompanions: Set<Int>?
   }
   private struct Log: Codable {
@@ -178,18 +176,28 @@ final class Journey {
       }
       if migrated {
         // Earlier versions granted every region by distance alone.
-        let frontier = Self.regionKM.lastIndex(where: { distanceKM >= Double($0) }) ?? 0
+        let frontier =
+          Self.regionKM.prefix(Self.discoveryOrder.count).lastIndex {
+            distanceKM >= Double($0)
+          } ?? 0
         log.voyage = Voyage(region: frontier, legacyFrontier: frontier)
       }
       if let index = log.voyage?.region, !(0...furthestRegion).contains(index) {
         log.voyage?.region = 0
       }
+      // Older releases implicitly invited every discovery. Preserve a hand-picked
+      // roster or a pre-roster single companion, without inviting future finds.
+      let previous = log.voyage?.dismissedCompanions
+      var excluded = previous ?? Set(Self.discoveryOrder)
+      if previous == nil && (migrated || oldWallet) { excluded.remove(whale.companion) }
+      excluded.formUnion(Set(Self.discoveryOrder).subtracting(discoveries))
+      log.voyage?.dismissedCompanions = excluded
       refreshCompanions()
-      if prune(day) || migrated || oldWallet { save() }
+      if prune(day) || migrated || oldWallet || previous != excluded { save() }
     } else {
       let species = min(5, max(0, prefs.integer(forKey: "species")))
       log = Log(
-        voyage: Voyage(),
+        voyage: Voyage(dismissedCompanions: Set(Self.discoveryOrder)),
         pod: [
           WhaleProfile(
             name: "Mochi", species: species, seed: .random(in: 1...UInt32.max),
@@ -309,7 +317,7 @@ final class Journey {
   var furthestRegion: Int {
     let km = distanceKM
     let level = bestLevel
-    let old = log.voyage?.legacyFrontier ?? 0
+    let old = min(Self.discoveryOrder.count - 1, log.voyage?.legacyFrontier ?? 0)
     return Self.regionKM.indices.last {
       km >= Double(Self.regionKM[$0]) && (level >= Self.regionLevels[$0] || $0 <= old)
     } ?? 0
@@ -417,7 +425,7 @@ final class Journey {
     save()
   }
   private func refreshCompanions() {
-    let dismissed = log.voyage?.dismissedCompanions ?? []
+    let dismissed = log.voyage?.dismissedCompanions ?? Set(Self.discoveryOrder)
     equippedCompanions = discoveries.filter {
       !dismissed.contains($0) && ($0 != 3 || harbor[Int(SeaReturn)] == 0)
     }
@@ -426,23 +434,23 @@ final class Journey {
     }
   }
   private func dismissCompanions(_ ids: Set<Int>) {
-    guard ids != (log.voyage?.dismissedCompanions ?? []) else { return }
+    guard ids != (log.voyage?.dismissedCompanions ?? Set(Self.discoveryOrder)) else { return }
     log.voyage?.dismissedCompanions = ids
     refreshCompanions()
     save()
   }
   func toggleCompanion(_ index: Int) {
     guard discoveries.contains(index) else { return }
-    var dismissed = log.voyage?.dismissedCompanions ?? []
+    var dismissed = log.voyage?.dismissedCompanions ?? Set(Self.discoveryOrder)
     if !dismissed.insert(index).inserted { dismissed.remove(index) }
     dismissCompanions(dismissed)
   }
   func setAllCompanions(_ enabled: Bool) {
-    dismissCompanions(enabled ? [] : Set(discoveries))
+    dismissCompanions(Set(Self.discoveryOrder).subtracting(enabled ? discoveries : []))
   }
   func setCompanion(_ index: Int) {
     guard index == -1 || discoveries.contains(index) else { return }
-    dismissCompanions(Set(discoveries.filter { $0 != index }))
+    dismissCompanions(Set(Self.discoveryOrder.filter { $0 != index }))
   }
   func setRoute(_ index: Int) {
     guard whale.stage >= 2 && Self.routes.indices.contains(index) else { return }
@@ -551,7 +559,7 @@ final class Journey {
     if unlocked > previousRegion || (awaitingFirstCompanion && totalTokens >= 1_000) {
       refreshCompanions()
     }
-    unlock("Seven seas", when: unlocked == Self.regions.count - 1)
+    unlock("Seven seas", when: unlocked >= Self.discoveryOrder.count - 1)
     log.pod[active].xp += earned - baseEarned
     updated.xp += earned
     if log.recent[key] == nil { prune(key) }
@@ -696,7 +704,7 @@ final class Journey {
       precondition(!j.travel(to: -1) && !j.travel(to: 7))
       j.tokens("Codex", 3_000_000, 0)
       precondition(j.bestLevel >= 14 && j.furthestRegion == 3 && j.activeRegion == 3)
-      precondition(j.equippedCompanions == [3, 1, 2, 0])
+      precondition(j.equippedCompanions.isEmpty)
       precondition(j.travel(to: 2) && !j.travel(to: 4) && load().activeRegion == 2)
       for (i, km, level) in [
         (1, 30, 4), (2, 120, 8), (3, 360, 14), (4, 800, 21), (5, 1500, 30), (6, 2500, 40),
@@ -712,8 +720,9 @@ final class Journey {
         j.tokens("Codex", 1, 0)
         precondition(j.activeRegion == i && load().activeRegion == i)
         precondition(j.furthestRegion == i && j.travel(to: 0) && j.travel(to: i))
-        precondition(j.discoveries.count == i + 1 && j.equippedCompanions == j.discoveries)
+        precondition(j.discoveries.count == i + 1 && j.equippedCompanions.isEmpty)
       }
+      j.setAllCompanions(true)
       j.toggleCompanion(1)
       j.log.pod[0].xp = WhaleProfile.threshold(50)
       j.adopt("Pip", species: 1)
@@ -735,11 +744,28 @@ final class Journey {
       j.save()
       let old = load()
       precondition(old.furthestRegion == 4 && old.activeRegion == 4 && old.whale.companion == 5)
-      precondition(old.equippedCompanions == [3, 1, 2, 0, 5])
+      precondition(old.equippedCompanions == [5])
       precondition(old.travel(to: 1) && load().activeRegion == 1)
       old.tokens("Codex", 2_000_000, 0)
       precondition(load().furthestRegion == 4 && load().activeRegion == 1 && !old.travel(to: 5))
-      print("All seven regions, legacy unlocks, locked travel, adoption and daily snacks passed.")
+      // Each later destination needs both distance and level. Its current and
+      // food are the reward, so the existing collection must stop growing.
+      for (i, km, level) in [
+        (7, 4000, 50), (8, 6000, 60), (9, 9000, 70), (10, 13000, 80),
+        (11, 18000, 90), (12, 25000, 100),
+      ] {
+        old.log.pod[0].totalTokens = km * 1000
+        old.log.pod[0].xp = WhaleProfile.threshold(level) - 1
+        precondition(old.furthestRegion == i - 1 && !old.travel(to: i))
+        old.log.pod[0].xp += 1
+        old.log.pod[0].totalTokens -= 1
+        precondition(old.furthestRegion == i - 1 && !old.travel(to: i))
+        old.tokens("Codex", 1, 0)
+        precondition(old.furthestRegion == i && old.activeRegion == i && load().activeRegion == i)
+        precondition(old.discoveries == Journey.discoveryOrder && old.nextDiscovery == nil)
+      }
+      precondition(!old.travel(to: Journey.regions.count))
+      print("All thirteen regions, legacy unlocks, locked travel, adoption and daily snacks passed.")
     }
     private static func testCompanions() {
       let suite = "com.team-poem.drift.companions.\(UUID().uuidString)"
@@ -753,12 +779,15 @@ final class Journey {
       j.toggleCompanion(3)
       precondition(j.equippedCompanions.isEmpty)
       j.tokens("Codex", 1, 0)
-      precondition(j.activeRegion == 0 && j.equippedCompanions == [3])
+      precondition(j.activeRegion == 0 && j.equippedCompanions.isEmpty)
+      j.toggleCompanion(3)
+      precondition(load().equippedCompanions == [3])
       j.toggleCompanion(3)
       j.toggleCompanion(1)  // A locked creature cannot be dismissed in advance.
       precondition(load().equippedCompanions.isEmpty)
       j.tokens("Codex", 29_000, 0)
-      precondition(j.activeRegion == 1 && load().equippedCompanions == [1])
+      precondition(j.activeRegion == 1 && load().equippedCompanions.isEmpty)
+      j.toggleCompanion(1)
       j.toggleCompanion(3)
       precondition(j.equippedCompanions == [3, 1])
       j.setAllCompanions(false)
@@ -767,16 +796,17 @@ final class Journey {
       resumed.tokens("Codex", 1, 0)
       precondition(resumed.activeRegion == 0 && resumed.equippedCompanions.isEmpty)
       resumed.tokens("Codex", 970_000, 0)
-      precondition(resumed.activeRegion == 2 && resumed.equippedCompanions == [2])
+      precondition(resumed.activeRegion == 2 && resumed.equippedCompanions.isEmpty)
       resumed.setAllCompanions(true)
       precondition(load().equippedCompanions == [3, 1, 2])
 
       // A 0.3.1 save has a chosen stop and one companion, but no dismissals.
       resumed.log.voyage = Voyage(region: 0)
+      resumed.log.priorTokens = nil
       resumed.log.pod[0].companion = 1
       resumed.save()
       let restored = load()
-      precondition(restored.activeRegion == 0 && restored.equippedCompanions == [3, 1, 2])
+      precondition(restored.activeRegion == 0 && restored.equippedCompanions == [1])
       precondition(restored.whale.companion == 1)
 
       // The final XP can come from any activity, even with auto-evolution off.
@@ -790,14 +820,14 @@ final class Journey {
       ] {
         prefs.set(before, forKey: key)
         let next = load()
-        precondition(next.activeRegion == 0 && next.equippedCompanions == [3, 1, 2])
+        precondition(next.activeRegion == 0 && next.equippedCompanions == [1])
         precondition(next.furthestRegion == 2 && !next.travel(to: 3))
         earn(next)
-        precondition(next.activeRegion == 3 && next.equippedCompanions == [3, 1, 2, 0])
+        precondition(next.activeRegion == 3 && next.equippedCompanions == [1])
         precondition(
           load().activeRegion == 3 && load().equippedCompanions == next.equippedCompanions)
       }
-      print("Automatic travel, cumulative companions, dismissals and legacy choices passed.")
+      print("Automatic travel, opt-in friends and legacy choices passed.")
     }
     static func selfTest() {
       testVoyage()
@@ -849,7 +879,7 @@ final class Journey {
       precondition(journey.dailyXP == 100 && journey.today["Claude Code"] == 9000)
       precondition(journey.discoveries == [3] && journey.nextDiscovery == 30)
       journey.setCompanion(4)
-      precondition(journey.whale.companion == 3 && journey.equippedCompanions == [3])
+      precondition(journey.whale.companion == -1 && journey.equippedCompanions.isEmpty)
       journey.setCompanion(3)
       for _ in 0..<9 {
         journey.play()

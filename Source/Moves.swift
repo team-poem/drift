@@ -87,10 +87,15 @@ extension SwiftWhale {
       pitch += sign * q * 0.34
       p.y += 8 * q
     case 2:
-      let slap = pulseB(u, 0.06, 0.37, 0.56)
-      pose.flex -= 0.69 * slap
-      pitch -= sign * 0.44 * slap
-      pose.kick += pulseB(u, 0.41, 0.56, 0.75)
+      let beat = tailBeat(Int32(kind), u)
+      pose.weight = beat.weight
+      pose.roll = beat.roll
+      pose.flex = beat.flex
+      pose.kick = beat.kick
+      pose.sweep = beat.sweep
+      pitch = pitch * (1 - beat.weight) + sign * beat.pitch
+      p.y += limitLift(-chestPivot(beat.pitch, scale, u),
+                       area.maxY - p.y - 36 * scale, p.y - area.minY - 30 * scale)
     case 3:
       let turn = 2 * Double.pi * Swimming.sweep(u)
       pose.roll = kind < 4 ? turn : sin(turn) * 0.83
@@ -170,7 +175,7 @@ extension SwiftWhale {
 
   func effects(_ t: Double) {
     let age = t - trickStart
-    if t < sparkUntil && deadline == 0 && (trick == 8 || inputIdle) {
+    if t < sparkUntil && deadline == 0 && inputIdle {
       for i in 0..<10 {
         let a = Double(i) * 2.4
         let r = 13 + 24 * (1 - (sparkUntil - t) / 3)
@@ -186,14 +191,14 @@ extension SwiftWhale {
       }
     }
     if [1, 2, 7, 8].contains(trick) {
-      let u = trick == 2 ? (age - 0.85) * 1.8 : age * 0.49
+      let u = trick == 2 ? (age - 1.07) * 1.8 : age * 0.49
       guard u >= 0 else { return }
       for i in 0..<22 {
         let angle = 2 * Double.pi * Double(i) / 22
         let radius = 4 + 11 * u
         let offset = trick == 2 ? 85.0 : 27.0
         let x = Int32(offset + radius * cos(angle))
-        let y = Int32(23 - 23 * u + 0.54 * radius * sin(angle))
+        let y = Int32((trick == 2 ? 44.0 : 23.0) - 23 * u + 0.54 * radius * sin(angle))
         dot(pixels, x, y, 0xcaffff)
         if i % 3 == 0 { dot(pixels, x + 1, y, 0x6ecede) }
       }
@@ -202,19 +207,43 @@ extension SwiftWhale {
       for i in 0...4 { fish(pixels, Int32(9 + 18 * i), Int32(10 + 4 * sin(t * 5 + Double(i)))) }
     }
   }
-  func updateBuddy(_ image: CGRect, _ t: Double, _ elapsed: Double) {
+  func updateCompany(_ image: CGRect, _ t: Double, _ elapsed: Double, _ dt: Double) {
+    let duet = growing && trick == 9
+    let family = growing && (partner >= 0 || duet)
+    var mask: Int32 = family ? 128 : 0
+    if growing && !family {
+      for (slot, id) in Journey.discoveryOrder.enumerated() where journey.equippedCompanions.contains(id) {
+        mask |= 1 << slot
+      }
+    }
+    if duet && escort.slot != 7 { escort = Escort(slot: 7, opacity: 0, seconds: 0) }
+    let rotate = game == 0 && trick == 0 && !swimmingPose.turning
+    let visible = deadline == 0 && (duet || inputIdle)
+    escort = updateEscort(escort, mask, visible ? 1 : 0, rotate ? 1 : 0, dt)
+    let slot = Int(escort.slot)
+    guard growing, escort.opacity > 0, slot >= 0 else {
+      if companionImage != nil { companionImage = nil }
+      if !guideSwimmers.isEmpty { guideSwimmers.removeAll() }
+      return
+    }
+    updateBuddy(image, t, elapsed, ids: slot < 7 ? [Journey.discoveryOrder[slot]] : [],
+                includePartner: slot == 7)
+  }
+
+  func updateBuddy(_ image: CGRect, _ t: Double, _ elapsed: Double, ids: [Int]? = nil,
+                   includePartner: Bool = true) {
     guard growing else {
       companionImage = nil
       guideSwimmers.removeAll()
       return
     }
     let move = SchoolMove(self, at: t, elapsed: elapsed)
-    if partner >= 0 || trick == 9 {
+    if includePartner && (partner >= 0 || trick == 9) {
       updatePartner(image, at: t, move: move, other: partner)
     } else {
       companionImage = nil
     }
-    updateGuideSwimmers(image, at: t, move: move)
+    updateGuideSwimmers(image, at: t, move: move, ids: ids ?? journey.equippedCompanions)
   }
 
   private func updatePartner(_ image: CGRect, at t: Double, move: SchoolMove, other: Int) {

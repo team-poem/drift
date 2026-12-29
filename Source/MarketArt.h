@@ -41,8 +41,8 @@ static inline void seaMark(uint32_t *a, int skin) {
             }
     }
 }
-static inline void seaPaint(uint32_t *a, const int64_t *s, double t, double front, double roll, int month,
-                            int move, int feeding) {
+static inline void seaPaintScene(uint32_t *a, const int64_t *s, double t, double front, double roll, int month,
+                            int move, int feeding, int calm, int companion) {
     if (!s[SeaOwned]) return;
     int head = 30 + (int)round(26 * (1 - sqrt(fmax(0, 1 - front * front)))), top = 30;
     for (int y = 8; y < 30; y++)
@@ -86,6 +86,7 @@ static inline void seaPaint(uint32_t *a, const int64_t *s, double t, double fron
                 }
         }
     }
+    if (calm) return;
     int wake = (int)s[SeaWake] - 1;
     static const unsigned rainbow[] = {0xff6288, 0xff995e, 0xffde70, 0x69e992,
                                        0x4cd7ef, 0x7481fe, 0xd897ff};
@@ -133,7 +134,7 @@ static inline void seaPaint(uint32_t *a, const int64_t *s, double t, double fron
                     seaDot(a, x + j, y + j + 1, 0xffd452);
                 }
         }
-    if (s[SeaPet]) {
+    if (!companion && s[SeaPet]) {
         int pet = (int)s[SeaPet] - 1, px = 64 + (int)(8 * sin(t * .55)),
             py = 48 + (int)(3 * cos(t * 1.2));
         for (int j = -3; j <= 3; j++)
@@ -168,11 +169,16 @@ static inline void seaPaint(uint32_t *a, const int64_t *s, double t, double fron
     int xs[] = {head + 9, 49, 95, 73, 35, 79, 27}, ys[] = {top - 6, 18, 39, 47, 55, 14, 26};
     for (int k = SeaHat; k <= SeaBite; k++)
         if (s[k] && seaPolished(s, (int)s[k] - 1)) {
+            if (companion && k == SeaPet) continue;
             if ((k == SeaMove && !move) || (k == SeaBite && !feeding)) continue;
             int j = k - SeaHat;
             seaStar(a, xs[j], ys[j], 0xffcb4c, 2 + (sin(3 * t + k) > .4));
             seaStar(a, xs[j] + 4, ys[j] - 3, 0xfff2ae, 1);
         }
+}
+static inline void seaPaint(uint32_t *a, const int64_t *s, double t, double front, double roll, int month,
+                            int move, int feeding) {
+    seaPaintScene(a, s, t, front, roll, month, move, feeding, 0, 0);
 }
 #include <time.h>
 static inline int seaMonth(void) {

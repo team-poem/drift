@@ -126,7 +126,13 @@ extension MenuSheet {
       }
     case .guide:
       if app.growing {
-        link(tr("Companions", "친구 관리")) { $0.app.showLog(2) }
+        let all = j.equippedCompanions.count == j.discoveries.count
+        if !j.discoveries.isEmpty {
+          link(all ? tr("Clear all", "모두 해제") : tr("Select all", "모두 선택")) { sheet in
+            sheet.j.setAllCompanions(!all)
+            sheet.app.refreshJourney()
+          }
+        }
       } else {
         link(j.hasStarted ? tr("Resume", "성장 재개") : tr("Start", "키우기 시작")) { $0.startGrowth() }
       }
@@ -210,7 +216,7 @@ extension MenuSheet {
           ? tr("Choose your next calf in Manage.", "관리에서 새끼 고래의 이름과 종류를 골라 보세요.")
           : tr("Reach level 50 with any whale to adopt a calf.", "한 마리라도 레벨 50에 도달하면 입양할 수 있어요."),
         225)
-      hint(tr("New friends join you as you discover them.", "새로 발견한 친구는 자동으로 함께 헤엄쳐요."), 252)
+      hint(tr("Choose a friend in the field guide.", "도감에서 동행할 친구를 골라 보세요."), 252)
     case .play:
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 48)
@@ -244,15 +250,15 @@ extension MenuSheet {
     case .guide:
       let joined = j.equippedCompanions.count
       let count = "\(joined) / \(j.discoveries.count)"
-      let label = app.growing ? tr("Swimming  ", "동행 중  ") : tr("Selected  ", "선택됨  ")
+      let label = tr("Selected  ", "선택됨  ")
       line(label + count, 21, 64, 13, .semibold, teal)
       let km = j.distanceKM.formatted(.number.precision(.fractionLength(0...2)))
       line("Lv. \(j.bestLevel)  ·  \(km) km", 323, 64, 12, .semibold, ink, 1, 170)
       let hint =
         app.growing
-        ? tr(
-          "New friends join automatically. Click to add or remove.",
-          "새 친구는 자동으로 합류해요. 눌러서 동행을 바꿔 보세요.")
+        ? (app.partner >= 0
+          ? tr("Your second whale has priority.", "두 번째 고래가 친구보다 먼저 동행해요.")
+          : tr("One friend at a time while you’re idle.", "쉴 때 선택한 친구가 한 마리씩 번갈아 와요."))
         : tr("Enable growth to swim with your friends.", "고래 키우기를 켜면 친구들이 함께 헤엄쳐요.")
       line(hint, 21, 85, 11.5, .medium, sub, 0, 304)
       divider(97)

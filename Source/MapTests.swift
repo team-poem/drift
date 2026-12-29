@@ -174,7 +174,14 @@
         precondition(!button.allowsVibrancy && following.bounds.contains(button.frame))
         precondition(!controls.prefix(i).contains { $0.frame.intersects(button.frame) })
       }
-      precondition(journey.equippedCompanions == [3, 1])
+      let arrows = controls.filter { $0.image != nil }
+      precondition(arrows.count == 2 && !arrows[0].isEnabled && arrows[1].isEnabled)
+      arrows[1].performClick(nil)
+      precondition(following.selected == 7 && !following.travelButton.isEnabled && habitat == 1)
+      precondition(controls.filter { $0.isHidden }.count == 1)
+      arrows[0].performClick(nil)
+      precondition(following.selected == 1 && !controls.contains { $0.isHidden })
+      precondition(journey.equippedCompanions.isEmpty)
       journey.setAllCompanions(false)
       verifyNearbyLife()
       journey.setAllCompanions(true)
@@ -277,6 +284,9 @@
             page.preview(6)
             precondition(!page.travelButton.isEnabled)
             capture(tabs, "\(language)-locked")
+            page.preview(Journey.regions.count - 1)
+            precondition(!page.travelButton.isEnabled && !travel(to: 12))
+            capture(tabs, "\(language)-deep")
             tabs.appearance = NSAppearance(named: .aqua)
             page.preview(2)
             capture(tabs, "\(language)-light")
@@ -414,16 +424,17 @@
         logbook!.switchPage()
         logbook!.name?.stringValue = "Draft"
       }
-      for _ in 0..<14 {
+      // Thirty days at the token XP cap reaches level 100.
+      for _ in 0..<30 {
         day = Calendar.current.date(byAdding: .day, value: 1, to: day)!
-        journey.tokens("Codex", 1_500_000, 0)
+        journey.tokens("Codex", 3_000_000, 0)
       }
-      precondition(journey.furthestRegion == 6 && habitat == 6)
-      precondition(journey.equippedCompanions == Journey.discoveryOrder)
+      precondition(journey.furthestRegion == 12 && habitat == 12)
+      precondition(journey.equippedCompanions == [3, 1])
       verifyGuideSwimmers()
       var icons = Set<Data>()
       let play = PlayPage(self)
-      for region in 0...6 {
+      for region in Journey.regions.indices {
         map.preview(region)
         map.travelButton.performClick(nil)
         precondition(habitat == region && Journey(prefs: prefs).activeRegion == region)
@@ -432,11 +443,11 @@
         precondition(play.drop.title.contains(habitatFoodName(region).lowercased()))
         capture(play, "water-\(region)")
       }
-      precondition(icons.count == 7 && windows.isEmpty)
+      precondition(icons.count == Journey.regions.count && windows.isEmpty)
       growing = false
-      precondition(!travel(to: 0) && journey.activeRegion == 6)
+      precondition(!travel(to: 0) && journey.activeRegion == 12)
       print(
-        "Map preview, travel, persistence, seven foods, both languages and draft preservation passed."
+        "Map preview, travel, persistence, thirteen foods, both languages and draft preservation passed."
       )
     }
   }

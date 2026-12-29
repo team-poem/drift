@@ -1,20 +1,49 @@
 case Page::Sources: {
+    auto stamp = [](std::time_t value) {
+        char when[16] = "—";
+        if (value > 0)
+            if (auto local = std::localtime(&value)) std::strftime(when, sizeof when, "%H:%M", local);
+        return string(when);
+    };
+    if (!s.monitoring()) {
+        c.text(t("AI tracking is paused", "AI 사용량 집계 중지됨"), 14, 110, 340, 40, 18, c.ink, true,
+               1);
+        c.foot(t("Monitor enabled tools without raising a whale.",
+                 "고래를 키우지 않아도 한도를 확인할 수 있어요."),
+               162);
+        c.foot(t("No XP, pearls or food while growth is off.",
+                 "성장 중지 중엔 경험치와 진주, 먹이가 없어요."),
+               194);
+        if (s.syncMask)
+            c.foot(
+                t("Also resumes enabled account checks.", "켜둔 계정별 한도 조회도 다시 시작합니다."),
+                230);
+        c.button(MonitorPaused, t("Track AI without growth", "성장 없이 AI 사용량 보기"), 14, 306, 340,
+                 46, true);
+        c.button(Growth, t("Enable growth", "키우기 시작"), 14, 370, 340, 44);
+        break;
+    }
+    auto reports = limits();
     if (syncMenu) {
-        const char *names[] = {"Copilot · gh", "Grok CLI", "DeepSeek · API",
-                               "Cursor",       "Gemini",   "Qwen Cloud"};
-        c.foot(t("Refreshes every 5 minutes while growing", "성장 중에는 5분마다 확인해요"), 54);
-        for (int i = 0; i < 6; i++) {
+        const char *names[] = {"Copilot · gh", "Grok CLI",   "DeepSeek · API", "Cursor",
+                               "Gemini",       "Qwen Cloud", "Claude · Web",   "Codex CLI"};
+        c.foot(t("Account limits · checks every 5 minutes", "계정 한도 · 5분마다 확인"), 50);
+        int y = 81;
+        for (int i : {ClaudeWeb, CodexCLI, 0, 1, 2, 3, 4, 5}) {
             bool active = (s.syncMask | sync.pending) & (1 << i);
             string detail = !active && (sync.failed & (1 << i)) ? t("Retry sign-in", "로그인 재시도")
-                            : !active      ? (i >= 3 ? t("Sign in", "로그인") : t("Off", "꺼짐"))
-                            : !s.grow      ? t("Paused", "일시 중지")
+                            : !active      ? (webSource(i) ? t("Sign in", "로그인") : t("Off", "꺼짐"))
                             : sync.busy(i) ? t("Checking…", "확인 중")
-                            : sync.ok(i)   ? (i == 2 ? sync.balance() : t("Connected", "연결됨"))
-                            : i == 2       ? t("Check API key", "API 키 확인")
-                                           : t("Check login or plan", "로그인·요금제 확인");
-            c.row(SyncID + i, names[i], detail, 85 + i * 41, 37, active, 26, 169);
+                            : sync.ok(i)   ? (i == 2 ? sync.balance()
+                                                     : t("Updated ", "갱신 ") + stamp(sync.recorded(i)))
+                            : i == CodexCLI && sync.missingCLI() ? t("CLI not found", "CLI 없음")
+                            : i == CodexCLI ? t("Check CLI login", "CLI 로그인 확인")
+                            : i == 2        ? t("Check API key", "API 키 확인")
+                                            : t("Check login or plan", "로그인·요금제 확인");
+            c.row(SyncID + i, names[i], detail, y, 29, active, 26, 169);
+            y += 32;
         }
-        c.row(SharedIcon, t("Codex icon", "Codex 아이콘"), s.sharedIcon ? "ChatGPT" : "Codex", 333, 37,
+        c.row(SharedIcon, t("Codex icon", "Codex 아이콘"), s.sharedIcon ? "ChatGPT" : "Codex", 340, 30,
               s.sharedIcon);
         c.foot(
             t("Web sign-in requires WebView2 or WebKitGTK", "웹 로그인은 WebView2 또는 WebKitGTK 필요"),
@@ -22,9 +51,10 @@ case Page::Sources: {
         c.button(SyncNow, t("Refresh now", "지금 확인"), 14, 406, 340, 44, true);
         break;
     }
-    c.foot(t("Select a tool to track new local usage.", "도구를 켜면 새로 기록되는 사용량을 읽어요."),
-           54);
-    int y = 81;
+    c.row(MonitorPaused, t("Track with growth off", "성장 꺼도 AI 집계"), on(s.monitorPaused), 55, 34,
+          s.monitorPaused, 24, 238);
+    c.foot(t("Token tracking · limit update time", "토큰 집계 상태 · 한도 갱신 시각"), 90);
+    int y = 121;
     for (int i : {0, 1, 2, 3, 5, 6, 4}) {
         bool active = s.sources & (1 << i);
         std::string status = t("Off", "꺼짐");
@@ -39,7 +69,7 @@ case Page::Sources: {
             status = t("Waiting", "활동 대기");
             break;
         case LinkState::Connected:
-            status = t("Connected", "연결됨");
+            status = t("Counting", "집계 중");
             break;
         case LinkState::NoCounts:
             status = t("No counts", "수치 없음");
@@ -53,12 +83,16 @@ case Page::Sources: {
         default:
             break;
         }
+        if (reports[i].windows[0].minutes) {
+            auto &r = reports[i];
+            status += " · " + stamp(r.synced ? r.synced : r.recorded);
+        }
         c.row(SourceID + i,
               i == 4   ? t("Other tools", "기타 도구")
               : i == 6 ? "Copilot · CLI / VS Code"
                        : tool(i),
-              status, y, 35, active, 24, 204);
-        y += 38;
+              status, y, 29, active, 24, 201);
+        y += 32;
     }
     c.button(Bridge, t("Local bridge   ›", "로컬 연동   ›"), 14, 354, 165, 39);
     c.button(SyncMenu, t("Auto limits   ›", "한도 연동   ›"), 188, 354, 166, 39);
@@ -103,10 +137,12 @@ case Page::Tokens: {
         for (int i : ranked(data))
             for (auto w : data[i].windows)
                 if (w.minutes) rows.emplace_back(i, w);
-        if (sync.ok(2)) rows.emplace_back(8, LimitWindow{});
-        for (int i = 0; i < 7; i++)
-            if ((s.sources & (1 << i)) && !data[i].windows[0].minutes)
+        if (s.monitoring() && sync.ok(2)) rows.emplace_back(8, LimitWindow{});
+        for (int i = 0; i < 7; i++) {
+            bool enabled = (s.sources & (1 << i)) || (i < 2 && (s.syncMask & (1 << (ClaudeWeb + i))));
+            if (s.monitoring() && enabled && !data[i].windows[0].minutes)
                 rows.emplace_back(i, LimitWindow{});
+        }
         int pages = std::max(1, (int(rows.size()) + 7) / 8);
         limitPage = (limitPage + pages) % pages;
         if (rows.empty())
@@ -119,8 +155,27 @@ case Page::Tokens: {
                        (w.minutes ? " " + periodLabel(w.minutes) : ""),
                    37, y, 123, 29, i == 1 && data[i].shared ? 10 : 12, c.ink, true);
             if (!w.minutes) {
-                c.text(i == 8 ? sync.balance() : t("Not reported", "정보 없음"), 160, y, 188, 29, 13,
-                       c.hint, false, 2);
+                string reason = i == 8 ? sync.balance() : t("Not reported", "정보 없음");
+                if (i < 2) {
+                    int remote = ClaudeWeb + i;
+                    bool enabled = s.syncMask & (1 << remote);
+                    if (sync.busy(remote) || usage.status(i) == LinkState::Checking)
+                        reason = t("Checking…", "확인 중");
+                    else if (enabled && i == 1 && sync.missingCLI())
+                        reason = t("Codex CLI not found", "Codex CLI 없음");
+                    else if (enabled)
+                        reason = i == 1 ? t("Check CLI login", "CLI 로그인 확인")
+                                        : t("Check web login", "웹 로그인 확인");
+                    else if (usage.lastLimit(i))
+                        reason = t("Expired · refresh", "한도 만료 · 새로고침");
+                    else if (!i)
+                        reason = t("Link web or status line", "웹 또는 상태줄 연동 필요");
+                    else if (usage.status(i) == LinkState::Missing)
+                        reason = t("No local sessions", "로컬 세션 없음");
+                    else
+                        reason = t("No recent limit · link CLI", "최근 한도 없음 · CLI 연동");
+                }
+                c.text(reason, 148, y, 200, 29, 12, c.hint, false, 2);
                 continue;
             }
             c.meter(162, y + 12, 33, w.left / 100., c.accent);
@@ -131,11 +186,13 @@ case Page::Tokens: {
                 std::strftime(when, sizeof when, "%m/%d %H:%M", local);
             c.text(when, 244, y, 104, 29, 13, c.hint, false, 2);
         }
+        if (s.monitoring())
+            c.button(SyncNow, t("Refresh now", "지금 새로고침"), 14, 360, pages > 1 ? 165 : 340, 34);
         if (pages > 1) {
-            c.button(LimitPrev, "‹", 14, 360, 80, 34);
-            c.text(to_string(limitPage + 1) + " / " + to_string(pages), 100, 360, 168, 34, 13, c.ink,
+            c.button(LimitPrev, "‹", 188, 360, 45, 34);
+            c.text(to_string(limitPage + 1) + " / " + to_string(pages), 235, 360, 72, 34, 13, c.ink,
                    true, 1);
-            c.button(LimitNext, "›", 274, 360, 80, 34);
+            c.button(LimitNext, "›", 309, 360, 45, 34);
         }
     } else {
         auto &counts = range == 0 ? s.today.counts : range == 1 ? pulse.minute : pulse.session;
@@ -177,6 +234,11 @@ case Page::TokenChart: {
         block(im, x, 183 - height, w - 1, height, i == inspect ? 0xe9a63e : c.accent);
     }
     c.row(0, t("Last hour", "최근 1시간"), compactTokens(pulse.hour), 204, 32);
+    if (!s.grow) {
+        c.foot(t("Growth rewards are paused.", "성장 보상은 일시 중지된 상태예요."), 276);
+        c.button(Sources, t("AI tools", "AI 도구"), 14, 402, 340, 44, true);
+        break;
+    }
     c.row(0, t("Next token XP", "다음 경험치까지"),
           s.today.untilXP() ? compactTokens(s.today.untilXP()) + t(" tokens", " 토큰")
                             : t("Daily cap", "오늘 한도 도달"),

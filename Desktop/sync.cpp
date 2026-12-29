@@ -1,5 +1,6 @@
 #include <thread>
 #include "sync.hpp"
+#include "drift_version.h"
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <cstdio>
@@ -7,6 +8,7 @@
 #include <windows.h>
 #else
 #include <spawn.h>
+#include <sys/socket.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -30,7 +32,27 @@ Reading parseQuota(int i, const string &raw) try {
             r.report.recorded = now;
         }
     };
-    if (i == 0) {
+    if (i == CodexCLI) {
+        if (j["id"] != 2 || !j["result"].is_object()) return {};
+        auto &result = j["result"];
+        auto &byId = result["rateLimitsByLimitId"];
+        auto &pool = byId.is_object() && byId.contains("codex") ? byId["codex"] : result["rateLimits"];
+        if (!pool.is_object() || (!pool["limitId"].is_null() && pool["limitId"] != "codex")) return {};
+        auto &plan = pool["planType"];
+        r.report.shared = plan == "plus" || plan == "business" || plan == "pro";
+        for (auto period : {"primary", "secondary"}) {
+            auto &w = pool[period];
+            if (!w.is_object() || !w["usedPercent"].is_number() ||
+                !w["windowDurationMins"].is_number_integer() || !w["resetsAt"].is_number_integer())
+                continue;
+            auto minutes = w["windowDurationMins"].get<std::int64_t>();
+            if (minutes > 0 && minutes <= 525600)
+                add(int(minutes), 100 - w["usedPercent"].get<double>(),
+                    w["resetsAt"].get<std::int64_t>());
+        }
+        auto &windows = r.report.windows;
+        if (count == 2 && windows[0].minutes > windows[1].minutes) std::swap(windows[0], windows[1]);
+    } else if (i == 0) {
         auto common = j["quota_reset_date_utc"].is_string() ? quotaTime(j["quota_reset_date_utc"]) : 0;
         if (!common) common = quotaTime(j.value("quota_reset_date", "") + "T00:00:00Z");
         int m = -4;
@@ -77,11 +99,45 @@ Reading parseQuota(int i, const string &raw) try {
 
 namespace {
 using Stop = std::shared_ptr<std::atomic_bool>;
-string run(int i, bool login, const Stop &cancel) {
-    string args = i == 0   ? "api --hostname github.com copilot_internal/user"
+// One short-lived Codex app-server connection. Never open a thread, read auth files or send a prompt.
+static const string initialize =
+    R"({"method":"initialize","id":1,"params":{"clientInfo":{"name":"drift","title":"Drift","version":")" DRIFT_VERSION
+    R"("}}})"
+    "\n";
+static const string query = R"({"method":"initialized"})"
+                            "\n"
+                            R"({"method":"account/rateLimits/read","id":2})"
+                            "\n";
+struct Protocol {
+    size_t position = 0;
+    bool requested = false;
+    string response;
+    template <class Send> bool read(const string &bytes, Send send) {
+        for (;;) {
+            auto end = bytes.find('\n', position);
+            if (end == string::npos) return true;
+            auto row = Json::parse(bytes.begin() + position, bytes.begin() + end, nullptr, false);
+            auto start = position;
+            position = end + 1;
+            if (!row.is_object() || row.contains("method") || !row.contains("id")) continue;
+            if (row["id"] == 1 && !requested) {
+                if (!row["result"].is_object() || !send(query)) return false;
+                requested = true;
+            } else if (row["id"] == 2 && requested) {
+                response = bytes.substr(start, end - start);
+                return false;
+            }
+        }
+    }
+};
+string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
+    bool codex = i == CodexCLI;
+    Protocol rpc;
+    string args = codex    ? "app-server"
+                  : i == 0 ? "api --hostname github.com copilot_internal/user"
                   : i == 1 ? "usage --json"
                            : "--quota-view " + std::to_string(i) + (login ? " login" : " refresh");
-    auto deadline = steady_clock::now() + seconds(i < 3 ? 12 : login ? 300 : 30);
+    auto deadline = steady_clock::now() + seconds(!webSource(i) ? 12 : login ? 300 : 30);
     string result;
     char buf[4096];
     auto active = [&] { return !*cancel && steady_clock::now() < deadline && result.size() <= 524288; };
@@ -89,7 +145,38 @@ string run(int i, bool login, const Stop &cancel) {
     wchar_t path[32768];
     if (!GetModuleFileNameW(nullptr, path, 32768)) return {};
     fs::path exe = path;
-    if (i < 2) {
+    std::wstring cliEnv;
+    auto home = _wgetenv(L"USERPROFILE");
+    if (codex) {
+        if (!home || !fs::path(home).is_absolute()) return {};
+        // Supply the CLI's own profile, without forwarding unrelated API keys or runtime flags.
+        for (auto key : {L"APPDATA", L"CODEX_HOME", L"LOCALAPPDATA", L"SystemRoot", L"TEMP", L"TMP",
+                         L"USERPROFILE"}) {
+            auto value = _wgetenv(key);
+            if (value && fs::path(value).is_absolute()) {
+                cliEnv += std::wstring(key) + L"=" + value;
+                cliEnv.push_back(0);
+            }
+        }
+        cliEnv.push_back(0);
+        std::vector<fs::path> choices{fs::path(home) / L".local/bin/codex.exe",
+                                      fs::path(home) / L".cargo/bin/codex.exe"};
+        if (auto local = _wgetenv(L"LOCALAPPDATA"))
+            choices.emplace_back(fs::path(local) / L"Microsoft/WinGet/Links/codex.exe");
+        if (auto npm = _wgetenv(L"APPDATA")) {
+            auto scope = fs::path(npm) / L"npm/node_modules/@openai";
+            for (auto root : {scope, scope / L"codex/node_modules/@openai"})
+                for (auto name : {L"codex-win32-x64", L"codex"})
+                    choices.push_back(root / name / L"vendor/x86_64-pc-windows-msvc/codex/codex.exe");
+        }
+        auto found = std::find_if(choices.begin(), choices.end(),
+                                  [](auto &p) { return p.is_absolute() && fs::is_regular_file(p); });
+        if (found == choices.end()) {
+            missingCLI = true;
+            return {};
+        }
+        exe = *found;
+    } else if (i < 2) {
         auto base = _wgetenv(i ? L"USERPROFILE" : L"ProgramFiles");
         if (!base) return {};
         exe = fs::path(base) / (i ? L".local/bin/grok.exe" : L"GitHub CLI/gh.exe");
@@ -104,45 +191,87 @@ string run(int i, bool login, const Stop &cancel) {
     HANDLE input, output;
     if (!CreatePipe(&input, &output, &sa, 0)) return {};
     SetHandleInformation(input, HANDLE_FLAG_INHERIT, 0);
+    HANDLE requests = nullptr, writer = nullptr;
+    if (codex && !CreatePipe(&requests, &writer, &sa, 0)) {
+        CloseHandle(input);
+        CloseHandle(output);
+        return {};
+    }
+    if (writer) SetHandleInformation(writer, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOW start{};
     start.cb = sizeof(start);
     start.dwFlags = STARTF_USESTDHANDLES;
     start.hStdOutput = output;
+    start.hStdInput = requests;
     PROCESS_INFORMATION child{};
-    bool launched = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                                   nullptr, nullptr, &start, &child);
+    bool launched = CreateProcessW(
+        exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+        codex ? cliEnv.data() : nullptr, codex ? home : nullptr, &start, &child);
     CloseHandle(output);
+    if (requests) CloseHandle(requests);
     if (!launched) {
+        if (writer) CloseHandle(writer);
         CloseHandle(input);
         return {};
     }
     CloseHandle(child.hThread);
+    auto sendRequest = [&](const string &bytes) {
+        DWORD n = 0;
+        return WriteFile(writer, bytes.data(), DWORD(bytes.size()), &n, nullptr) && n == bytes.size();
+    };
     bool done = false;
-    while (active()) {
+    bool ready = !codex || sendRequest(initialize);
+    while (ready && active()) {
         DWORD size = 0, n = 0;
         if (PeekNamedPipe(input, nullptr, 0, nullptr, &size, nullptr) && size) {
             if (!ReadFile(input, buf, std::min<DWORD>(size, sizeof buf), &n, nullptr)) break;
             result.append(buf, n);
+            if (codex && !rpc.read(result, sendRequest)) break;
         } else if (done)
             break;
         else
             done = WaitForSingleObject(child.hProcess, 60) == WAIT_OBJECT_0;
     }
-    if (!done) TerminateProcess(child.hProcess, 1);
+    if (writer) CloseHandle(writer);
+    if (!done && WaitForSingleObject(child.hProcess, 350) != WAIT_OBJECT_0)
+        TerminateProcess(child.hProcess, 1);
     DWORD code = 1;
     GetExitCodeProcess(child.hProcess, &code);
     CloseHandle(input);
     CloseHandle(child.hProcess);
-    if (code != 0) return {};
+    if (!codex && code != 0) return {};
 #else
     fs::path exe = "/proc/self/exe";
-    if (i < 2) {
-        string name = i ? "grok" : "gh";
+    if (codex || i < 2) {
+        string name = codex ? "codex" : i ? "grok" : "gh";
         auto home = std::getenv("HOME");
         exe = "/usr/bin/" + name;
         for (auto base : {"/usr/local/bin/", "/snap/bin/", "/home/linuxbrew/.linuxbrew/bin/"})
             if (!fs::exists(exe)) exe = base + name;
         if (!fs::exists(exe) && home) exe = fs::path(home) / ".local/bin" / name;
+    }
+    auto home = std::getenv("HOME");
+    std::vector<string> cliEnv;
+    std::vector<char *> vars;
+    if (codex) {
+        if (!home || !fs::path(home).is_absolute()) return {};
+        string paths = "/usr/local/bin:/usr/bin:/bin:/snap/bin:/home/linuxbrew/.linuxbrew/bin";
+        for (auto base : {".local/bin", ".npm-global/bin", ".volta/bin", ".cargo/bin"}) {
+            auto dir = fs::path(home) / base;
+            if (!fs::exists(exe)) exe = dir / "codex";
+            paths += ":" + dir.string();
+        }
+        if (access(exe.c_str(), X_OK) != 0) {
+            missingCLI = true;
+            return {};
+        }
+        cliEnv = {string("HOME=") + home, "NO_COLOR=1", "PATH=" + paths};
+        auto config = std::getenv("CODEX_HOME");
+        if (config && fs::path(config).is_absolute())
+            cliEnv.emplace_back(string("CODEX_HOME=") + config);
+        for (auto &entry : cliEnv)
+            vars.push_back(entry.data());
+        vars.push_back(nullptr);
     }
     string command = exe.string();
     std::vector<char *> argv{command.data(), args.data()};
@@ -154,27 +283,45 @@ string run(int i, bool login, const Stop &cancel) {
     argv.push_back(nullptr);
     int fd[2];
     if (pipe2(fd, O_CLOEXEC)) return {};
+    int requests[2] = {-1, -1};
+    if (codex && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, requests)) {
+        close(fd[0]);
+        close(fd[1]);
+        return {};
+    }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, fd[1], 1);
-    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+    if (codex) {
+        posix_spawn_file_actions_addchdir_np(&actions, home);
+        posix_spawn_file_actions_adddup2(&actions, requests[0], 0);
+    } else
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
     posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
     pid_t pid;
-    int rc = posix_spawn(&pid, command.c_str(), &actions, nullptr, argv.data(), environ);
+    int rc = posix_spawn(&pid, command.c_str(), &actions, nullptr, argv.data(),
+                         codex ? vars.data() : environ);
     posix_spawn_file_actions_destroy(&actions);
     close(fd[1]);
+    if (codex) close(requests[0]);
     if (rc) {
+        if (codex) close(requests[1]);
         close(fd[0]);
         return {};
     }
     fcntl(fd[0], F_SETFL, O_NONBLOCK);
     int status = 0;
     bool done = false;
-    while (active()) {
+    auto sendRequest = [&](const string &bytes) {
+        return send(requests[1], bytes.data(), bytes.size(), MSG_NOSIGNAL) == ssize_t(bytes.size());
+    };
+    bool ready = !codex || sendRequest(initialize);
+    while (ready && active()) {
         auto n = read(fd[0], buf, sizeof buf);
-        if (n > 0)
+        if (n > 0) {
             result.append(buf, n);
-        else if (done)
+            if (codex && !rpc.read(result, sendRequest)) break;
+        } else if (done)
             break;
         else if (waitpid(pid, &status, WNOHANG) == pid)
             done = true;
@@ -182,14 +329,20 @@ string run(int i, bool login, const Stop &cancel) {
             std::this_thread::sleep_for(milliseconds(60));
     }
     close(fd[0]);
+    if (codex) {
+        close(requests[1]);
+        for (int j = 0; !done && j < 10; j++) {
+            done = waitpid(pid, &status, WNOHANG) == pid;
+            if (!done) std::this_thread::sleep_for(milliseconds(35));
+        }
+    }
     if (!done) {
         kill(pid, SIGKILL);
         waitpid(pid, &status, 0);
-        return {};
     }
-    if (!WIFEXITED(status) || WEXITSTATUS(status)) return {};
+    if (!codex && (!WIFEXITED(status) || WEXITSTATUS(status))) return {};
 #endif
-    return active() ? result : string{};
+    return active() ? (codex ? rpc.response : result) : string{};
 }
 } // namespace
 Sync::~Sync() {
@@ -206,10 +359,14 @@ bool Sync::ok(int i) const {
     return false;
 }
 void Sync::merge(Limits &data) const {
-    constexpr int ids[] = {6, 9, 8, 3, 2, 10};
-    for (int i = 0; i < 6; i++) {
+    constexpr int ids[] = {6, 9, 8, 3, 2, 10, 0, 1};
+    for (int i = 0; i < SyncCount; i++) {
         auto &dest = data[ids[i]];
-        if (dest.windows[0].minutes || i == 2 || !ok(i)) continue;
+        if (i == 2 || !ok(i)) continue;
+        if (dest.windows[0].minutes && (i < ClaudeWeb || dest.recorded >= recorded(i))) continue;
+        dest = {};
+        dest.shared = jobs[i].data.report.shared;
+        dest.synced = recorded(i);
         // A scheduled refresh is not user activity. ok() checks the actual timestamp.
         dest.recorded = 0;
         int n = 0;
@@ -218,7 +375,7 @@ void Sync::merge(Limits &data) const {
     }
 }
 void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < SyncCount; i++) {
         auto &j = jobs[i];
         bool enabled = mask & (1 << i);
         if (toggle == (1 << i)) failed &= ~toggle;
@@ -227,8 +384,8 @@ void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
             j.data = {};
             j.next = {};
             j.login = false;
-            if (i >= 3 && toggle == (1 << i)) j.forget = true;
-        } else if (toggle == (1 << i) && i >= 3)
+            if (webSource(i) && toggle == (1 << i)) j.forget = true;
+        } else if (toggle == (1 << i) && webSource(i))
             j.login = true;
         if (busy(i)) {
             if (j.task.wait_for(seconds(0)) != std::future_status::ready) continue;
@@ -254,15 +411,18 @@ void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
         }
         if (!enabled || (!j.login && !force && steady_clock::now() < j.next)) continue;
         // Load at most one background web engine at a time.
-        if (i >= 3 && !j.login) {
+        if (webSource(i) && !j.login) {
             if (force) j.next = {};
-            if (busy(3) || busy(4) || busy(5)) continue;
+            if (busy(3) || busy(4) || busy(5) || busy(ClaudeWeb)) continue;
         }
         j.next = steady_clock::now() + minutes(5);
         j.stop = std::make_shared<std::atomic_bool>(false);
         try {
             j.task = std::async(std::launch::async, [i, login = j.login, stop = j.stop] {
-                return parseQuota(i, i == 2 ? deepBalance() : run(i, login, stop));
+                bool missingCLI = false;
+                auto result = parseQuota(i, i == 2 ? deepBalance() : run(i, login, stop, missingCLI));
+                result.missingCLI = missingCLI;
+                return result;
             });
         } catch (...) {
         }

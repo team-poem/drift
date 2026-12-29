@@ -144,7 +144,15 @@ void run() {
             "invalid percent");
     require(drift::recordLimit({"--record-limit", "other", "300", "42", "1"}, folder) == 64,
             "stale reset");
+    // Restore the seventh-most-recent report even if a large tool event follows it.
+    write(openai, std::string(340000, 'x') + "\n", true);
+    fs::last_write_time(openai, fs::file_time_type::clock::now() - 30s);
+    for (int i = 0; i < 6; ++i)
+        write(openai.parent_path() / ("empty" + std::to_string(i) + ".jsonl"), "{}\n");
     watcher.enable(31);
+    for (int attempt = 0; attempt < 250 && !watcher.limits()[1].windows[0].minutes; attempt++)
+        std::this_thread::sleep_for(20ms);
+    require(watcher.limits()[1].windows[0].left == 77, "startup recovery behind a large tool event");
     write(anthropic, claude(5) + claude(7) + claude(7), true);
     write(openai, codex(210, 90, 60) + codex(210, 90, 60), true);
     write(snapshot, "{\"messages\":[" + gemini("a", 10) + "]}");
@@ -157,6 +165,8 @@ void run() {
     expect(watcher, {{127, 70, 68, 110, 0}, {300, 60, 100, 10, 0}}, "initial increments");
 
     auto limits = watcher.limits();
+    require(watcher.lastLimit(1) > 0, "Codex timestamp");
+    watcher.refreshLimits();
     require(limits[1].windows[0].left == 77 && limits[3].windows[0].left == 14, "limit reports");
     write(bridge, "200,\"output\":20,\"cached\":30}\n", true);
     write(bridge, "{\"timestamp\":\"invalid\",\"id\":\"bad-date\",\"input\":70}\n", true);

@@ -2,10 +2,22 @@ import Foundation
 
 // Independent of token ingestion. Refreshing a quota never sends a usage event.
 enum QuotaSource: String, CaseIterable {
-  case github, grok, deepseek, cursor, gemini, qwen
+  case claude, codex, github, grok, deepseek, cursor, gemini, qwen
   var account: QuotaAccount? { QuotaAccount(rawValue: rawValue) }
+  var tool: String? {
+    switch self {
+    case .claude: return "Claude Code"
+    case .codex: return "Codex"
+    case .github: return "Copilot"
+    case .cursor: return "Cursor"
+    case .gemini: return "Gemini CLI"
+    default: return nil
+    }
+  }
   var title: String {
     switch self {
+    case .claude: return "Claude · claude.ai"
+    case .codex: return "Codex · CLI"
     case .github: return "Copilot · GitHub CLI"
     case .grok: return "Grok · Grok CLI"
     case .deepseek: return tr("DeepSeek balance · API", "DeepSeek 잔액 · API")
@@ -17,6 +29,7 @@ enum QuotaSource: String, CaseIterable {
 
   func read() -> QuotaResult {
     switch self {
+    case .codex: return CodexQuota.read()
     case .github:
       guard
         let data = Self.command("gh", ["api", "--hostname", "github.com", "copilot_internal/user"])
@@ -30,7 +43,7 @@ enum QuotaSource: String, CaseIterable {
         key.utf8.allSatisfy({ (33...126).contains($0) })
       else { return .init() }
       return BalanceRequest().fetch(key)
-    case .cursor, .gemini, .qwen: return .init()
+    case .claude, .cursor, .gemini, .qwen: return .init()
     }
   }
 
@@ -116,6 +129,8 @@ struct QuotaResult {
   var values = [String: Allowance]()
   var balance: String?
   var readAt = Date()
+  enum Problem { case missingCLI }
+  var problem: Problem?
   typealias Row = [String: Any]
   static func number(_ value: Any?) -> Double? {
     guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
@@ -207,22 +222,22 @@ final class QuotaSync {
       return source.account == nil ? tr("Off", "끔") : tr("Sign in…", "로그인…")
     }
     if source == .deepseek, let balance { return balance }
-    let labels = result.values.compactMap { name, report in
-      report.live(at: Date()).first.map { Allowance.key(name) + " " + String($0.left) + "%" }
-    }.sorted()
-    if labels.isEmpty {
-      switch source {
-      case .github: return tr("Check gh login or plan", "gh 로그인·요금제 확인")
-      case .grok: return tr("Check Grok CLI login or plan", "Grok CLI 로그인·요금제 확인")
-      case .deepseek: return tr("Check API key or connection", "API 키·연결 확인")
-      case .cursor, .gemini, .qwen: return tr("Check sign-in or plan", "로그인·요금제 확인")
+    for (_, report) in result.values {
+      if let value = report.live(at: Date()).first {
+        let time = DateFormatter.localizedString(from: report.recorded, dateStyle: .none, timeStyle: .short)
+        return "\(value.left)% · " + time
       }
     }
-    if source.account != nil, let value = result.values.first?.value.live(at: Date()).first {
-      return "\(value.left)%"
+    if !result.values.isEmpty { return tr("Expired · refresh", "만료됨 · 새로고침") }
+    switch source {
+    case .codex:
+      return result.problem == .missingCLI
+        ? tr("CLI not found", "CLI 없음") : tr("Check CLI login or plan", "CLI 로그인·요금제 확인")
+    case .github: return tr("Check gh login or plan", "gh 로그인·요금제 확인")
+    case .grok: return tr("Check Grok CLI login or plan", "Grok CLI 로그인·요금제 확인")
+    case .deepseek: return tr("Check API key or connection", "API 키·연결 확인")
+    case .claude, .cursor, .gemini, .qwen: return tr("Check sign-in or plan", "로그인·요금제 확인")
     }
-    return labels.count > 2
-      ? tr("\(labels.count) tools", "\(labels.count)개 도구") : labels.joined(separator: ", ")
   }
   func configure(_ selection: Set<QuotaSource>, change: @escaping () -> Void) {
     guard selection != active else { return }

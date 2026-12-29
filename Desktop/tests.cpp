@@ -198,6 +198,18 @@ void readingTests() {
 void quotaTests() {
     using Json = nlohmann::json;
     auto reset = std::time(nullptr) + 4000;
+    Json pool = {
+        {"limitId", "codex"},
+        {"planType", "business"},
+        {"primary", {{"usedPercent", 31.2}, {"windowDurationMins", 300}, {"resetsAt", reset}}}};
+    Json answer = {{"id", 2}, {"result", {{"rateLimits", pool}}}};
+    auto codex = parseQuota(CodexCLI, answer.dump()).report;
+    assert(codex.shared && codex.windows[0].left == 68 && codex.windows[0].minutes == 300);
+    answer["result"]["rateLimits"]["limitId"] = "someOtherLimit";
+    assert(!parseQuota(CodexCLI, answer.dump()).report.recorded);
+    answer["result"]["rateLimitsByLimitId"]["codex"] = pool;
+    assert(parseQuota(CodexCLI, answer.dump()).report.windows[0].left == 68);
+    assert(!parseQuota(CodexCLI, R"({"id":2,"error":{"message":"not signed in"}})").report.recorded);
     Json q = {{"unlimited", false},
               {"entitlement", 350},
               {"percent_remaining", 84.6},
@@ -233,11 +245,11 @@ void quotaTests() {
     s.begin();
     s.sources = 16;
     s.pins = {10, 7};
-    s.syncMask = 3;
+    s.syncMask = 195;
     s.sharedIcon = true;
     assert(s.save(h.dir));
     State restored;
-    assert(restored.load(h.dir) && restored.pins == s.pins && restored.syncMask == 3 &&
+    assert(restored.load(h.dir) && restored.pins == s.pins && restored.syncMask == 195 &&
            restored.sharedIcon);
     for (int i = 7; i < brandCount; i++)
         assert(!recordLimit(
@@ -255,6 +267,40 @@ void quotaTests() {
     assert(!hasLabel(app.panel(), "10%"));
     app.choose(LimitPrev);
     assert(hasLabel(app.panel(), "10%"));
+}
+void monitorOnlyTests() {
+    Sandbox h;
+    App app(h.dir, h.dir, false, h);
+    app.choose(Sources);
+    checkPanel(app.panel());
+    assert(hasLabel(app.panel(), "Track AI without growth"));
+    app.choose(MonitorPaused);
+    app.choose(SourceID + 4);
+    app.choose(SyncMenu);
+    app.choose(SyncID + CodexCLI);
+    app.choose(SyncNow);
+    checkPanel(app.panel());
+    assert(hasLabel(app.panel(), "Codex CLI"));
+    auto reset = std::to_string(std::time(nullptr) + 3000);
+    assert(!recordLimit({"--record-limit", "other", "300", "45", reset}, h.dir));
+    assert(!recordUsage({"other", "monitor", "322", "0"}, h.dir));
+    app.displays({{0, 0, 1280, 800}});
+    for (int i = 0; i < 250; ++i) {
+        app.tick(.2);
+        if (hasLabel(app.readings(), "45%")) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    assert(hasLabel(app.readings(), "45%"));
+    for (int i = 0; i < 12; ++i)
+        app.tick(.2);
+    app.choose(Back);
+    app.choose(TokensPage);
+    app.choose(RangeID + 2);
+    assert(hasLabel(app.panel(), "322"));
+    app.choose(Growth);
+    State restored;
+    assert(restored.load(h.dir) && restored.grow && restored.monitorPaused);
+    assert(!restored.today.fresh() && !restored.distance && !restored.active().xp);
 }
 void limitRoutes() {
     Sandbox h;
@@ -421,6 +467,50 @@ void desktopRoutes() {
     press(Update);
 }
 
+void distantSeas() {
+    Sandbox h;
+    State s;
+    s.midnight();
+    s.begin();
+    s.sources = 1;
+    Tokens t;
+    t.fresh[0] = 1;
+    std::set<std::vector<Color>> foods;
+    for (int i = 0; i < SeaStops; ++i) {
+        Image food;
+        meal(food, i);
+        assert(foods.insert(food.pixels).second);
+        if (i < SeaCoast) continue;
+        auto stop = seaStop(i);
+        assert(stop.level == 50 + (i - SeaCoast) * 10 && stop.km > seaStop(i - 1).km);
+        s.active().xp = threshold(stop.level) - 1;
+        s.distance = stop.km * 1000;
+        assert(s.unlocked() == i - 1);
+        ++s.active().xp;
+        s.active().totalTokens = --s.distance;
+        assert(s.unlocked() == i - 1);
+        s.consume(t);
+        assert(s.unlocked() == i && s.region == i && s.friends() == 127);
+        for (double age = 0; age < 20; age += .1) {
+            double rate = seaCurrent(i, age);
+            assert(rate >= .85 && rate <= 1.15);
+        }
+    }
+    assert(s.save(h.dir));
+    State saved;
+    assert(saved.load(h.dir) && saved.region == SeaStops - 1);
+    App app(h.dir, h.dir, false, h);
+    for (int id : {int(Map), int(MapPrevious), int(MapNext), RegionID + SeaCoast, int(Confirm)}) {
+        if (id != Map) {
+            const auto &p = app.panel();
+            assert(std::any_of(p.buttons.begin(), p.buttons.end(),
+                               [id](const auto &b) { return b.id == id; }));
+        }
+        app.choose(id);
+        checkPanel(app.panel());
+    }
+    assert(saved.load(h.dir) && saved.region == SeaCoast);
+}
 void rewards() {
     State s;
     Tokens t;
@@ -539,9 +629,11 @@ void updates() {
 int main() {
     readingTests();
     quotaTests();
+    monitorOnlyTests();
     limitRoutes();
     desktopRoutes();
     rewards();
+    distantSeas();
     updates();
     growthTests();
     drift::playTests();

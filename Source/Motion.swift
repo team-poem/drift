@@ -22,11 +22,11 @@ extension SwiftWhale {
   func allowHabitatLife(near: Bool, active: Bool) -> Bool {
     growing && habitatEnabled && inputIdle && !near && !active
       && focus < 1 && deadline == 0 && !paused && !aligning && !bait.isChasing
-      && !locked && !sleeping && diving == 0 && journey.equippedCompanions.isEmpty && partner < 0
+      && !locked && !sleeping && diving == 0 && journey.equippedCompanions.isEmpty && partner < 0 && escort.opacity == 0
   }
 
   func updateActivity(at t: Double, keyIdle: Double, quiet: Bool) {
-    inputIdle = growing && quiet
+    inputIdle = quiet
     // Input gates new drops in idleForPlay. A click or scroll during the fall
     // must not cancel a chase already in progress.
     if deadline > 0 { deferAutomaticDrop(at: t) }
@@ -46,9 +46,9 @@ extension SwiftWhale {
       sample()
       readAt = t + 4
     }
-    if (watchKeys || growing) && t - keyAt >= 0.25 {
+    if (watchKeys || growing || school) && t - keyAt >= 0.25 {
       let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-      updateActivity(at: t, keyIdle: idle, quiet: growing && inputIsQuiet(keyIdle: idle))
+      updateActivity(at: t, keyIdle: idle, quiet: (growing || school) && inputIsQuiet(keyIdle: idle))
     }
     advance(at: t, dt: dt, pointer: pointer())
   }
@@ -66,10 +66,24 @@ extension SwiftWhale {
     }
     var pose = Breach()
     let leap = game == 2 || game == 4
+    // Finish the turn before loading a signature. A front-facing sprite
+    // cannot show a side-on fluke strike, especially on a steep leg.
+    if swimmingPose.turning && trick != 8 {
+      if leap && elapsed <= dt + 0.001 {
+        playStart = t
+        elapsed = 0
+        if trick == 5 || trick == 9 { trickStart = t }
+      }
+      if trick == 2 && t - trickStart <= dt + 0.001 { trickStart = t }
+    }
+    if trick == 2 {
+      let u = (t - trickStart) / trickDuration
+      step *= 1 - 0.89 * actionBlend(u)
+    }
     swimmingPose.beat(age: age, dt: dt, species: kind, load: react ? load : 0)
     phase +=
       dt * ageTempo(lookState.stage) * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2)
-      * sqrt(rate)
+      * sqrt(rate) * (game == 0 && trick == 0 ? seaCurrent(Int32(habitat), age) : 1)
       * (1 - 0.62 * look)
     if game == 5 { phase += dt * 3.7 * tanh(hypot(pursuit.x, pursuit.y) / 300) }
     let thrust = game == 0 && trick == 0 ? swimmingPose.propulsion(phase) : 1
@@ -78,6 +92,10 @@ extension SwiftWhale {
     if leap {
       pose = actionPose(kind, elapsed, turnSign, game == 4)
       step *= actionStride(kind, pose, game == 4, speed, base)
+      if lane == 3 {
+        step *= actionTravel(Int32(kind), game == 4 ? 1 : 0, elapsed / actionDuration(kind, game == 4),
+                             swimmingPose.inclination)
+      }
     }
     if chasing { step = 0 }
     if returnStart != 0 { step *= smooth((t - returnStart) / 0.8) }
@@ -91,7 +109,7 @@ extension SwiftWhale {
     }
     pitch = 0
     scale += (target - scale) * dt * 0.5
-    let bob = swimmingPose.heave(age, phase)
+    let bob = swimmingPose.heave(age, phase) * (1 - pose.weight)
     var p = CGPoint(
       x: right ? sea.minX + x : sea.maxX - x,
       y: laneY(displays[screenIndex], Int32(lane), depth) + bob + rise)
@@ -100,7 +118,8 @@ extension SwiftWhale {
       p.y += bob * 0.46
       if gateStage != 2 {
         let room = tanh((sea.midY - p.y) / 120 + 0.72)
-        p.y += 26 * scale * room * swimmingPose.bank * swimmingPose.bank
+        let level = 1 - 0.91 * waterEase(abs(swimmingPose.inclination) / 0.95)
+        p.y += 26 * scale * room * swimmingPose.bank * swimmingPose.bank * level
       }
     } else if !chasing && next >= 0 && !entering {
       p = swim(step, bob: bob)
@@ -143,7 +162,7 @@ extension SwiftWhale {
       angle += swimmingPose.trim(age, phase) * level * (lane == 3 ? 0.46 : 1)
       angle += swimmingPose.edgePitch
     }
-    swimmingPose.steer(right: right, angle: angle, dt: dt, chasing: chasing, leaping: leap)
+    swimmingPose.steer(right: right, angle: angle, dt: dt, chasing: chasing, leaping: leap || trick == 2)
     let lean = kind == 1 || kind == 4 ? 0.14 : kind == 2 || kind == 5 ? 0.06 : 0.10
     pitch =
       swimmingPose.heading * swimmingPose.inclination
@@ -157,12 +176,15 @@ extension SwiftWhale {
     } else if leap {
       let area = displays[screen(at: p)].safe
       var lift = pose.lift * jumpHeight
-      let clearance = 56 * scale
+      let slap = game == 4 && kind == 1
+      let clearance = (slap ? 38.0 : 56.0) * scale
       let up = max(0, area.maxY - p.y - clearance)
       let down = max(0, p.y - area.minY - clearance)
       let u = elapsed / actionDuration(kind, game == 4)
       var offset = 0.0
-      if jumpHeight > 0 && up < jumpHeight {
+      if slap {
+        lift -= chestPivot(pose.pitch, scale, u)
+      } else if jumpHeight > 0 && up < jumpHeight {
         // Move away from a top edge before surfacing. Keep the animal upright.
         let space = min(down, jumpHeight - up)
         let settle = betweenB(u, 0, 0.28) - betweenB(u, 0.72, 1)
@@ -175,11 +197,10 @@ extension SwiftWhale {
         impactPoint = CGPoint(x: p.x + direction * 12 * scale, y: p.y + offset - 6 * scale)
         impactSet = true
       }
-      p.y +=
-        lift > 0
-        ? min(lift, max(0, area.maxY - p.y - 55 * scale))
-        : max(lift, min(0, area.minY - p.y + 25 * scale))
-      pitch = pitch * (1 - pose.weight) + direction * (jumpHeight >= 0 ? 1 : -1) * pose.pitch
+      p.y += limitLift(lift, up, p.y - area.minY - 25 * scale)
+      let blend = max(pose.weight, actionBlend(u))
+      pitch = pitch * (1 - blend)
+        + swimmingPose.heading * (jumpHeight >= 0 ? 1 : -1) * pose.pitch
       if elapsed >= actionDuration(kind, game == 4) {
         game = 0
         pose = Breach()
@@ -230,8 +251,8 @@ extension SwiftWhale {
     let box = CGRect(
       x: p.x - 56 * k, y: p.y - 30 * k - dive * 42, width: 112 * k,
       height: round(60 * k))
+    if growing || escort.slot >= 0 { updateCompany(box, t, elapsed, dt) }
     paint(pose, leap: leap, age: age, time: t, elapsed: elapsed, mouse: mouse, k: k)
-    if growing { updateBuddy(box, t, elapsed) }
     present(box, alpha: reveal * opacity * attenuation * smooth(age / 0.85) * (1 - dive))
     updatePointerCapture(at: mouse)
   }

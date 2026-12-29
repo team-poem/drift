@@ -4,6 +4,7 @@
 #include "readings.hpp"
 #include "sync.hpp"
 #include "pixels.h"
+#include "../Source/Steering.h"
 #include "play.hpp"
 #include <array>
 #include <string>
@@ -145,11 +146,11 @@ enum Action {
     SpeciesID = 100,
     SourceID = 110,
     FriendID = 120,
-    RegionID = 130,
     ShopID = 140,
     MoveID = 150,
     RangeID = 160,
     DetailID = 170,
+    RegionID = 180,
     SampleID = 200,
 #include "growth_ids.inc"
 
@@ -187,6 +188,7 @@ enum {
     SharedIcon,
     PinPrev,
     PinNext,
+    MonitorPaused,
     SyncID = 850,
     PinID = 900,
     Shelf = 800,
@@ -257,6 +259,8 @@ struct Swim {
     Point cursor, orbit, lastHeart, origin, landing;
     std::optional<Point> manualAt, automaticAt, activeAt;
     bool hasCursor = false, pressed = false, nearbyLife = false;
+    Escort escort{-1,0,0};
+    DepthStroke depth{};
     double movedAt = -100, look = 0, hover = 0, love = 0, keyTime = 0, fade = 1;
     double trickTime = 0, spark = 0, breath = -1, nextMove = 120, spin = 1;
     unsigned queuedSource = 0, activeSource = 0;
@@ -287,7 +291,7 @@ struct Swim {
     void project(const State &s, Point center);
     void poseMove(Pose &pose, Point &center, double &angle, double dt, int kind);
     void effects(const State &s, const Pose &pose, double angle, int sign, bool foreground);
-    void shoal(const State &s, double heading, double tilt, double dt);
+    void shoal(const State &s, double heading, double tilt, double dt, bool quiet);
 };
 enum class CheckReason { Hourly, Dashboard };
 inline bool updateDue(CheckReason reason, double elapsed, bool automatic, bool busy, bool offered) {
@@ -306,6 +310,7 @@ struct App::Impl {
     bool syncMenu = false;
     int limitPage = 0, pinPage = 0;
     Limits limits() const;
+    const Tokens &displayCounts() const {return s.grow ? s.today.counts : pulse.session;}
     int logo(int i, const Limits &data) const {
         return i == 1 && s.sharedIcon && data[1].shared ? 7 : i;
     }

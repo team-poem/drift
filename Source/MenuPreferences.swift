@@ -79,8 +79,15 @@ extension MenuSheet {
       let lane = Settings.choices.first(where: { $0.key == "lane" })!
       let path = local(lane.values[lane.tags.firstIndex(of: app.lane) ?? 0])
       let enabled = app.sources.count
-      let tools =
-        app.growing ? tr("\(enabled) enabled", "\(enabled)개 사용 중") : tr("Growth off", "성장 꺼짐")
+      let connections = app.syncSelection.count
+      let tools: String
+      if !app.monitoringAI {
+        tools = tr("Tracking off", "집계 꺼짐")
+      } else if connections > 0 {
+        tools = tr("\(enabled) local · \(connections) linked", "로컬 \(enabled) · 연동 \(connections)")
+      } else {
+        tools = tr("\(enabled) enabled", "\(enabled)개 사용 중")
+      }
       let options: [(MenuPage, String, String)] = [
         (.motion, "water.waves", path),
         (
@@ -170,7 +177,7 @@ extension MenuSheet {
     case .edit: editControls()
     case .general: generalControls()
     case .sources:
-      if app.growing {
+      if app.monitoringAI {
         link(tr("Auto limits", "한도 연동")) { sheet in
           let tools = QuotaSource.allCases
           let options =
@@ -187,7 +194,7 @@ extension MenuSheet {
             if index < tools.count {
               s.app.toggleQuota(tools[index])
             } else if index == tools.count {
-              s.app.quotaSync.refresh { [weak app = s.app] in app?.refreshJourney() }
+              s.app.refreshLimits()
             } else {
               s.app.prefs.set(!s.app.prefs.bool(forKey: "sharedChatGPT"), forKey: "sharedChatGPT")
               s.app.refreshJourney()
@@ -199,22 +206,33 @@ extension MenuSheet {
         let on = app.sources.contains(key)
         let name = key == "Other" ? tr("Other tools", "기타 도구") : local(key)
         let status = app.usage[key]?.link ?? .checking
-        let value = app.growing ? (on ? status.title : onOff(false)) : tr("Paused", "일시 정지")
+        let value: String
+        if !app.monitoringAI {
+          value = tr("Paused", "일시 정지")
+        } else if !on {
+          value = onOff(false)
+        } else if key == "Claude Code" || key == "Codex" {
+          let quota = app.activeQuota(key, on: Date(), synced: app.quotaSync.reports)
+          let label = quota?.live(at: Date()).first.map { "\($0.left)%" } ?? "—"
+          value = (status == .connected ? tr("Tokens", "집계 중") : status.title) + " · " + label
+        } else {
+          value = status.title
+        }
         row(
           key, key == "Copilot" ? "Copilot · CLI / VS Code" : name, value, 64 + 32 * Double(i), 32,
-          arrow: on ? "checkmark" : "", highlight: on && status == .connected, enabled: app.growing
+          arrow: on ? "checkmark" : "", highlight: on && status == .connected, enabled: app.monitoringAI
         ) {
           $0.app.setSource(key, !on)
         }
       }
-      if !app.growing {
-        control("startGrowth", startTitle, 17, 278, 310, 38, .primary) { $0.startGrowth() }
-      } else {
-        control(
-          "bridge", tr("Connection details", "도구별 연결 정보"), 17, 277, 310, 32,
-          .button
-        ) { $0.app.showLog(4) }
-      }
+      control(
+        "bridge", tr("Details", "연결 정보"), 17, 277, 100, 32, .button, enabled: app.monitoringAI
+      ) { $0.app.showLog(4) }
+      let monitor = app.monitorWhilePaused
+      control(
+        "monitorAI", (monitor ? "✓ " : "") + tr("Track without growth", "성장이 꺼져도 집계"),
+        123, 277, 204, 32, monitor ? .accent : .button
+      ) { $0.app.monitorWhilePaused = !monitor }
     default: break
     }
   }
@@ -308,9 +326,10 @@ extension MenuSheet {
       for i in 0..<6 { divider(88 + 34 * Double(i)) }
     case .sources:
       for i in 0..<6 { divider(80 + Double(i) * 32) }
-      if app.growing {
-        hint(tr("Usage counts stay on your Mac.", "선택한 도구의 사용량을 이 Mac에만 기록해요."), 316)
-      }
+      hint(
+        app.monitoringAI
+          ? tr("Token activity and remaining limits are separate.", "토큰 집계와 남은 한도는 별도로 확인해요.")
+          : tr("Enable tracking to use AI tools without XP.", "집계를 켜면 XP 없이 AI 사용량을 확인할 수 있어요."), 319)
     case .general:
       for i in 0..<4 { divider(99 + 41 * Double(i)) }
       hint(app.updates.status, 244)

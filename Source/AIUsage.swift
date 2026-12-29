@@ -32,6 +32,8 @@ final class AIUsage {
   private var stream: FSEventStreamRef?
   private var fallback: DispatchSourceTimer?
   var isWatching: Bool { stream != nil || fallback != nil }
+  private var reader: Reader?
+  private var refreshing = false
   private var generation = 0
   private let queue = DispatchQueue(label: "com.team-poem.drift.usage", qos: .utility)
   private let home: URL
@@ -62,6 +64,7 @@ final class AIUsage {
         receive(provider, fresh, cached)
       }
     }
+    self.reader = reader
     reader.onReports = { [weak self] values in
       DispatchQueue.main.async { [weak self] in
         guard let self, self.generation == token, self.reports != values else { return }
@@ -120,7 +123,22 @@ final class AIUsage {
     }
   }
 
+  func refreshLimits() {
+    guard let reader, !refreshing else { return }
+    refreshing = true
+    let token = generation
+    queue.async { [weak self, weak reader] in
+      autoreleasepool { reader?.refreshLimits() }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == token else { return }
+        self.refreshing = false
+      }
+    }
+  }
+
   func stop() {
+    refreshing = false
+    reader = nil
     generation += 1
     allowance = nil
     reports.removeAll()
@@ -191,8 +209,8 @@ private final class Reader {
       let f = try? FileHandle(forReadingFrom: url)
     else { return }
     defer { try? f.close() }
-    guard let end = try? f.seekToEnd(), (try? f.seek(toOffset: end - min(end, 262144))) != nil,
-      let data = try? f.read(upToCount: 262144)
+    guard let end = try? f.seekToEnd(), (try? f.seek(toOffset: end - min(end, 1_048_576))) != nil,
+      let data = try? f.read(upToCount: 1_048_576)
     else { return }
     for line in data.split(separator: 10).reversed()
     where line.range(of: Data("rate_limits".utf8)) != nil {
@@ -396,9 +414,16 @@ private final class Reader {
   private var lastSweep: Date?
   private var activePaths = [String: Date]()
 
+  // Re-check local snapshots without restarting token counters or replaying usage.
+  func refreshLimits() {
+    allowanceModified = .distantPast
+    folderModified = .distantPast
+    poll(recheckCodex: roots["Codex"] != nil)
+  }
+
   // Check a small set of recent files frequently. Older threads can resume in any
   // date folder, so periodically discover changes by mtime, without reading history.
-  func poll(now: Date = Date()) {
+  func poll(now: Date = Date(), recheckCodex: Bool = false) {
     if let file = allowanceFile {
       let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
         .contentModificationDate
@@ -456,8 +481,8 @@ private final class Reader {
     activePaths = activePaths.filter { now.timeIntervalSince($0.value) < 300 }
     var candidates = Set(activePaths.keys).union(bridges.values)
     let elapsed = lastSweep.map { now.timeIntervalSince($0) } ?? .infinity
-    if elapsed < 0 || elapsed >= 20 {
-      let initial = lastSweep == nil
+    if recheckCodex || elapsed < 0 || elapsed >= 20 {
+      let recoverLimits = recheckCodex || lastSweep == nil
       let since = min(now, lastSweep ?? start).addingTimeInterval(-2)
       lastSweep = now
       for (source, root) in roots {
@@ -476,15 +501,15 @@ private final class Reader {
             let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey])
               .contentModificationDate
           else { continue }
-          if initial, source == "Codex", now.timeIntervalSince(modified) < 3600 {
+          if recoverLimits, source == "Codex", now.timeIntervalSince(modified) < 3600 {
             tails.append((modified, url))
             tails.sort { $0.0 > $1.0 }
-            if tails.count > 5 { tails.removeLast() }
+            if tails.count > 12 { tails.removeLast() }
           }
           if modified >= since { candidates.insert(url.path) }
           if now.timeIntervalSince(modified) < 300 { activePaths[url.path] = modified }
         }
-        for (_, url) in tails { recentQuota(url) }
+        for (_, url) in tails { autoreleasepool { recentQuota(url) } }
       }
     }
     for path in candidates {
@@ -649,6 +674,8 @@ private final class Reader {
       write(
         limitFile,
         String(data: try! JSONSerialization.data(withJSONObject: row), encoding: .utf8)! + "\n")
+      // Recent large tool output can place the last quota beyond the previous 256 KiB tail.
+      write(limitFile, String(repeating: " ", count: 300_000) + "\n", true)
       let testReader = Reader(home: sample, env: [:], enabled: ["Codex"]) { _, _, _ in
         preconditionFailure("Replayed tokens")
       }
@@ -658,6 +685,9 @@ private final class Reader {
       precondition(
         limit?.live(at: now).first?.left == 55
           && limit?.live(at: now.addingTimeInterval(130)).isEmpty == true)
+      limit = nil
+      testReader.refreshLimits()
+      precondition(limit?.live(at: now).first?.left == 55)
       let other = Reader(home: sample, env: [:], enabled: ["Other"]) { _, _, _ in
         preconditionFailure("A limit report cannot grant XP")
       }
@@ -692,6 +722,9 @@ private final class Reader {
         Allowance(
           ["primary": ["used_percent": -1, "resets_at": resets, "window_minutes": 300]], date: now)
           == nil)
+      try! FileManager.default.removeItem(at: Allowance.file(sample))
+      claudeReader.refreshLimits()
+      precondition(limit == nil)
       let bridge = home.appendingPathComponent("Library/Application Support/Drift/usage.jsonl")
       write(bridge, "{\"id\":\"old\",\"input\":99999}\n")
       let observer = Reader(

@@ -25,7 +25,7 @@ double action(Pose &p, double time, int k, bool big, int sign) {
     if (time >= duration(k, big)) return 0;
     if (big || k < 4) {
         leap_pose(&p, k, time, big, sign);
-        constexpr double heights[] = {164, 108, -135, 84, 152, 76};
+        constexpr double heights[] = {164, 30, -135, 84, 152, 76};
         return big ? heights[k] : 109;
     }
     if (k == 4) {
@@ -442,15 +442,17 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     playStep(s, elapsed);
     bool chasing = game || foodTime >= 0;
     bool playing = chasing || move >= 0 || trick;
+    bool quiet = idle && !focused && !typing && !pressed && age - movedAt > 1.5;
+    bool turning = yaw > 0 && yaw < 1;
     if (!s.grow || s.quietEvolution || reduced) {
         spark = 0;
         s.evolved = s.levelUp = false;
     } else {
-        if (s.levelUp && !focused && idle) {
+        if (s.levelUp && quiet) {
             spark = 3;
             s.levelUp = false;
         }
-        if (s.evolved && !playing && idle && !focused && !queued) {
+        if (s.evolved && !playing && quiet && !turning && !queued) {
             trick = 9;
             trickTime = 0;
             playing = true;
@@ -460,7 +462,9 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     }
     if (trick) {
         double previous = trickTime;
-        trickTime += dt;
+        if (!turning || trickTime > 0 || (trick != 2 && trick != 5 && trick != 8))
+            trickTime += dt;
+        if (trick == 2) stride *= 1 - .89 * actionBlend(trickTime / 1.8);
         if (trick == 9) {
             if (trickTime < .8 && lastStage >= 0) {
                 stage = lastStage;
@@ -497,7 +501,7 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     double desired = turnGoal;
     constexpr double turnTime[] = {1.9, 1.65, 2.08, 1.60, 1.72, 2.16};
     double change = dt / (chasing ? .87 + .12 * (turnTime[k] - 1.6) : turnTime[k]);
-    if (move < 0 || (yaw > 0 && yaw < 1)) yaw += std::clamp(desired - yaw, -change, change);
+    if ((move < 0 && trick != 2) || turning) yaw += std::clamp(desired - yaw, -change, change);
     double angle = pi * sweep(yaw);
     angle += .052 * std::sin(2 * angle);
     double heading = -std::cos(angle), bank = std::sin(angle);
@@ -511,9 +515,9 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     dx = aim.x - pos.x;
     double dy = aim.y - pos.y;
     double distance = std::max(.01, std::hypot(dx, dy));
-    double ascent = std::clamp(-dy / distance, -1., 1.);
-    double targetPitch = chasing ? std::clamp(-dy / 110, -.54, .54) : std::asin(ascent) * .53;
+    double targetPitch = chasing ? std::clamp(-dy / 110, -.54, .54) : cruisePitch(dx, -dy);
     pitch += (targetPitch - pitch) * (1 - std::exp(-dt * (chasing ? 9 : 3)));
+    depth = depthStroke(depth, k, pitch, dt);
     double tempo[] = {.96,  1.09 + .25 * ease((std::sin(1.41 * age) + .2) / 1.17),
                       .85,  1.08 + .11 * std::sin(age * 1.79),
                       1.21, .74};
@@ -521,8 +525,8 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     double coast = k >= 4 ? .08
                           : ease((std::sin(age * (k == 2 ? .78 : .99)) - .18) * 1.3) *
                                 (k == 2 ? .53 : .27) * (1 - load);
-    phase += dt * tempo[k] * (1 - coast + .12 * bank + .13 * ascent) * (3.2 + load * 4.2) *
-             cadence[stage] * std::sqrt(speeds[s.pace]) * (1 - .62 * look);
+    phase += dt * tempo[k] * (1 - coast + .12 * bank + .13 * std::sin(depth.angle)) * (3.2 + load * 4.2) *
+             cadence[stage] * (!playing && s.grow ? seaCurrent(s.region,age) : 1) * std::sqrt(speeds[s.pace]) * (1 - .62 * look);
     double targetSpeed =
         (36 + load * 68) * speeds[s.pace] * (1 - coast * .45 + .05 * std::cos(2 * phase));
     velocity += (targetSpeed - velocity) * smooth;
@@ -530,16 +534,20 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     pose.impact = -1;
     double lift = 0;
     if (move >= 0) {
-        move += dt;
+        // Hold the first pose through the rest of a turn.
+        if (move > 0 || trick == 9 || !turning) move += dt;
         double height = action(pose, move, k, big, int(spin));
         if (height == 0) move = -1;
         height *= scale * (stage == 0 ? .76 : 1);
-        double up = std::max(0., pos.y - r.y - 55 * scale);
+        bool slap = k == 1 && big;
+        double up = std::max(0., pos.y - r.y - (slap ? 38 : 55) * scale);
         double down = std::max(0., r.y + r.h - pos.y - 30 * scale);
         double u = move / duration(k, big);
         double settle = range(u, 0, .28) - range(u, .72, 1);
-        lift = pose.lift * height + settle * (std::clamp(height, -down, up) - height);
-        lift = std::clamp(lift, -down, up);
+        lift = pose.lift * height + (slap ? -chestPivot(pose.pitch,scale,u)
+                                           : settle * (std::clamp(height,-down,up)-height));
+        lift = limitLift(lift,up,down);
+        if (s.freeSwim) stride *= actionTravel(k,big,u,pitch);
         double speed = k == 1 && big   ? 12
                        : k == 2 && big ? 46
                        : k == 3 && big ? 59
@@ -569,17 +577,19 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
             pos.x -= horizontal * (1 - ease(edge / 76.));
         }
     }
+    if (trick == 2) pose.weight = actionBlend(trickTime / 1.8);
     pose.front = bank;
     pose.slip = bank * (desired > .5 ? 1 : -1) * (yaw > .5 ? -1 : 1);
-    pose.power = 1 - (coast + .25 * bank) * (1 - pose.weight);
-    pose.curl = .22 * pitch + bank * (k >= 4 ? .43 : .31) * heading * (desired ? 1 : -1) * (1 - pose.weight);
+    pose.power = 1 + (depth.stroke * (1 - coast - .25 * bank) - 1) * (1 - pose.weight);
+    pose.curl = (depth.bend + bank * (k >= 4 ? .43 : .31) * heading * (desired ? 1 : -1)) * (1 - pose.weight);
     pose.fin =
-        (.36 * pitch + (k >= 4 ? .10 : .35) * std::sin(phase - 1.6) + .62 * bank) * (1 - pose.weight);
+        (depth.fin + (k >= 4 ? .10 : .35) * std::sin(phase - 1.6) + .62 * bank) * (1 - pose.weight);
     pose.nod = k == 3 ? std::sin(age * .91) * (1 - pose.weight) : 0;
     double trim = chasing ? 0 : .05 * std::cos(age * .46) - .03 * std::sin(phase);
-    double tilt = -heading * ((pitch + trim) * (1 - pose.weight) + pose.pitch);
+    double blend = move < 0 ? pose.weight : std::max(pose.weight,actionBlend(move / duration(k,big)));
+    double tilt = -heading * ((depth.angle + trim) * (1 - blend) + pose.pitch);
     double bob = chasing ? 0 : std::sin(age * .48) * 4 + std::sin(phase - .5) * 1.6;
-    Point center = {pos.x, pos.y + bob - lift};
+    Point center = {pos.x, pos.y + bob * (1 - pose.weight) - lift};
     Point mouse = local(cursor, s);
     if (look > 0) tilt += sign * look * std::clamp((mouse.y - center.y) / 90, -.22, .22);
     if (trick) poseMove(pose, center, tilt, dt, k);
@@ -589,9 +599,9 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     bool near = hasCursor && std::abs(mouse.x - center.x) < 56 * scale + 44 &&
                 std::abs(mouse.y - center.y) < 30 * scale + 26;
     bool busy = playing || look > .05 || gesture.hover || std::abs(gesture.angleSum) > .5;
-    nearbyLife = s.grow && (s.nearby == 1 || (s.nearby == 0 && charging)) && idle && !focused &&
-                 !near && !busy && !reduced && !typing && !pressed && keyTime < 1 &&
-                 age - movedAt > 1.5 && !(s.friends() & ~s.dismissed) && s.partner < 0;
+    nearbyLife = !escort.opacity && s.grow && (s.nearby == 1 || (s.nearby == 0 && charging)) &&
+                 quiet && !near && !busy && !reduced && keyTime < 1 &&
+                 !(s.friends() & ~s.dismissed) && s.partner < 0;
     double opacity = busy ? 1 : near ? .22 : s.typing == 1 && keyTime > 7 ? .48 : 1;
     fade += (opacity - fade) * std::min(1., dt * (near ? 8 : 4));
     constexpr double alpha[] = {.55, .72, .88, 1};
@@ -615,16 +625,16 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
         body.hits.assign(w * h, 0);
     else
         body.hits.clear();
-    shoal(s, heading, tilt, dt);
+    shoal(s, heading, tilt, dt, quiet);
     effects(s, pose, tilt, sign, false);
     Color raw[112 * 60];
     uint8_t mask[112 * 60];
     double air = breath >= 0 ? breath / 1.45 : (std::fmod(age, 19.) - 12) / 1.45;
     paint(s, raw, mask, pose, phase, load, stage, k < 4 && move < 0 ? air : -1.);
     if (s.grow && s.harbor[SeaOwned])
-        seaPaint(raw, s.harbor.data(), reduced ? 0 : phase, pose.front, pose.roll,
+        seaPaintScene(raw, s.harbor.data(), reduced ? 0 : phase, pose.front, pose.roll,
                  s.harbor[SeaWater] == 16 ? seaMonth() : 1, !reduced && big && move >= 0,
-                 !reduced && bubbleUntil > age);
+                 !reduced && bubbleUntil > age, !quiet, escort.slot >= 0 || nearbyLife);
     if (big && move >= 0) {
         if (k == 4) bite(raw, k, pulse(move, .36, .77, 1.04));
         if (k == 5)
@@ -634,7 +644,7 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     }
     blit(im, raw, 112, 60, w / 2, h / 2, scale, tilt, sign > 0, clickable ? &body : nullptr, mask);
     effects(s, pose, tilt, sign, true);
-    if (showXP > 0 && s.grow && s.showXP && !reduced && !game && result <= 0) {
+    if (quiet && showXP > 0 && s.grow && s.showXP && !reduced && !game && result <= 0) {
         int level = s.active().level();
         double pct = level == 100 ? 1
                                   : (s.active().xp - threshold(level)) /

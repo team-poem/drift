@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <math.h>
 
+#include "Voyage.h"
 // Stable storage indices. Append only. Equipped slots store item ID + 1.
 enum {
     SeaOwned,

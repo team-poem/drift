@@ -13,7 +13,7 @@ func signatureName(_ kind: Int) -> String {
 }
 func signatureHeight(_ kind: Int) -> Double {
   switch kind {
-  case 1: return 108
+  case 1: return 30
   case 2: return -135
   case 3: return 84
   case 4: return 152

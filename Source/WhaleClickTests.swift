@@ -12,6 +12,7 @@
       swimming = true
       direct = true
       school = true
+      inputIdle = true
       let panel = panel(at: 0, create: true)!
       let surface = panel.contentView as! Surface
       let tabs = DriftTabs(self)
@@ -76,6 +77,9 @@
       // A baitfish is painted in the same bitmap as the shark, outside its body.
       precondition(pixels[47 * 112 + 78] != 0)
       click(screenPixel(78, 47))
+      inputIdle = false
+      show(1)
+      precondition(pixels[47 * 112 + 78] == 0)
       for flags in [NSEvent.ModifierFlags.command, .shift, .control] { click(body, flags) }
       send(.leftMouseDown, body)
       send(.leftMouseDragged, screenPixel(45, 30))

@@ -13,6 +13,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   lazy var journey = Journey(prefs: prefs)
   let updates = DriftUpdates()
   var partnerIndex = -1, evolutionSurfaced = false, orbitTarget = CGPoint.zero
+  var escort = Escort(slot: -1, opacity: 0, seconds: 0)
   var showHabitatLife = false, inputIdle = false, habitatEnabled = true
   var growing = false, pendingShow = false
   let quotaSync = QuotaSync()

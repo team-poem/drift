@@ -42,6 +42,11 @@ static Breach breachPose(double elapsed, int big, double turn) {
                + .72 * pulseB(u, .83, 1.11, 1.48);
     }
     double sweep = (big ? 1.45 : 1) * pulseB(u, -.05, .42, .95) - .32 * pulseB(u, .9, 1.03, 1.31);
+    if (big) {
+        // The long fins spread on ascent, tuck through the roll, then brake.
+        sweep += .31 * pulseB(u, -.16, .16, .45) - .43 * pulseB(u, .30, .58, .81)
+                 + .23 * pulseB(u, .77, .93, 1.13);
+    }
     return (Breach){z,
                     nose * (big ? 1 : .83),
                     swing,
@@ -67,19 +72,23 @@ static Breach signatureB(int kind, double elapsed, double sign) {
     p.weight = betweenB(u, 0, .22) - betweenB(u, .65, 1);
     p.drive = betweenB(u, 0, .32) - betweenB(u, .6, 1);
     if (kind == 1) {
-        // The chest rolls into the water first. The tail stock leads the
-        // tips by 100 ms, then recoils as the spray fans out at 1.9 s.
-        double rise = pulseB(u, 0, .165, .355);
-        double anchor = pulseB(u, .14, .404, .63);
-        double strike = pulseB(u, .46, .603, .816);
-        double rebound = pulseB(u, .67, .796, 1);
-        p.lift = pulseB(u, 0, .293, .65) - .09 * pulseB(u, .55, .672, .87) + .036 * rebound;
-        p.pitch = .56 * rise - .64 * anchor + .34 * strike - .09 * rebound;
-        p.roll = bank * (.42 * rise - .94 * anchor + .47 * strike);
-        p.sweep = .55 * rise - .85 * anchor + .44 * strike;
-        p.flex = .40 * rise - 1.08 * pulseB(u, .2, .425, .558) + .95 * strike - .22 * rebound;
-        p.kick = .38 * rise - .7 * pulseB(u, .26, .459, .574)
-                 + 1.16 * pulseB(u, .51, .61, .76) - .19 * rebound;
+        // Brace with the flippers. The peduncle starts the descent while
+        // the blades are still high, then the tips whip through and settle.
+        double brace = pulseB(u, 0, .16, .34);
+        double coil = betweenB(u, .10, .405) - betweenB(u, .45, .615);
+        double strike = pulseB(u, .46, .604, .795);
+        double rebound = pulseB(u, .635, .79, .98);
+        p.weight = betweenB(u, 0, .18) - betweenB(u, .68, 1);
+        p.drive = betweenB(u, 0, .27) - betweenB(u, .68, 1);
+        p.lift = pulseB(u, 0, .30, .625) - .18 * pulseB(u, .57, .685, .83) + .053 * rebound;
+        p.pitch = .19 * brace - .68 * coil + .335 * strike - .095 * rebound;
+        p.roll = bank * (.13 * brace - .44 * coil + .18 * strike - .06 * rebound);
+        p.sweep = .42 * brace - .96 * coil + .51 * strike - .19 * rebound;
+        double stock = betweenB(u, .18, .40) - betweenB(u, .465, .576);
+        double tips = betweenB(u, .22, .455) - betweenB(u, .505, .608);
+        p.flex = .21 * brace - 1.12 * stock + 1.0 * pulseB(u, .487, .595, .743) - .31 * rebound;
+        p.kick = .16 * brace - .86 * tips + 1.24 * pulseB(u, .533, .615, .751)
+                 - .32 * pulseB(u, .707, .806, .985);
     } else if (kind == 2) {
         double arch = pulseB(u, 0, .217, .48);
         double plunge = pulseB(u, .217, .594, 1);
@@ -89,19 +98,23 @@ static Breach signatureB(int kind, double elapsed, double sign) {
         p.roll = bank * (.62 * arch - 1.15 * plunge + .28 * pulseB(u, .67, .816, 1));
         p.flex = .51 * arch - .93 * pulseB(u, .234, .433, .611)
                  + .61 * pulseB(u, .55, .725, .96);
-        p.sweep = -.8 * arch + .66 * plunge;
-        p.kick = -.75 * pulseB(u, .31, .477, .64) + .54 * pulseB(u, .57, .768, 1);
+        // Tuck the fins before sounding and let the flukes hang above the dive.
+        p.sweep = -1.02 * arch + .76 * plunge;
+        p.kick = -.93 * (betweenB(u, .26, .385) - betweenB(u, .48, .65))
+                 + .56 * pulseB(u, .56, .75, .97);
     } else if (kind == 3) {
         // Ease angular velocity at both ends of a single corkscrew.
         double turn = 2 * M_PI * betweenB(u, .048, .872);
+        // Slow the roll as the pale belly comes into view.
+        turn += .23 * sin(turn);
         double first = pulseB(u, 0, .419, .756), second = pulseB(u, .621, .824, 1);
         p.lift = first + .43 * second;
         p.pitch = .67 * pulseB(u, 0, .193, .434) - .56 * pulseB(u, .365, .56, .744)
                   + .24 * pulseB(u, .667, .765, .87) - .16 * pulseB(u, .803, .91, 1);
         p.roll = bank * turn;
         p.sweep = .43 * (1 - cos(turn)) - .39 * second;
-        p.flex = .82 * sin(turn + .78) * p.weight;
-        p.kick = .64 * cos(turn - .3) * p.weight;
+        p.flex = .88 * sin(turn + .48) * p.weight;
+        p.kick = .71 * sin(turn - .56) * p.weight;
         p.drive = first + .36 * second;
     } else if (kind == 4) {
         double f = (elapsed - .56) / 1.13;
@@ -111,7 +124,9 @@ static Breach signatureB(int kind, double elapsed, double sign) {
         p.pitch = atan(2.78 * (1 - 2 * f)) * p.weight
                   - .14 * pulseB(f, -.49, -.36, -.21) + .13 * pulseB(f, 1.35, 1.56, 1.79);
         p.roll = bank * (.98 * pulseB(f, -.16, .36, .82) - .52 * pulseB(f, .61, .99, 1.56));
-        p.flex = -.71 * pulseB(f, -.01, .56, .989) + .26 * pulseB(f, .82, 1.14, 1.59);
+        // Load the tail before the upward lunge, then straighten on entry.
+        p.flex = .52 * pulseB(f, -.49, -.19, .05) - .81 * pulseB(f, -.01, .56, .989)
+                 + .26 * pulseB(f, .82, 1.14, 1.59);
         p.sweep = -.43 * p.weight;
         p.kick = pulseB(f, -.44, -.09, .26) - .55 * pulseB(f, .85, 1.14, 1.57);
         p.impact = elapsed - 1.69;
@@ -124,8 +139,9 @@ static Breach signatureB(int kind, double elapsed, double sign) {
         p.pitch = (.72 * sin(arc + .55) - .16 * sin(2 * arc - .25)) * gate;
         p.roll = bank * 1.06 * sin(arc - .12) * gate;
         p.flex = 1.04 * sin(arc - .74) * gate;
-        p.sweep = .85 * up - .78 * down;
-        p.kick = .56 * sin(arc - 1.18) * gate;
+        // The fins open for the feeding pass. The broad tail follows the turn.
+        p.sweep = .92 * pulseB(u, 0, .295, .72) - .78 * down;
+        p.kick = .69 * sin(arc - 1.52) * gate;
         p.weight = .55 * up + .33 * down;
         p.drive = .92 * up + .51 * down;
     }
@@ -214,7 +230,7 @@ static void signatureWake(Pixel *pixels, int kind, double u, double pitch) {
                 strength *= 1 - t * t;
             } else if (kind == 1) {
                 // Three fans leave the tip on successive beats of the slap.
-                double f = (q - .35 - arm * .046) * 1.88;
+                double f = (q - .426 - arm * .043) * 2.13;
                 if (f <= 0 || f >= 1) continue;
                 x = 30 + (t - .5) * 119 * f;
                 y = 26 - 4 * f * (1 - f) * (79 - 32 * arm - 36 * fabs(t - .5));

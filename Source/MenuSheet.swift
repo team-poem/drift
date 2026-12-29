@@ -232,7 +232,7 @@ final class MenuSheet: DeckPage {
     c.clip(to: CGRect(x: 0, y: 0, width: width, height: h))
     NSGradient(colors: [
       col(0x133054), col(0x134365),
-      col([0x187589, 0x187589, 0x1669a6, 0x377690, 0x332777, 0x864434, 0x703e9a][app.habitat]),
+      col(habitatColors[app.habitat]),
     ])!.draw(in: CGRect(x: 0, y: 0, width: width, height: h), angle: 331)
     for (n, x) in [173, 197, 214, 268, 293, 311, 338].enumerated() {
       let q = Double(x)

@@ -8,7 +8,7 @@ func discoveryRequirement(_ i: Int) -> String {
 }
 func number(_ value: Int) -> String { value.formatted(.number) }
 // Menu backgrounds follow the selected habitat. The evolution preview keeps its own palette.
-private let habitatColors = [0x127876, 0x903e61, 0x1669a6, 0x377690, 0x332777, 0x864434, 0x703e9a]
+let habitatColors = Journey.seas.map { Int($0.water) }
 func sky(_ rect: CGRect, route: Int, seed: UInt32 = 0, region: Int? = nil) {
   NSGraphicsContext.saveGraphicsState()
   NSBezierPath(rect: rect).addClip()
@@ -233,11 +233,15 @@ final class WhalePage: NSView {
         caption(row.1, 60, y, 13, .semibold, ink)
         caption(row.2, 60, y + 20, 12, .regular, sub)
       }
-      caption(
-        paused
-          ? tr("Resume to reconnect your selected tools.", "성장을 재개하면 선택한 도구를 다시 연결해요.")
-          : tr("AI connections are off by default.", "처음에는 AI 도구가 연결되어 있지 않아요."),
-        27, 404, 12, .medium, accent)
+      let trackingHint: String
+      if app.monitorWhilePaused {
+        trackingHint = tr("AI tracking is on without growth.", "성장을 꺼도 AI 사용량은 집계해요.")
+      } else if paused {
+        trackingHint = tr("Resume to reconnect your selected tools.", "성장을 재개하면 선택한 도구를 다시 연결해요.")
+      } else {
+        trackingHint = tr("AI connections are off by default.", "처음에는 AI 도구가 연결되어 있지 않아요.")
+      }
+      caption(trackingHint, 27, 404, 12, .medium, accent)
     } else if !history {
       caption(tr("Level \(w.level)", "레벨 \(w.level)"), 27, 169, 19, .bold, ink)
       caption(
@@ -305,7 +309,7 @@ final class WhalePage: NSView {
       caption(
         String(format: "%.1f km", Double(j.totalTokens) / 1000), 332, 171, 13, .semibold, accent,
         true)
-      for i in 0..<Journey.regions.count {
+      for i in Journey.discoveryOrder.indices {
         let y = 207.0 + Double(i) * 26
         let discovered = j.discoveries.contains(Journey.discoveryOrder[i])
         tile(

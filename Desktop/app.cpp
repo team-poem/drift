@@ -8,17 +8,17 @@ App::Impl::Impl(fs::path path, fs::path home, bool korean, Host &owner)
     s.ko = korean;
     readOnly = !s.load(folder);
     checkDay();
-    usage.enable(s.grow ? s.sources : 0);
+    usage.enable(s.monitoring() ? s.sources : 0);
     swim.makeIcon(s);
     lastCheck = 3600;
 }
 void App::Impl::pollLimits(bool force, int bit) {
     if (host.testMode()) return;
     int pending = sync.pending;
-    if (!s.grow) sync.pending = 0;
-    sync.poll(folder, s.grow ? (s.syncMask | sync.pending) : 0, force, bit);
+    if (!s.monitoring()) sync.pending = 0;
+    sync.poll(folder, s.monitoring() ? (s.syncMask | sync.pending) : 0, force, bit);
     int connected = pending & ~sync.pending & ~sync.failed;
-    if (s.grow && connected) {
+    if (s.monitoring() && connected) {
         s.syncMask |= connected;
         save();
     }
@@ -82,6 +82,12 @@ void App::Impl::step(double dt) {
         pulse.advance(lastPoll - remainder);
         lastPoll = remainder;
         checkDay();
+        if (!s.grow && s.monitorPaused && s.sources) {
+            auto batch = usage.poll();
+            if (batch.fresh != Counts{} || batch.cached != Counts{}) {
+                pulse.push(batch, 0);
+            }
+        }
         if (s.grow && s.sources) {
             Tokens batch = usage.poll();
             if (batch.fresh != Counts{} || batch.cached != Counts{}) {
@@ -137,12 +143,14 @@ void App::Impl::show(Page dest) {
     pending = -1;
     msgTime = 0;
     if (dest == Page::Map) selected = s.region;
+    if (dest == Page::Tokens && !s.grow && !range) range = 2;
     syncMenu = false;
     limitPage = pinPage = 0;
     pinPicker = false;
     if (dest == Page::Shop && page != Page::Shop && page != Page::Tokens) fromShop = page;
     if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources)
-        showLimits = s.counter == 5 && !ranked(limits()).empty();
+        showLimits = s.counter == 5 && ((!ranked(limits()).empty()) ||
+                                        (s.monitoring() && ((s.sources & 3) || s.syncMask)));
     if (dest == Page::Sources && page != Page::Bridge && page != Page::Sources) fromSources = page;
     if (dest == Page::HowTo && page != Page::HowTo) fromHelp = page;
     if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources) fromTokens = page;
@@ -162,7 +170,20 @@ void App::Impl::show(Page dest) {
 void App::Impl::act(int id) {
     checkDay();
     msgTime = 0;
+    if (id == SyncNow && (page == Page::Sources || page == Page::Tokens) && s.monitoring()) {
+        usage.refreshLimits();
+        pollLimits(true);
+        messageFor(t("Checking limits…", "한도 확인 중…"));
+        return;
+    }
     if (page == Page::Sources) {
+        if (id == MonitorPaused) {
+            s.monitorPaused = !s.monitorPaused;
+            usage.enable(s.monitoring() ? s.sources : 0);
+            pollLimits();
+            save();
+            return;
+        }
         if (id == SyncMenu || (syncMenu && id == Back)) {
             syncMenu = !syncMenu;
             return;
@@ -170,13 +191,13 @@ void App::Impl::act(int id) {
         if (syncMenu) {
             if (id == SharedIcon)
                 s.sharedIcon = !s.sharedIcon;
-            else if (s.grow && (id == SyncNow || (id >= SyncID && id < SyncID + 6))) {
-                int bit = id == SyncNow ? 0 : 1 << (id - SyncID);
-                if (bit >= 8 && !(s.syncMask & bit))
+            else if (s.monitoring() && id >= SyncID && id < SyncID + SyncCount) {
+                int bit = 1 << (id - SyncID);
+                if (webSource(id - SyncID) && !(s.syncMask & bit))
                     sync.pending ^= bit;
                 else
                     s.syncMask ^= bit;
-                pollLimits(id == SyncNow, bit);
+                pollLimits(false, bit);
             }
             save();
             return;
@@ -311,13 +332,13 @@ void App::Impl::act(int id) {
         s.setSpecies(id - SpeciesID);
         swim.move = -1;
         swim.makeIcon(s);
-    } else if (id >= SourceID && id < SourceID + 7 && s.grow) {
+    } else if (id >= SourceID && id < SourceID + 7 && s.monitoring()) {
         s.sources ^= 1u << (id - SourceID);
         usage.enable(s.sources);
         if (!(s.sources & swim.queuedSource)) swim.autoQueued = false;
     } else if (id >= FriendID && id < FriendID + 7 && s.grow) {
         s.dismissed ^= s.friends() & (1 << (id - FriendID));
-    } else if (id >= RegionID && id < RegionID + 7 && s.grow) {
+    } else if (id >= RegionID && id < RegionID + SeaStops && s.grow) {
         selected = id - RegionID;
         return;
     } else if (id >= ShopID && id < ShopID + 10 && s.grow) {
@@ -344,7 +365,8 @@ void App::Impl::act(int id) {
             return;
         case MapPrevious:
         case MapNext:
-            selected = (selected + (id == MapNext ? 1 : 6)) % 7;
+            selected = id == MapNext ? SeaCoast : 0;
+            if ((s.region >= SeaCoast) == (id == MapNext)) selected = s.region;
             return;
         case Monitor:
             if (host.monitor())
@@ -444,10 +466,13 @@ void App::Impl::act(int id) {
             return;
         case Growth:
             swim.cancelPlay();
+            // Reset the readers at the boundary so pending pre-growth events can never award XP.
+            if (!s.grow && s.monitorPaused) usage.enable(0);
             s.grow = !s.grow;
             if (s.grow) s.begin();
             if (!s.grow || page == Page::Evolution || page == Page::Home) show(Page::Profile);
-            usage.enable(s.grow ? s.sources : 0);
+            usage.enable(s.monitoring() ? s.sources : 0);
+            pollLimits();
             if (!s.grow) {
                 swim.autoQueued = false;
                 swim.showXP = swim.spark = 0;
@@ -504,10 +529,7 @@ void App::Impl::act(int id) {
             host.openReleases();
             return;
         case AllFriends:
-            if (s.friends() & ~s.dismissed)
-                s.dismissed = s.friends();
-            else
-                s.dismissed = 0;
+            s.dismissed = (s.friends() & s.dismissed) ? (127 & ~s.friends()) : 127;
             break;
         case Snack:
             if (page != Page::Shop || !s.grow || s.pearls() < SeaSnack || s.today.snacks >= 3 ||
@@ -700,12 +722,14 @@ std::string App::tooltip() const {
     auto &s = p->s;
     auto line = "Drift   CPU " + std::to_string(int(p->stats.cpu * 100)) + "%   " +
                 p->t("Memory ", "메모리 ") + std::to_string(int(p->stats.memory * 100)) + "%";
-    if (s.grow) {
+    if (s.monitoring()) {
         auto limits = s.counter == 5 ? p->summary(p->limits()) : "";
-        line += (s.barLevel ? "\nLv. " + std::to_string(s.active().level()) + "   " : "\n") +
-                (limits.empty() ? compactTokens(s.today.fresh()) + p->t(" tokens", " 토큰") : limits);
+        line +=
+            (s.grow && s.barLevel ? "\nLv. " + std::to_string(s.active().level()) + "   " : "\n") +
+            (limits.empty() ? compactTokens(total(p->displayCounts().fresh)) + p->t(" tokens", " 토큰")
+                            : limits);
     }
-    if (s.grow && p->sync.ok(2)) line += "\nDeepSeek " + p->sync.balance();
+    if (s.monitoring() && p->sync.ok(2)) line += "\nDeepSeek " + p->sync.balance();
     if (p->timer > 0)
         line += "   " + std::to_string(int(std::ceil(p->timer / 60))) + p->t(" min", "분");
     if (!p->latest.empty() && p->latest != "error") line += "   ↑ " + p->latest;

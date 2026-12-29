@@ -25,6 +25,7 @@ extension MenuSheet {
       $0.nav.showLimits =
         $0.app.tokenDisplay == 4 && (!$0.app.quotas.isEmpty || $0.app.quotaSync.balance != nil)
       $0.nav.limitPage = 0
+      if !$0.app.growing && $0.app.monitoringAI { $0.nav.period = 2 }
       $0.open(.tokens)
     }
     let show = app.paused ? tr("Show", "보이기") : tr("Hide", "숨기기")
@@ -101,7 +102,7 @@ extension MenuSheet {
     let limits = app.tokenDisplay == 4 ? app.quotas : []
     for (i, name) in [
       "CPU", tr("Memory", "메모리"), tr("Network", "네트워크"),
-      limits.isEmpty ? tr("Tokens today", "오늘 쓴 토큰") : tr("AI left", "남은 한도"),
+      limits.isEmpty ? (!app.growing && app.monitoringAI ? tr("Session", "실행 후") : tr("Tokens today", "오늘 쓴 토큰")) : tr("AI left", "남은 한도"),
     ].enumerated() {
       let y = [125.0, 162, 199, 249][i]
       line(name, lead, y, 13, .medium, ink)
@@ -139,13 +140,13 @@ extension MenuSheet {
         end -= width + 26
       }
       if limits.count > 2 { line("+\(limits.count-2)", 306, 249, 12, .bold, teal, 1, 27) }
-    } else if app.growing && (!app.sources.isEmpty || j.newToday > 0) {
+    } else if app.monitoringAI && (!app.sources.isEmpty || j.newToday > 0) {
       let raw = app.pulse.history
       let series = stride(from: 0, to: raw.count, by: 2).map {
         Double(raw[$0]) + Double(raw[$0 + 1])
       }
       let maxValue = max(1, series.max() ?? 1)
-      let amount = UsagePulse.compact(j.newToday)
+      let amount = UsagePulse.compact(app.growing ? j.newToday : app.pulse.session)
       let span = max(0, min(100, 179 - measure(amount, 16)))
       if let latest = app.pulse.latest, latest.fresh > 0, latest.age < 3, span > 58 {
         line("+" + UsagePulse.compact(latest.fresh), 115, 249, 12, .bold, teal, 0, span)
@@ -159,7 +160,7 @@ extension MenuSheet {
       }
       line(amount, 298, 249, 16, .semibold, ink, 1, 182)
     } else {
-      line(app.growing ? MenuPage.sources.title : startTitle, 298, 249, 13, .semibold, teal, 1, 179)
+      line(MenuPage.sources.title, 298, 249, 13, .semibold, teal, 1, 179)
     }
     divider(275, 0)
   }
@@ -222,12 +223,16 @@ extension MenuSheet {
           detail: app.tokenSummary
         ) { $0.open(.activity) }
       }
+      let canRefresh = nav.showLimits && app.monitoringAI
+      if canRefresh {
+        control("refreshQuota", tr("Refresh", "새로고침"), 209, 280 + Double(extra), 118, 36,
+                .button, symbol: "arrow.clockwise") { $0.app.refreshLimits() }
+      }
       control(
-        "sources", app.growing ? MenuPage.sources.title : startTitle, 17, 280 + Double(extra), 310,
+        "sources", MenuPage.sources.title, 17, 280 + Double(extra), canRefresh ? 185 : 310,
         36, .button,
         symbol: "link"
       ) {
-        if !$0.app.growing { $0.startGrowth() }
         $0.open(.sources)
       }
     }
@@ -271,8 +276,8 @@ extension MenuSheet {
     var rows = [(String, Allowance.Window?)]()
     let synced = app.quotaSync.reports
     for key in AIUsage.providers
-    where app.growing
-      && (app.sources.contains(key) || synced[key] != nil
+    where app.monitoringAI
+      && (app.sources.contains(key) || synced[key] != nil || app.syncSelection.contains(where: { $0.tool == key })
         || (key == "Other" && synced.keys.contains(where: { AIIcon.additional.contains($0) })))
     {
       let name = Allowance.key(key)
@@ -317,7 +322,7 @@ extension MenuSheet {
           line(date.string(from: w.reset), 323, y, 11, .medium, sub, 1)
         } else {
           line(name, 39, y, 12, .medium, ink)
-          line(tr("Not reported", "정보 없음"), 323, y, 12, .medium, sub, 1)
+          line(app.quotaNotice(name), 323, y, 12, .medium, sub, 1, 180)
         }
         y += 30
       }
@@ -325,7 +330,7 @@ extension MenuSheet {
         hint(tr("No recent limits available.", "최근에 받은 한도 정보가 없어요."), 171)
         hint(
           tr(
-            "Use Codex or connect Claude Code’s status line.", "Codex를 사용하거나 Claude 상태 표시줄을 연결하세요."),
+            "Choose AI tools → Auto limits.", "AI 도구 연결 → 한도 연동을 선택하세요."),
           196)
       }
       hint(
@@ -341,13 +346,13 @@ extension MenuSheet {
     line(UsagePulse.compact(total), 21, 119, 26, .bold, ink, 0, 189)
     line(tr("Cache excluded", "캐시 읽기 제외"), 323, 120, 11.5, .medium, sub, 1, 110)
     let keys = AIUsage.allProviders.filter {
-      data[$0, default: 0] > 0 || (app.growing && app.sources.contains($0))
+      data[$0, default: 0] > 0 || (app.monitoringAI && app.sources.contains($0))
     }.sorted { data[$0, default: 0] > data[$1, default: 0] }
     if keys.isEmpty {
       hint(
-        app.growing
+        app.monitoringAI
           ? tr("Connect a tool to track tokens on this Mac.", "AI 도구를 연결하면 사용량이 여기에 표시돼요.")
-          : tr("Turn on growth to connect AI tools.", "성장을 켜면 AI 도구를 연결할 수 있어요."), 197)
+          : tr("Choose AI tools to start tracking.", "AI 도구 연결에서 집계를 켤 수 있어요."), 197)
     }
     var x = 21.0
     tile(.init(x: x, y: 144, width: 302, height: 8), 3, rule)

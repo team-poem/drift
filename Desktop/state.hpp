@@ -10,8 +10,6 @@
 #include <map>
 
 namespace drift {
-inline constexpr int km[] = {0, 30, 120, 360, 800, 1500, 2500};
-inline constexpr int required[] = {1, 4, 8, 14, 21, 30, 40};
 inline constexpr int companionID[] = {3, 1, 2, 0, 5, 4, 6};
 
 inline constexpr int milestones[] = {1, 5, 20, 50, 75, 100};
@@ -74,10 +72,11 @@ struct Day {
 struct State {
     std::vector<Profile> pod{Profile{}};
     int index = 0, partner = -1, workDays = 0, focusCount = 0, achievements = 0;
-    int kind = 0, region = 0, owned = 0, dismissed = 0, pace = 1, size = 1, drop = 2;
-    int growthMode = 0, skin = 0, opacity = 3, lane = 0, nearby = 0, typing = 1, afterCross = 0;
+    int kind = 0, region = 0, owned = 0, dismissed = 127, pace = 1, size = 1, drop = 2;
+    int growthMode = 0, skin = 0, opacity = 3, lane = 0, nearby = 2, typing = 1, afterCross = 0;
     int syncMask = 0;
-    bool sharedIcon = false;
+    bool sharedIcon = false, monitorPaused = false;
+    bool monitoring() const { return grow || monitorPaused; }
     int reading = 6, counter = 5, corner = 0;
     int lastSlalom = 0, bestSlalom = 0;
     int lastHunt = 0, bestHunt = 0, lastHearts = 0, bestHearts = 0;

@@ -73,7 +73,14 @@ static WhaleStroke whaleStroke(int kind, double t, double side, Breach pose, Swi
     fluke += cruise * (tip - fluke);
     paddle += cruise * (arm * swim.power - paddle);
     double shorten = cruise * fmin(3.3, .018 * stock * stock + .041 * middle * middle);
-    return (WhaleStroke){stock, middle, fluke * swim.power * (1 - .7 * pose.weight) + pose.flex,
+    if (kind == 1) {
+        // Keep the tail attached through the bend and let the blade lag the stock.
+        stock *= 1 - .9 * pose.weight;
+        middle *= 1 - .8 * pose.weight;
+        shorten += (2.8 * pose.flex * pose.flex + 1.4 * pose.kick * pose.kick) * pose.weight;
+    }
+    double blade = kind == 1 ? .36 * pose.flex + .73 * pose.kick : pose.flex;
+    return (WhaleStroke){stock, middle, fluke * swim.power * (1 - .7 * pose.weight) + blade,
                          paddle * (1 - .82 * pose.weight) + pose.sweep * .83, shorten};
 }
 

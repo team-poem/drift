@@ -46,20 +46,20 @@ Drift allows the whale, its companions, and falling food to appear in screenshot
 When your pod meets both requirements for a new region, Drift takes you there automatically. You can travel back at any time. Your choice lasts until you travel again or unlock another region.
 
 1. Open **Map**. If growth is off, click **Start** or **Resume**.
-2. Click a stop or use the left and right arrows to preview its food and wildlife. You can inspect all seven regions without leaving your current one. Compare an [open region](../docs/images/Map-open-ko.png) and a [locked region](../docs/images/Map-locked-ko.png).
+2. Click a stop or use the left and right arrows to preview its food and wildlife. You can inspect all 13 regions without leaving your current one. Compare an [open region](../docs/images/Map-open-ko.png) and a [locked region](../docs/images/Map-locked-ko.png).
 3. Choose an unlocked stop other than your current one and click **Travel**. The button changes to **You’re here**. Travel is free, and Drift remembers your last stop when you reopen the app.
 
-If a stop says **Locked**, check the level and distance bars below its name. Drift uses the highest level in your pod and the combined distance of all its swimmers. Your pod travels 1 km for every 1,000 new tokens from [connected tools](AIUsage.md). You keep any regions you reached before the level requirements took effect. See [the seven regions and their unlock conditions](Growth.md#explore-with-your-pod).
+If a stop says **Locked**, check the level and distance bars below its name. Drift uses the highest level in your pod and the combined distance of all its swimmers. Your pod travels 1 km for every 1,000 new tokens from [connected tools](AIUsage.md). You keep any regions you reached before the level requirements took effect. See [all 13 regions and their unlock conditions](Growth.md#explore-with-your-pod).
 
 Try **My whale → Feed** after traveling. The food changes with the region, as do menu bar drops and Fish Hunt targets. In **Play**, the **Drop shrimp** button becomes **Drop seaweed** when you travel from Shallow Waters to Coral Reef. Your swimmer stays in the same spot on your desktop and keeps its outfit, companions, and markings from **Evolution**.
 
 ### Control nearby wildlife
 
-Open **Settings → Swimming → Nearby life** and choose **While charging**, **Always**, or **Never**. With growth on, **While charging** includes desktop Macs and plugged-in laptops with a full battery.
+Open **Settings → Swimming → Nearby life** and choose **While charging**, **Always**, or **Never**. New installs start with **Never**. With growth on, **While charging** includes desktop Macs and plugged-in laptops with a full battery.
 
 Even with **Always**, local wildlife hides while you type, click, scroll, or move the pointer. It also stays hidden when your pointer is near the swimmer, a focus timer is running, or macOS has Reduce Motion or Low Power Mode on.
 
-When you discover a friend, it joins your pod automatically. In [**Map → Guide**](../docs/images/Guide.png), click a friend to add or remove it. You can swim with all seven at once. **Companions** lets you invite or dismiss the whole group. Local wildlife stays out of view while any companion or second whale is with you.
+New discoveries stay in [**Map → Guide**](../docs/images/Guide.png). Pick one friend or select several to have them take turns while you’re idle. A second whale takes priority. See [how to choose who swims with you](Growth.md#swim-with-your-companions).
 
 ## If the whale ignores a gesture
 
@@ -219,7 +219,7 @@ Run these commands from the repository root in a macOS desktop session with Xcod
 
 ### Check the menu, map, and display alignment offscreen
 
-Run the test build with `--verify-map` to render the menus in English and Korean without showing windows. The test uses temporary preferences and synthetic usage data. It exercises navigation, shop previews, focus timers, language changes with an unsaved name, and travel to all seven regions. It checks that locked stops stay locked, earlier progress carries over, and each region has its own food. It also checks automatic travel, swim path preferences, saved companion choices, and turns at the edge of the desktop. The animation tests compare two pods moving at different speeds and check how all seven friends regroup after each species’ signature move. Inspect `test-friends.png` for the desktop layers and `test-friends-card.png` for the exported card.
+Run the test build with `--verify-map` to render the menus in English and Korean without showing windows. The test uses temporary preferences and synthetic usage data. It exercises navigation, shop previews, focus timers, language changes with an unsaved name, and travel to all 13 regions. It checks that locked stops stay locked, earlier progress carries over, and each region has its own food. It also checks automatic travel, swim path preferences, saved companion choices, and turns at the edge of the desktop. The animation tests check idle rotation, partner priority and the orca’s two tail strikes while climbing and descending. A separate rendering test exercises all seven friends together. Inspect `test-friends.png` for the desktop layers and `test-friends-card.png` for the exported card.
 
 The tests click each swimmer as it turns, check that surrounding pixels ignore clicks, and exercise the dashboard with both signed and manual update offers. They simulate typing and pointer movement to check that nearby wildlife hides while food that’s already falling stays visible. Each of the six swimmers chases food across five simulated displays in both directions. Each catch should award XP once.
 
@@ -232,7 +232,7 @@ test_app=$(sh Source/build.sh --test) &&
   printf 'Screenshots in %s\n' "$out"
 ```
 
-On success, the test prints `Map preview, travel, persistence, seven foods, both languages and draft preservation passed.` Compare `test-en-6.png` and `test-ko-6.png` in the temporary folder to see the two versions of the map. The files `test-en-alignment.png` and `test-ko-alignment.png` show the controls for a simulated four-display layout.
+On success, the test prints `Map preview, travel, persistence, thirteen foods, both languages and draft preservation passed.` Compare `test-en-6.png` and `test-ko-6.png` in the temporary folder to see the two versions of the map. The files `test-en-alignment.png` and `test-ko-alignment.png` show the controls for a simulated four-display layout.
 
 ### Check window stacking
 

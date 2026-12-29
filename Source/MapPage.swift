@@ -13,7 +13,8 @@ final class MapPage: DeckPage {
     }
   }
   private var lastRegion: Int
-  private var lastOpen = -1
+  private var lastOpen = -1, chartStart = -1
+  private var first: Int { selected < Int(SeaCoast) ? 0 : Int(SeaCoast) }
   private var chart: NSImage?
   private var localFood: NSImage?
   private var wildlife: NSImage?
@@ -45,7 +46,7 @@ final class MapPage: DeckPage {
     addSubview(travelButton)
     for b in [back, forward] {
       let previous = b === back
-      b.frame = CGRect(x: previous ? 273 : 306, y: 9, width: 28, height: 28)
+      b.frame = CGRect(x: previous ? 260 : 311, y: 9, width: 25, height: 27)
       b.isBordered = false
       b.image = NSImage(
         systemSymbolName: previous ? "chevron.left" : "chevron.right", accessibilityDescription: nil
@@ -63,14 +64,18 @@ final class MapPage: DeckPage {
   // The selection is local to this popover. Inspecting a locked habitat
   // must not move the swimmer or change its next meal.
   func preview(_ index: Int) {
-    guard stops.indices.contains(index) else { return }
+    guard Journey.regions.indices.contains(index) else { return }
     selected = index
     update()
     announceSelection()
   }
 
   @objc private func inspect(_ sender: NSButton) { preview(sender.tag) }
-  @objc private func step(_ sender: NSButton) { preview(selected + (sender === back ? -1 : 1)) }
+  @objc private func step(_ sender: NSButton) {
+    let start = sender === back ? 0 : Int(SeaCoast)
+    let current = app.journey.activeRegion
+    preview((start..<(start + stops.count)).contains(current) ? current : start)
+  }
   @objc private func travel() {
     if !app.growing {
       app.enableGrowth(true)
@@ -94,7 +99,9 @@ final class MapPage: DeckPage {
     selected <= app.journey.furthestRegion && selected != app.journey.activeRegion
   }
 
-  private var creature: Int { Journey.discoveryOrder[selected] }
+  private var creature: Int? {
+    Journey.discoveryOrder.indices.contains(selected) ? Journey.discoveryOrder[selected] : nil
+  }
   private var foodName: String { habitatFoodName(selected) }
 
   private var scene: String {
@@ -105,7 +112,8 @@ final class MapPage: DeckPage {
     case 3: return tr("Pale blue icebergs drift with the current.", "옅푸른 빙산이 물결을 따라 흘러가요.")
     case 4: return tr("Small lights flicker in the deep.", "깊은 바다에서 작은 불빛이 깜박여요.")
     case 5: return tr("Hot water rises from cracks in the seafloor.", "해저 바위 틈에서 뜨거운 물이 솟아요.")
-    default: return tr("Stars shimmer on a violet sea.", "보랏빛 바다 위에 별빛이 반짝여요.")
+    case 6: return tr("Stars shimmer on a violet sea.", "보랏빛 바다 위에 별빛이 반짝여요.")
+    default: return tr("Swim rhythm", "유영 리듬") + " " + regionStroke(selected)
     }
   }
 
@@ -134,11 +142,9 @@ final class MapPage: DeckPage {
 
   private var details: String {
     let count = "\(app.journey.furthestRegion + 1) / \(Journey.regions.count)"
-    return [
-      regionName(selected), state(selected), scene, tr("Food", "먹이") + " " + foodName,
-      tr("Wildlife", "해양 생물") + " " + creatureName(creature), progress,
-      tr("\(count) open", "\(count) 열림"),
-    ].joined(separator: ", ")
+    var fields = [regionName(selected), state(selected), scene, tr("Food", "먹이") + " " + foodName]
+    if let creature { fields.append(tr("Wildlife", "해양 생물") + " " + creatureName(creature)) }
+    return (fields + [progress, tr("\(count) open", "\(count) 열림")]).joined(separator: ", ")
   }
 
   override func update() {
@@ -148,18 +154,25 @@ final class MapPage: DeckPage {
       if selected == lastRegion { selected = j.activeRegion }
       lastRegion = j.activeRegion
     }
-    if lastOpen != j.furthestRegion {
+    if lastOpen != j.furthestRegion || chartStart != first {
       lastOpen = j.furthestRegion
-      chart = SeaAtlas.image(openThrough: lastOpen)
+      chartStart = first
+      chart = SeaAtlas.image(first: first, openThrough: lastOpen)
     }
     if localFood == nil { localFood = habitatBaitIcon(selected) }
-    if wildlife == nil { wildlife = buddyIcon(creature) }
+    if wildlife == nil, let creature { wildlife = buddyIcon(creature) }
     let names = [
       tr("Shallows", "얕은 바다"), tr("Reef", "산호초"), tr("Open sea", "대양"),
       tr("Ice", "빙해"), tr("Midnight", "심해"), tr("Vents", "열수구"), tr("Astral", "별빛 바다"),
+      tr("Bones", "고래 무덤"), tr("Trench", "해구"), tr("City", "도시"),
+      tr("Glow", "발광 심해"), tr("Primal", "태초"), tr("Haven", "성역"),
     ]
     let summary = details
-    for (i, stop) in stops.enumerated() {
+    for (slot, stop) in stops.enumerated() {
+      let i = first + slot
+      stop.isHidden = !Journey.regions.indices.contains(i)
+      if stop.isHidden { continue }
+      stop.tag = i
       stop.name = names[i]
       stop.current = i == j.activeRegion
       stop.locked = i > lastOpen
@@ -170,12 +183,12 @@ final class MapPage: DeckPage {
       stop.setAccessibilityHelp(stop.chosen ? summary : tr("Preview this sea.", "이 바다를 미리 봅니다."))
       stop.needsDisplay = true
     }
-    back.isEnabled = selected > 0
-    forward.isEnabled = selected < stops.count - 1
-    back.setAccessibilityLabel(tr("Previous sea", "이전 바다"))
-    forward.setAccessibilityLabel(tr("Next sea", "다음 바다"))
-    back.toolTip = tr("Previous sea (←)", "이전 바다 (←)")
-    forward.toolTip = tr("Next sea (→)", "다음 바다 (→)")
+    back.isEnabled = first > 0
+    forward.isEnabled = first == 0
+    back.setAccessibilityLabel(tr("Previous chart", "이전 지도"))
+    forward.setAccessibilityLabel(tr("Next chart", "다음 지도"))
+    back.toolTip = tr("Previous chart (←)", "이전 지도 (←)")
+    forward.toolTip = tr("Next chart (→)", "다음 지도 (→)")
     if !app.growing {
       travelButton.title =
         j.hasStarted ? tr("Resume", "성장 재개") : tr("Start", "키우기 시작")
@@ -210,6 +223,9 @@ final class MapPage: DeckPage {
         chart.size.width)
       NSGraphicsContext.restoreGraphicsState()
     }
+    let page = first == 0 ? "1/2" : "2/2"
+    tile(CGRect(x: 285, y: 13, width: 26, height: 20), 4, rgb(0x092542))
+    caption(page, 289, 16, 12, .semibold, .white)
     let locked = selected > lastOpen
     let title = regionName(selected)
     let titleSize = 16.0
@@ -234,7 +250,7 @@ final class MapPage: DeckPage {
         CGRect(x: 18, y: 247, width: 86, height: 2), Double(j.bestLevel) / Double(level), teal)
       meterBar(CGRect(x: 114, y: 247, width: 112, height: 2), j.distanceKM / Double(goal), teal)
     } else {
-      let origin = stops[j.activeRegion].name
+      let origin = regionName(j.activeRegion)
       let from = app.growing ? tr("From \(origin)", "\(origin)에서 출발") : tr("Growth off", "성장 꺼짐")
       if canTravel || !app.growing {
         let status =
@@ -245,9 +261,13 @@ final class MapPage: DeckPage {
       }
     }
     let y = locked ? 266.0 : 257.0
-    if let wildlife { drawIcon(wildlife, CGPoint(x: 32, y: y), 34) }
+    if let creature, let wildlife {
+      drawIcon(wildlife, CGPoint(x: 32, y: y), 34)
+      caption(creatureName(creature), 50, y - 7, 12, .medium, ink)
+    } else {
+      caption(regionStroke(selected), 18, y - 7, 12, .semibold, teal)
+    }
     if let localFood { drawIcon(localFood, CGPoint(x: 134, y: y), 27) }
-    caption(creatureName(creature), 50, y - 7, 12, .medium, ink)
     caption(foodName, 150, y - 7, 12, .medium, ink)
   }
 }
@@ -317,21 +337,23 @@ private final class SeaAtlas {
   private var pixels = [Color](repeating: 0, count: 180 * 131)
   private let foam: Color = 0xd2ffff, night: Color = 0x0c2348
 
-  static func image(openThrough: Int) -> NSImage? {
+  static func image(first: Int, openThrough: Int) -> NSImage? {
     let atlas = SeaAtlas()
-    atlas.ocean()
-    atlas.course(openThrough)
-    for (i, port) in ports.enumerated() {
+    let count = min(ports.count, Journey.regions.count - first)
+    atlas.ocean(first, count)
+    atlas.course(openThrough - first, count)
+    for (i, port) in ports.prefix(count).enumerated() {
       let x = Int(port.x)
       let y = Int(port.y)
-      switch i {
+      switch first + i {
       case 0: atlas.shallows(x, y)
       case 1: atlas.reef(x, y)
       case 2: atlas.wave(x, y)
       case 3: atlas.ice(x, y)
       case 4: atlas.midnight(x, y)
       case 5: atlas.vents(x, y)
-      default: atlas.astral(x, y)
+      case 6: atlas.astral(x, y)
+      default: atlas.depths(x, y, first + i)
       }
     }
     let data = atlas.pixels.withUnsafeBytes { Data($0) }
@@ -387,18 +409,18 @@ private final class SeaAtlas {
     return channel(16) | channel(8) | channel(0)
   }
 
-  private func ocean() {
+  private func ocean(_ first: Int, _ count: Int) {
     for y in 0..<131 {
       for x in 0..<180 {
         let t = Double(y) + 4 * sin(Double(x) / 12) + 3 * sin(Double(x + y) / 8)
         let shade =
           t < 44 ? mix(0x071b38, 0x1a3e73, t / 44) : mix(0x1a3e73, 0x007c90, (t - 44) / 84)
-        dot(x, y, shade)
+        dot(x, y, first == 0 ? shade : mix(shade, 0x3c1e63, 0.36))
       }
     }
     // Nested, uneven contour bands give the islands a common coastline.
     let shelves: [Color] = [0x20d1bc, 0x17acb0, 0x247ec0, 0x50bfda, 0x333176, 0x535482, 0x704bab]
-    for (i, p) in Self.ports.enumerated() {
+    for (i, p) in Self.ports.prefix(count).enumerated() {
       let x = Int(p.x)
       let y = Int(p.y) + 5
       for v in -15...15 {
@@ -408,7 +430,8 @@ private final class SeaAtlas {
             + cos(Double(u - v) * 0.7)
           guard r < 22 else { continue }
           let alpha: Double = r < 12 ? 0.85 : r < 16 ? 0.60 : r < 19 ? 0.39 : 0.18
-          let c = mix(pixels[(y + v) * 180 + x + u], shelves[i], alpha)
+          let shelf = first == 0 ? shelves[i] : Journey.seas[first + i].water
+          let c = mix(pixels[(y + v) * 180 + x + u], shelf, alpha)
           dot(x + u, y + v, c)
         }
       }
@@ -432,9 +455,9 @@ private final class SeaAtlas {
     }
   }
 
-  private func course(_ unlocked: Int) {
+  private func course(_ unlocked: Int, _ count: Int) {
     let bends = [(41, 64), (94, 73), (142, 91), (148, 33), (91, 46), (47, 21)]
-    for i in bends.indices {
+    for i in 0..<(count - 1) {
       let p = Self.ports[i]
       let q = Self.ports[i + 1]
       let (x, y) = bends[i]
@@ -463,6 +486,94 @@ private final class SeaAtlas {
     bar(x + 5, y + 10, 8, foam)
     bar(x + 13, y + 8, 5, tint)
     bar(x - 19, y + 7, 5, foam)
+  }
+
+  private func depths(_ x: Int, _ y: Int, _ region: Int) {
+    let water = Journey.seas[region].water
+    surf(x, y, mix(water, foam, 0.4))
+    let glow = mix(water, foam, 0.75)
+    switch region {
+    case 7:  // Whale ribs along a sandbar.
+      oval(x, y + 5, 15, 3, 0x445875)
+      for i in 0..<5 {
+        let a = x - 11 + 5 * i
+        let h = 9 + min(i, 4 - i) * 3
+        for j in 0...h {
+          let u = a + j * j / 30
+          bar(u, y + 5 - j, 3, 0xbfa38a)
+          bar(u, y + 5 - j, 2, 0xffefca)
+        }
+      }
+      bar(x - 13, y + 5, 25, 0xdcc7ab)
+      spark(x + 9, y - 9, glow)
+    case 8:  // Steep trench with a lit descending submersible.
+      for j in 0..<12 {
+        let w = 16 - j
+        bar(x - w, y - 5 + j, 2 * w, j < 2 ? 0x4385ce : 0x121845)
+        bar(x - w, y - 5 + j, 3, 0x36a4f8)
+        bar(x + w - 3, y - 5 + j, 3, 0x2755a8)
+      }
+      line(x - 1, y - 13, x - 1, y - 3, glow)
+      oval(x - 1, y - 3, 5, 3, 0xff993e)
+      bar(x - 4, y - 5, 7, 0xffd850)
+      oval(x + 1, y - 3, 2, 2, 0x0f578f)
+      dot(x, y - 4, foam)
+      spark(x + 6, y + 1, 0xffe57b)
+    case 9:  // A broken colonnade.
+      bar(x - 15, y + 6, 30, 0x50c4ac)
+      for (dx, h) in [(-11, 14), (-4, 14), (4, 6), (11, 10)] {
+        let top = y + 5 - h
+        for j in top...(y + 5) {
+          bar(x + dx - 1, j, 4, 0x428991)
+          bar(x + dx - 1, j, 2, 0xa3e5db)
+        }
+        bar(x + dx - 2, top, 6, 0xffe39d)
+        bar(x + dx - 2, y + 5, 6, 0x9fc7af)
+      }
+      bar(x - 14, y - 10, 14, 0xffefc2)
+      spark(x + 4, y - 9, 0x8bf5cc)
+    case 10:  // Bioluminescent jellyfish.
+      for (dx, dy, r) in [(-8, 1, 5), (4, -5, 8), (13, 1, 3)] {
+        for i in -1...1 {
+          for j in 0..<r + 3 {
+            let u = x + dx + 2 * i + Int((sin(Double(j + i)) * 1.3).rounded())
+            dot(u, y + dy + j, i == 0 ? 0x82fff4 : 0xb4a2ff)
+          }
+        }
+        oval(x + dx, y + dy, r, r / 2, 0xb672ff)
+        oval(x + dx, y + dy - 1, r - 1, r / 3, 0x76ecf6)
+        bar(x + dx - 2, y + dy - 2, 3, foam)
+      }
+      spark(x - 12, y - 7, glow)
+    case 11:  // Opening volcanic caldera.
+      for j in 0...13 {
+        let w = 4 + j * 2 / 3
+        bar(x - w, y - 8 + j, 2 * w, 0x582b49)
+        bar(x - w, y - 8 + j, 2 + j / 3, 0xae4864)
+        dot(x - j / 3, y - 8 + j, 0xff7f36)
+        dot(x + j / 2, y - 8 + j, 0xffb74c)
+      }
+      oval(x, y - 8, 5, 2, 0xff7a3d)
+      bar(x - 4, y - 9, 9, 0xffe386)
+      for (dx, dy) in [(-5, -12), (2, -14), (8, -11), (-11, -6)] {
+        spark(x + dx, y + dy, 0xffb039)
+      }
+    default:  // Twin flukes at sunset.
+      oval(x, y, 11, 10, 0xff9b8e)
+      oval(x, y + 2, 10, 8, 0xffd693)
+      for sign in [-1, 1] {
+        for j in 0...14 {
+          let u = x + sign * j
+          let v = y - 2 - j / 2
+          let base = y + 5 - j * j / 15
+          line(u, v, u, base, 0x183961)
+          dot(u, v, 0x88ffff)
+        }
+      }
+      bar(x - 4, y + 6, 9, 0x17385b)
+      spark(x - 15, y - 2, foam)
+      spark(x + 8, y - 12, 0xffeda5)
+    }
   }
 
   private func shallows(_ x: Int, _ y: Int) {

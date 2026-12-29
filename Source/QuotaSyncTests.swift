@@ -7,6 +7,19 @@
       let iso = ISO8601DateFormatter()
       let reset = iso.string(from: now.addingTimeInterval(1200))
       func json(_ row: Row) -> Data { try! JSONSerialization.data(withJSONObject: row) }
+      let codex: Row = [
+        "limitId": "codex", "planType": "plus",
+        "primary": ["usedPercent": 74.2, "resetsAt": Int(now.timeIntervalSince1970) + 900, "windowDurationMins": 300],
+      ]
+      let limits = CodexQuota.parse(["rateLimitsByLimitId": ["codex": codex]], now: now)
+      precondition(limits.values["Codex"]?.windows.first?.left == 25)
+      precondition(limits.values["Codex"]?.sharedPlan == true)
+      precondition(CodexQuota.parse(["rateLimits": codex], now: now.addingTimeInterval(999)).values.isEmpty)
+      precondition(CodexQuota.parse(["rateLimits": ["limitId": "other"]], now: now).values.isEmpty)
+      let claudeWindow: Row = ["kind": "session", "percent": 21.2, "resets_at": reset]
+      let report = claude(json(["limits": [claudeWindow]]), now: now)
+      precondition(report.values["Claude Code"]?.windows.first?.left == 78)
+      precondition(claude(json(["limits": [claudeWindow]]), now: now.addingTimeInterval(1300)).values.isEmpty)
       let chat: Row = ["entitlement": 500, "percent_remaining": 84.6, "unlimited": false]
       let empty: Row = ["entitlement": 0, "percent_remaining": 0, "unlimited": false]
       let free = json([
@@ -76,7 +89,7 @@
       }
       precondition(QuotaSource(rawValue: "widget") == nil)
       print(
-        "Quota imports passed: Copilot, Grok, DeepSeek balance and direct Cursor, Gemini and Qwen limits."
+        "Quota imports passed: Codex, Claude, Copilot, Grok, DeepSeek balance and direct Cursor, Gemini and Qwen limits."
       )
     }
   }
@@ -98,6 +111,13 @@
       precondition(cookie.contains("driftTest=ok") && !cookie.contains("unrelated"))
       let data: Data
       switch url.host {
+      case "claude.ai":
+        if url.path == "/api/organizations" {
+          data = Data(#"[{"uuid":"15af8216-688a-4ffc-b95a-327cff102a72"}]"#.utf8)
+        } else {
+          precondition(url.path == "/api/organizations/15af8216-688a-4ffc-b95a-327cff102a72/usage")
+          data = Data(#"{"five_hour":{"utilization":59,"resets_at":"\#(end)"}}"#.utf8)
+        }
       case "cursor.com":
         if url.path == "/api/usage-summary" {
           data = Data(
@@ -134,6 +154,49 @@
     }
 
     @MainActor static func verify() async {
+      QuotaResult.testImports()
+      AIUsage.selfTest()
+      let app = SwiftWhale()
+      defer {
+        app.prefs.removePersistentDomain(forName: app.testDomain)
+        try? FileManager.default.removeItem(at: app.testHome)
+      }
+      precondition(!app.monitoringAI && !app.growing)
+      app.setSource("Other", true)
+      precondition(app.usage.isEmpty)
+      app.monitorWhilePaused = true
+      let reader = app.usage["Other"]!
+      try! UsageBridge.append(["other", "paused", "30000", "1000"], home: app.testHome)
+      for _ in 0..<60 where app.pulse.session == 0 { try? await Task.sleep(nanoseconds: 100_000_000) }
+      precondition(app.pulse.session == 31_000 && app.journey.newToday == 0 && app.bait.pending == nil)
+      app.enableGrowth(true)
+      precondition(!reader.isWatching && app.usage["Other"] !== reader)
+      try! UsageBridge.append(["other", "active", "80", "20"], home: app.testHome)
+      for _ in 0..<60 where app.journey.newToday == 0 { try? await Task.sleep(nanoseconds: 100_000_000) }
+      precondition(app.journey.newToday == 100 && app.pulse.session == 31_100)
+      app.enableGrowth(false)
+      app.monitorWhilePaused = false
+      precondition(!app.monitoringAI && app.usage.isEmpty)
+      print("Session-only tracking and resuming growth without replay passed.")
+      let fixture = app.testHome.appendingPathComponent("mock-codex")
+      let reset = Int(Date().timeIntervalSince1970) + 300
+      let script = #"""
+        #!/bin/sh
+        [ "$1" = "app-server" ] || exit 2
+        read -r init
+        case "$init" in *initialize*) ;; *) exit 2 ;; esac
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r query
+        [ "$ready" = '{"method":"initialized"}' ] || exit 2
+        [ "$query" = '{"id":2,"method":"account/rateLimits/read"}' ] || exit 2
+        echo '{"id":2,"result":{"rateLimits":{"primary":{"windowDurationMins":300,"resetsAt":\#(reset),"usedPercent":42}}}}'
+        """#
+      try! Data(script.utf8).write(to: fixture)
+      try! FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.path)
+      let result = CodexQuota.request(fixture.path, home: app.testHome, env: [:])
+      precondition(result.values["Codex"]?.windows.first?.left == 58)
+      print("Codex CLI initialization and read-only quota request passed.")
       for account in QuotaAccount.allCases {
         let store = WKWebsiteDataStore.nonPersistent()
         let empty = await account.check(in: store)

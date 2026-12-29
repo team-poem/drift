@@ -2,7 +2,74 @@
   import AppKit
 
   extension SwiftWhale {
+    static func verifySlap() {
+      let swim = SwiftWhale()
+      defer { swim.prefs.removePersistentDomain(forName: swim.testDomain) }
+      let area = CGRect(x: 0, y: 0, width: 1280, height: 960)
+      swim.displays = [Display(frame: area, safe: area)]
+      swim.physical = swim.displays
+      swim.windows = [nil]
+      swim.sea = area
+      swim.lane = 3
+      swim.kind = 1
+      swim.swimming = true
+      swim.bait.offscreen = true
+      swim.react = false
+      swim.direct = false
+      for dx in [-1.0, 1.0] {
+        for dy in [-1.0, 1.0] {
+          swim.path = (0...3).map { i in
+            CGPoint(x: 640 + dx * 68 * Double(i), y: 480 + dy * 132 * Double(i))
+          }
+          swim.speed = 23
+          swim.pathU = 0
+          swim.right = dx > 0
+          swim.swimmingPose = Swimming(right: swim.right)
+          swim.positionNow = swim.path[0]
+          swim.roamAngle = 0
+          swim.pitch = 0
+          swim.start = 0
+          swim.game = 0
+          swim.phase = 0
+          let dt = 1.0 / 60
+          var coil = 0.0, strike = 0.0, height = 0.0
+          for i in 0..<420 {
+            let t = Double(i) * dt
+            if i == 96 {
+              swim.game = 4
+              swim.playStart = t
+              swim.jumpHeight = signatureHeight(1)
+            }
+            let previous = swim.positionNow
+            let pitch = swim.pitch
+            swim.advance(at: t, dt: dt, pointer: .zero)
+            let p = swim.positionNow
+            precondition(hypot(p.x - previous.x, p.y - previous.y) < 5)
+            precondition(abs(swim.pitch - pitch) < 0.11)
+            if i == 96 { height = p.y }
+            if i == 181 {
+              coil = dx * swim.pitch
+              precondition(p.y > height && p.y < height + 60)
+            }
+            if i == 215 { strike = dx * swim.pitch }
+          }
+          precondition(coil < -0.60 && strike > 0.28)
+          precondition(swim.game == 0 && swim.pitch * dx * dy > 0.55)
+          swim.trick = 2
+          swim.trickStart = 7
+          for i in 0...130 {
+            swim.advance(at: 7 + dt * Double(i), dt: dt, pointer: .zero)
+            if i == 43 { precondition(dx * swim.pitch < -0.4) }
+            if i == 67 { precondition(dx * swim.pitch > 0.2) }
+          }
+          precondition(swim.trick == 0 && swim.pitch * dx * dy > 0.55)
+        }
+      }
+      print("Orca tail strikes on four steep paths returned to their original inclinations.")
+    }
+
     static func verifyFreeSwimRecovery() {
+      verifySlap()
       let swim = SwiftWhale()
       defer {
         swim.timer?.invalidate()

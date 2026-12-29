@@ -200,6 +200,7 @@ class Changes {
         refresh = std::min(refresh, now + seconds(3));
 #endif
     }
+    void refreshNow() { refresh = {}; }
     bool rescan(const fs::path &root, std::set<fs::path> &modified) {
         const auto now = steady_clock::now();
 #ifdef __linux__
@@ -451,28 +452,34 @@ LimitReport parseLimits(const Json &limits, std::int64_t stamp, bool claude = fa
 class Reader {
     bool initial = true;
     fs::file_time_type lastReport{};
-    void codexReport(const Json &row) {
+    bool codexReport(const Json &row) {
         const auto &payload = field(row, "payload");
         if (text(payload, "type") != "token_count" || !field(payload, "rate_limits").is_object())
-            return;
+            return false;
         std::int64_t stamp = 0;
         if (!recent(text(row, "timestamp"), system_clock::now() - hours(1), &stamp) ||
             stamp < report.recorded)
-            return;
+            return false;
         auto value = parseLimits(field(payload, "rate_limits"), stamp);
-        if (value.recorded) report = value;
+        if (!value.recorded) return false;
+        report = value;
+        return true;
     }
     void tailReport(const fs::path &path) {
         File f(path);
         if (!f.valid || !f.size) return;
-        std::string bytes(std::min<Number>(f.size, 262144), ' ');
+        std::string bytes(std::min<Number>(f.size, 1048576), ' ');
         if (!f.read(f.size - bytes.size(), bytes.data(), bytes.size())) return;
         View view(bytes);
-        for (auto end = view.find('\n'); end != View::npos; end = view.find('\n')) {
-            auto line = view.substr(0, end);
-            if (line.find("rate_limits") != View::npos && line.find("token_count") != View::npos)
-                codexReport(Json::parse(line.begin(), line.end(), nullptr, false));
-            view.remove_prefix(end + 1);
+        // Work backwards so the newest reading in this file wins if timestamps tie.
+        while (!view.empty() && active) {
+            auto start = view.rfind('\n');
+            auto line = view.substr(start == View::npos ? 0 : start + 1);
+            if (line.find("rate_limits") != View::npos && line.find("token_count") != View::npos) {
+                if (codexReport(Json::parse(line.begin(), line.end(), nullptr, false))) break;
+            }
+            if (start == View::npos) break;
+            view.remove_suffix(view.size() - start);
         }
     }
 
@@ -664,6 +671,13 @@ class Reader {
 
   public:
     LimitReport report;
+    void refreshLimits() {
+        lastReport = {};
+        if (source == Codex) {
+            initial = true;
+            changes.refreshNow();
+        }
+    }
     void loadReport(const fs::path &folder) {
         if (source == Codex) return;
         auto file = reportPath(folder, source);
@@ -675,6 +689,7 @@ class Reader {
             return;
         }
         if (modified == lastReport) return;
+        report = {};
         File f(file);
         if (!f.valid || !f.size || f.size > 4096) return;
         std::string bytes(f.size, ' ');
@@ -766,7 +781,7 @@ class Reader {
                     auto modified = fs::last_write_time(path, err);
                     if (!err && modified > next - hours(1)) {
                         tails.emplace(modified, path);
-                        if (tails.size() > 5) tails.erase(tails.begin());
+                        if (tails.size() > 12) tails.erase(tails.begin());
                     }
                 }
                 result.add(consume(path));
@@ -790,7 +805,7 @@ struct Usage::Impl {
     fs::path folder, home;
     std::mutex mutex;
     std::condition_variable wake;
-    bool stopping = false;
+    bool stopping = false, refreshRequested = false;
     unsigned mask = 0;
     std::array<std::shared_ptr<Reader>, SourceCount> readers;
     Tokens pending;
@@ -816,11 +831,14 @@ struct Usage::Impl {
             wake.wait(lock, [&] { return stopping || mask; });
             if (stopping) break;
             const auto current = readers;
+            const bool refresh = refreshRequested;
+            refreshRequested = false;
             for (unsigned i = 0; i < SourceCount; ++i) {
                 if (!current[i] || !current[i]->active) continue;
                 lock.unlock();
                 Count delta;
                 try {
+                    if (refresh) current[i]->refreshLimits();
                     current[i]->loadReport(folder);
                     if (i == Other) {
                         std::error_code ec;
@@ -872,7 +890,8 @@ struct Usage::Impl {
                     }
                 }
             }
-            wake.wait_for(lock, seconds(1), [&] { return stopping || current != readers; });
+            wake.wait_for(lock, seconds(1),
+                          [&] { return stopping || refreshRequested || current != readers; });
         }
     }
 };
@@ -917,6 +936,15 @@ LinkState Usage::status(unsigned index) const {
     return p->states.at(index);
 }
 
+void Usage::refreshLimits() {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    p->refreshRequested = true;
+    p->wake.notify_one();
+}
+std::int64_t Usage::lastLimit(unsigned index) const {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    return p->reports.at(index).recorded;
+}
 Limits Usage::limits() const {
     std::lock_guard<std::mutex> lock(p->mutex);
     auto reports = p->reports;

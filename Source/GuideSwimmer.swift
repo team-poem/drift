@@ -262,8 +262,7 @@ extension SwiftWhale {
     return p
   }
 
-  func updateGuideSwimmers(_ body: CGRect, at t: Double, move: SchoolMove) {
-    let ids = journey.equippedCompanions
+  func updateGuideSwimmers(_ body: CGRect, at t: Double, move: SchoolMove, ids: [Int]) {
     if guideSwimmers.count != ids.count
       || !guideSwimmers.indices.allSatisfy({ guideSwimmers[$0].id == ids[$0] })
     {

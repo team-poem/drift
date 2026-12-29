@@ -170,6 +170,8 @@
         j.tokens("Codex", 1_500_000, 0)
         day = Calendar.current.date(byAdding: .day, value: 1, to: day)!
       }
+      precondition(j.equippedCompanions.isEmpty)
+      j.setAllCompanions(true)
       precondition(j.equippedCompanions == Journey.discoveryOrder && j.canAdopt)
       j.adopt("Pip", species: 3)
       swim.partner = 0
@@ -220,6 +222,24 @@
       swim.physical = swim.displays
       swim.windows = [nil, nil]
       swim.bait.offscreen = true
+      let frame = CGRect(x: 380, y: 300, width: 112, height: 60)
+      swim.inputIdle = true
+      func tick(_ t: Double) {
+        swim.updateCompany(frame, t, 0, 1.0 / 30)
+        precondition(swim.guideSwimmers.count + (swim.companionImage == nil ? 0 : 1) <= 1)
+      }
+      tick(1)
+      precondition(swim.companionImage != nil)
+      swim.partner = -1
+      for i in 1...40 { tick(1 + Double(i) / 30) }
+      precondition(swim.guideSwimmers.first?.id == 3)
+      swim.escort.seconds = 90
+      for i in 1...60 { tick(3 + Double(i) / 30) }
+      precondition(swim.guideSwimmers.first?.id == 1)
+      swim.inputIdle = false
+      for i in 1...10 { tick(5 + Double(i) / 30) }
+      precondition(swim.guideSwimmers.isEmpty && swim.escort.opacity == 0)
+      swim.partner = 0
       swim.verifyFormation()
       let box = CGRect(x: 380, y: 300, width: 112, height: 60)
       var maxOverlap = 0
@@ -300,7 +320,7 @@
       swim.updateBuddy(edge, 36, 0)
       precondition(swim.companionImage == nil)
       print(
-        "Seven friends plus a pod member, guide controls, turns and two display surfaces passed.")
+        "Solo swimming, one-at-a-time rotation, partner priority, group cards and display crossings passed.")
     }
   }
 #endif

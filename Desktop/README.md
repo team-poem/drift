@@ -40,7 +40,7 @@ The small strip in the corner shows the readings you choose. It lets clicks thro
 
 ### Play with your swimmer
 
-Hover for a second, stroke its back or trace a circle around it to see a signature move. Alt-click to feed it, Alt-double-click to jump or Alt-drag to move it. Some Linux window managers reserve Alt-drag.
+Hover to get your whale’s attention, stroke its back to pet it or trace a circle to trigger its signature move. Alt-click to feed it, Alt-double-click to jump or Alt-drag to move it. Some Linux window managers reserve Alt-drag.
 
 Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
 
@@ -52,9 +52,13 @@ In **Fish Hunt**, guide the whale to the glowing ring. Catch five meals in 20 se
 
 Choose **View profile → Start growing**. Play, finish a focus timer or connect an AI tool to earn XP. Under **Growth**, check the daily breakdown, see achievements and preview evolution. At level 20, choose the markings for your adult swimmer. At level 50, **Pod → Adopt** lets you name a second swimmer. Use **Swim together** to bring a pod member along.
 
-Every 1,000 new tokens add 1 km. Every 20,000 earn one pearl. Existing balances and purchases carry over. Open **Shop** from the dashboard for [daily goals, expedition rewards and gear](../Source/Growth.md#shop). Choose **Basics** for hats, colors and XP snacks. Hover to preview an item, click to keep the preview and confirm to buy or equip it. The first companion joins at 1 km. At level 4 and 30 km, Drift takes your pod to Coral Reef. Revisit any open region in **Map** and choose who swims with you in **Friends**.
+Every 1,000 new tokens add 1 km. Every 20,000 earn one pearl. Existing balances and purchases carry over. Open **Shop** from the dashboard for [daily goals, expedition rewards and gear](../Source/Growth.md#shop). Choose **Basics** for hats, colors and XP snacks. Hover to preview an item, click to keep the preview and confirm to buy or equip it. After the first kilometer, a clownfish appears in your field guide. At level 4 and 30 km, Drift takes your pod to Coral Reef. Revisit any open region in **Map** and choose who swims with you in **Friends**.
 
 **View profile → Edit → More → Save PNG** saves a 960 × 1000 card. Token totals and the last 30 days of usage by tool are separate options. Both start off.
+
+### Travel and companions
+
+Open **Map** to explore [13 regions](../Source/Growth.md#explore-with-your-pod). **Friends** lets you choose who visits. Discoveries start unselected. If you select several friends, one swims with your whale at a time. They trade places after about 90 seconds of idle swimming. When you type, use the pointer or start a focus timer, the friend fades out. A second whale takes priority over friends. **Nearby life** starts off on new installs.
 
 ### Line up your displays
 
@@ -64,7 +68,7 @@ Open **Settings → Display alignment** and use the arrows to choose a pair. Mat
 
 ## Connect AI tools
 
-Start growing and open **Settings → AI tools**. Enable only the tools you want to count. All connections start off. Drift counts new activity while it runs and keeps cached reads separate. Local logs may contain prompts and replies. Drift parses the files on your computer and saves usage totals with your progress. It doesn’t send session data to GitHub.
+Open **Settings → AI tools**. Start growing or choose **Track AI without growth**. With growth off, activity counts toward this session only and earns no XP, pearls or food. Enable only the tools you want to count. All connections start off. Drift counts new activity while it runs and keeps cached reads separate. Local logs may contain prompts and replies. Drift parses the files on your computer and saves usage totals with your progress. It doesn’t send session data to GitHub.
 
 | Source | Local files under your home folder |
 | --- | --- |
@@ -89,18 +93,19 @@ Open **Tokens today** or **AI limits** to compare new and cached tokens by tool 
 
 In **Settings → Live readings**, set **AI display** to **Limits**. The top row shows an icon and the percentage left in the shortest active window for up to two recently used tools. RAM and CPU usage appear below. The dashboard counts additional tools with **+N**. **Pin tools** gives up to two tools priority. Choose **Automatic** to clear both pins. A missing report leaves the slot open for another tool. With no reports, RAM and CPU each get a row.
 
-Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. Reports expire after an hour or at reset, whichever comes first. Codex reports come from local sessions. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
+Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. Reports expire after an hour or at reset, whichever comes first. Click **Refresh now** to rescan local data and query connected accounts. Drift checks the ends of recent Codex sessions for percentages. If you’re missing a reading, check the status on that computer and try **Auto limits** below. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
 
 ### Auto limits
 
-While growth is on, open **Settings → AI tools → Auto limits**. Select a service to check its account every five minutes or click **Refresh now**. Select it again to disconnect. These checks are separate from local token counting and award no XP.
+With AI tracking enabled, open **Settings → AI tools → Auto limits**. Select a service to check its account every five minutes or click **Refresh now**. Select it again to disconnect. These checks are separate from local token counting and award no XP.
 
+- **Codex CLI** uses the signed-in CLI on this computer to request account limits. If no windows appear, check the CLI installation, login and plan.
 - **Copilot** needs GitHub CLI signed in to github.com. Drift checks premium interactions, chat and completions in that order and shows the first finite allowance.
 - **Grok** needs a signed-in Grok CLI that supports `grok usage --json`. On Windows, Drift looks in the GitHub CLI folder under Program Files and in your home folder’s `.local/bin` for Grok. On Linux it checks system directories and `~/.local/bin`.
 - **DeepSeek** needs `DEEPSEEK_API_KEY` in Drift’s environment. Drift sends the key to api.deepseek.com and shows the returned USD or CNY balance under **Limits** and in the tray tooltip.
-- **Cursor**, **Gemini** and **Qwen Cloud** open a separate sign-in window in Drift. Windows needs the WebView2 Runtime. Linux needs WebKitGTK 4.1 or 4.0 with WebKit 2.40 or later. On Debian 12, install `libwebkit2gtk-4.1-0`. The window closes when Drift receives a valid limit. Each service has its own profile in Drift’s settings folder. Disconnecting clears the profile. Drift does not import browser cookies.
+- **Claude · Web**, **Cursor**, **Gemini** and **Qwen Cloud** open a separate sign-in window in Drift. Windows needs the WebView2 Runtime. Linux needs WebKitGTK 4.1 or 4.0 with WebKit 2.40 or later. On Debian 12, install `libwebkit2gtk-4.1-0`. The window closes when Drift receives a valid limit. Each service has its own profile in Drift’s settings folder. Disconnecting clears the profile. Drift does not import browser cookies.
 
-Cursor can show the shared weekly pool or the included plan. Gemini reports the web app’s allowance, which may use a different account from Gemini CLI. Qwen Cloud checks the international individual Token Plan. If a service blocks embedded sign-in, changes its dashboard or omits the reset time, you may see no reading.
+For Claude, choose the same workspace you use in Claude Code. Drift checks its five-hour and weekly windows. Cursor can show the shared weekly pool or the included plan. Gemini reports the web app’s allowance, which may use a different account from Gemini CLI. Qwen Cloud checks the international individual Token Plan. If a service blocks embedded sign-in, changes its dashboard or omits the reset time, you may see no reading.
 
 Drift labels shared Plus, Pro and Business Codex windows as **ChatGPT/Codex**. Choose **Codex icon** to switch the logo. A separate ChatGPT report takes priority over the shared label.
 

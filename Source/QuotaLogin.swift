@@ -125,7 +125,7 @@ extension SwiftWhale {
     let login = QuotaLogin(account) { [weak self] connected in
       guard let self else { return }
       self.quotaLogin = nil
-      if connected && self.growing {
+      if connected && self.monitoringAI {
         self.syncSelection.insert(source)
       } else {
         self.clearSession(account)

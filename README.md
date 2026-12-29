@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>The busier your computer gets, the faster your whale swims.</strong><br>
-  Track CPU load, memory, network speeds, and how much of each AI agent’s usage limit you have left. Raise a calf and meet seven companions.
+  Watch CPU, memory, network speeds and AI limits at a glance. Raise a calf as you work and explore 13 regions together.
 </p>
 
 ## Download Drift 0.4.6
@@ -30,10 +30,10 @@ Watch the tail. A build starts, CPU use climbs, and the whale picks up speed. Cl
 
 <p align="center">
   <img src="docs/images/Overview-dark.png" width="32%" alt="Mochi at level 16 above CPU, memory, network speeds, and today’s tokens">
-  <img src="docs/images/Tokens.png" width="32%" alt="Tokens by tool for today, the last minute, or the current session">
-  <img src="docs/images/Map.png" width="32%" alt="Seven regions on the map, with Coral Reef selected">
+  <img src="docs/images/Limits.png" width="32%" alt="Remaining Claude and Codex usage and local reset times">
+  <img src="docs/images/Deep-seas.png" width="32%" alt="The second page of the map shows six new destinations, ending at Whale Sanctuary">
 </p>
-<p align="center"><sub>The macOS dashboard, token breakdown, and map with sample data</sub></p>
+<p align="center"><sub>The macOS dashboard, AI limits and map with sample data</sub></p>
 
 On Windows and Linux, open **Settings → Live readings** to choose what appears in the corner of your screen. The strip lets clicks through and hides when your pointer gets close.
 
@@ -47,11 +47,17 @@ By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP.
 
 ### Check your AI limits
 
-The Mac menu bar and the Windows and Linux live readings strip show up to two recently used tools. The top row pairs each icon with the percentage left in its shortest active window. RAM and CPU usage sit below. With no current limits, RAM and CPU each get a row. To choose your own pair, open **Settings → Menu bar → Pin AI tools** on Mac or **Settings → Live readings → Pin tools** on Windows and Linux. Click the AI row in the dashboard and open **Limits** for all reported windows and local reset times.
+The Mac menu bar and the Windows and Linux live readings strip show up to two tools above RAM and CPU. Each percentage shows how much you have left in the shortest active window. Click the AI row in the dashboard and open **Limits** to see all reported windows and local reset times.
 
-For automatic checks, open **Settings → AI tools → Auto limits**. Choose Copilot, Grok, Cursor, Gemini or Qwen Cloud to check remaining usage every five minutes while growth is on. DeepSeek shows your API balance in the dashboard. These checks are optional and work without CodexBar.
+Open **Settings → AI tools → Auto limits** on each computer. Choose **Codex CLI** to use your local CLI login or **Claude** to sign in through Drift. Linked accounts refresh every five minutes. Copilot, Grok, Cursor, Gemini and Qwen Cloud also support automatic checks. DeepSeek shows your API balance.
 
-Drift reads Codex limits from recent local sessions. Claude Code needs a status line hook. Other tools can send a limit report with `--record-limit`. Token counts alone don’t tell Drift how much of a plan is available. [Mac setup](Source/AIUsage.md#remaining-limits-on-macos) · [Windows and Linux setup](Desktop/README.md#remaining-limits)
+| If you want to… | On macOS | On Windows or Linux |
+| --- | --- | --- |
+| Check limits with growth off | **AI tools → Track without growth** | **AI tools → Track AI without growth** |
+| Choose the two tools you see | **Menu bar → Pin AI tools** | **Live readings → Pin tools** |
+| Check a missing percentage | **AI usage → Limits → Refresh** | **AI usage → Limits → Refresh now** |
+
+Drift can also read Codex limits from recent local sessions and Claude limits from a status line. A tool may report tokens without providing a percentage. When no current limits are available, RAM and CPU each get a row. [Mac setup](Source/AIUsage.md#remaining-limits-on-macos) · [Windows and Linux setup](Desktop/README.md#remaining-limits)
 
 ![A simulated Codex session earns XP and sends a meal down to a humpback, which catches it and reaches level 4](docs/images/Feeding.gif)
 
@@ -69,20 +75,18 @@ Open **Shop** from the dashboard. Hover over a hat, color or trail to preview it
 
 Your existing pearls, purchases and progress toward the next pearl carry over. Each new pearl takes 20,000 fresh tokens. [See the rewards and prices](Source/Growth.md#shop)
 
-## Swim with friends
+## Explore at your own pace
 
-Your pod travels 1 km for every 1,000 new tokens. A clownfish joins you after the first kilometer. When your pod has traveled 30 km and one of your swimmers has reached level 4, Drift takes you to Coral Reef. A sea turtle joins the group, and seaweed replaces shrimp on the menu.
+Your whale starts out swimming solo. After the first kilometer you’ll find a clownfish in the field guide on [the first page of the map](docs/images/Map.png). Pick a friend in **Map → Guide** on Mac or **Map → Friends** on Windows and Linux. If you choose several, they take turns. Each swims alongside your whale for about 90 seconds of idle time, then gives the next one a turn. They fade out when you start working.
 
 <p align="center">
-  <img src="docs/images/Pod.gif" width="54%" alt="Seven companions turn with a humpback, each following its own path">
-  <img src="docs/images/Guide.png" width="34%" alt="The field guide shows four companions swimming and the requirements for three more">
+  <img src="docs/images/Orca.gif" width="54%" alt="An orca levels out during a climb, lifts its flukes and strikes the water">
+  <img src="docs/images/Guide.png" width="34%" alt="Select the friends who will take turns swimming with your whale">
 </p>
 
-Every new region brings another friend. Watch the clownfish slip under the manta ray, or try **Play → Breach** with a humpback to see the group jump together. Choose who swims with you in **Map → Guide** on macOS or **Map → Friends** on Windows and Linux. You can bring all seven along, even when you revisit an earlier region.
+Every 1,000 new tokens take you another kilometer. At level 4 and 30 km, your whale reaches Coral Reef. Seaweed replaces shrimp and a sea turtle appears in your guide. The first seven regions introduce seven friends. The next six change your whale’s stroke and the food it finds, all the way to Whale Sanctuary at level 100.
 
-To capture the whole group, take a full-screen screenshot or select the area around your whale.
-
-[See all seven regions](docs/images/Habitats.gif) · [Follow a calf to level 100](docs/images/Growth.gif) · [Spend pearls in the shop](docs/images/Shop.png) · [Growth on macOS](Source/Growth.md)
+[Explore all 13 regions](Source/Growth.md#explore-with-your-pod) · [Follow a calf to level 100](docs/images/Growth.gif) · [Spend pearls in the shop](docs/images/Shop.png) · [Growth on macOS](Source/Growth.md)
 
 ## Pick your swimmer
 
@@ -112,7 +116,7 @@ If 0.3.2 can’t find this version, use the ZIP. A dot on the menu bar whale mea
 
 ### Windows
 
-Extract the ZIP to a folder you want to keep, then double-click **Drift.exe**. The Windows executable is unsigned and runs without administrator privileges. Look for the whale in the system tray, including the hidden icons menu.
+Extract the ZIP to a folder you want to keep, then double-click **Drift.exe**. Drift runs without administrator privileges. The executable has no Windows Authenticode signature. Look for the whale in the system tray, including the hidden icons menu.
 
 ### Linux
 
@@ -120,13 +124,13 @@ Open a terminal in the extracted folder and run `./drift --show`. To install or 
 
 ### Updates on Windows and Linux
 
-By default, Drift checks for updates at launch and every hour. Opening the dashboard triggers another check if the last one was at least 10 minutes ago. A dot on the tray icon means an update is available. Choose **Update & Relaunch** to install a signed update or **View on GitHub** to download a newer version manually. If you can’t see the tray icon, launch Drift again to reopen the dashboard.
+By default, Drift checks for updates at launch and every hour. Opening the dashboard triggers another check if the last one was at least 10 minutes ago. A dot on the tray icon means an update is available. Choose **Update & Relaunch** to install a signed update or **View on GitHub** to download a newer version manually. Drift verifies the signed manifest and checks the executable against its SHA-256 digest before installing it. If you can’t see the tray icon, launch Drift again to reopen the dashboard.
 
 ## Privacy
 
-AI tracking is off by default. If you enable it, Drift reads local session files that may contain prompts and replies. It discards the text and keeps usage totals on your computer. Local token counting needs no API keys. Optional quota checks can contact GitHub, Grok, DeepSeek, Cursor, Gemini or Qwen Cloud. The DeepSeek balance check requires your API key. See the [macOS guide](Source/AIUsage.md) or the [Windows and Linux guide](Desktop/README.md#connect-ai-tools) for file locations and instructions for connecting other tools.
+AI tracking is off by default. If you enable it, Drift reads local session files that may contain prompts and replies. It discards the text and keeps usage totals on your computer. Local token counting needs no API keys. If you turn on automatic limit checks, Drift contacts the services you select. Codex uses your local CLI login. Claude uses a separate sign-in inside Drift. The DeepSeek balance check requires your API key. See the [macOS guide](Source/AIUsage.md) or the [Windows and Linux guide](Desktop/README.md#connect-ai-tools) for file locations and instructions for connecting other tools.
 
-On macOS, Drift checks how long it’s been since you typed or moved the pointer to decide when to show nearby wildlife. It doesn’t read keystrokes or save pointer positions to disk.
+Drift uses input activity and idle time to decide when to show friends and nearby wildlife. It doesn’t read what you type or save pointer positions to disk.
 
 ## Build from source
 

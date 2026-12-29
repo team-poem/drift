@@ -1,5 +1,5 @@
 R"JS((function(){
- const sites=['https://cursor.com','https://gemini.google.com','https://home.qwencloud.com'];
+ const sites=['https://cursor.com','https://gemini.google.com','https://home.qwencloud.com','https://claude.ai'];
  if(location.origin!==sites[source-3])return '';
  if(window.__driftReading)return window.__driftReading;
  if(window.__driftBusy)return '';
@@ -71,7 +71,19 @@ R"JS((function(){
         if(typeof val==='number')add(m,100*val,row[key+'ResetTime']);
     }
  }
- [cursor,gemini,qwen][source-3]().then(()=>{
+ async function claude(){
+    const orgs=await read('https://claude.ai/api/organizations');
+    if(!Array.isArray(orgs))return;
+    const active=document.cookie.match(/(?:^|;\s*)lastActiveOrg=([^;]*)/)?.[1];
+    const org=orgs.length===1?orgs[0]:orgs.find(o=>o.uuid===active);
+    if(!org || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(org.uuid))return;
+    const usage=await read('https://claude.ai/api/organizations/'+org.uuid+'/usage');
+    for(const [period,kind,minutes] of [['five_hour','session',300],['seven_day','weekly_all',10080]]){
+        const pool=usage[period]??usage.limits?.find(p=>p.kind===kind);
+        if(pool)add(minutes,pool.utilization??pool.percent,pool.resets_at);
+    }
+ }
+ [cursor,gemini,qwen,claude][source-3]().then(()=>{
     if(rows.length)window.__driftReading=JSON.stringify(rows.sort((a,b)=>(a[0]<0?1e6:a[0])-(b[0]<0?1e6:b[0])));
  }).catch(()=>{}).finally(()=>setTimeout(()=>window.__driftBusy=false,12000));
  return '';

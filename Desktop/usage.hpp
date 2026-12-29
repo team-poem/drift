@@ -27,6 +27,7 @@ struct LimitReport {
     std::int64_t recorded = 0;
     std::array<LimitWindow, 3> windows{};
     bool shared = false;
+    std::int64_t synced = 0;
 };
 using Limits = std::array<LimitReport, brandCount>;
 int recordLimit(const std::vector<std::string> &args, const std::filesystem::path &folder);
@@ -42,6 +43,8 @@ class Usage {
     void enable(unsigned mask); // start at EOF on each newly enabled source
     LinkState status(unsigned index) const;
     Limits limits() const;
+    std::int64_t lastLimit(unsigned index) const;
+    void refreshLimits();
     Tokens poll(); // nonblocking, drains newly seen usage only
 };
 // provider, id, input, output, [cached]. 0 on success.

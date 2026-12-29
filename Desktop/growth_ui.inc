@@ -41,9 +41,11 @@ case Page::Profile: {
                 ? t("Your pod, outfits and XP are saved.", "무리와 의상, XP를 그대로 보관하고 있어요.")
                 : t("Play or finish a focus timer to earn XP.", "놀이나 집중 타이머로 XP를 얻어요."),
             253);
-        c.foot(a.born ? t("Resume to reconnect your AI tools.",
-                          "성장을 재개하면 선택한 AI 도구를 다시 연결해요.")
-                      : t("Connecting AI tools is optional.", "AI 도구는 원할 때 연결하세요."),
+        c.foot(s.monitorPaused
+                   ? t("AI tracking is on without growth.", "성장을 꺼도 AI 사용량은 집계해요.")
+                   : a.born ? t("Resume to reconnect your AI tools.",
+                                "성장을 재개하면 선택한 AI 도구를 다시 연결해요.")
+                            : t("Connecting AI tools is optional.", "AI 도구는 원할 때 연결하세요."),
                278);
         c.button(Growth, a.born ? t("Resume growth", "성장 재개") : t("Start growing", "키우기 시작"),
                  14, 327, 340, 46, true, 16);
@@ -215,7 +217,9 @@ case Page::EditProfile: {
 }
 case Page::GrowthMore: {
     c.row(Growth, t("Enable growth", "성장 켜기"), on(s.grow), 60, 41, s.grow);
-    c.foot(t("Pausing also stops monitoring AI tools.", "성장을 멈추면 AI 사용량 집계도 중지해요."),
+    c.foot(s.monitorPaused
+               ? t("AI tracking stays on when growth pauses.", "성장을 멈춰도 AI 사용량은 집계해요.")
+               : t("Pausing also stops monitoring AI tools.", "성장을 멈추면 AI 사용량 집계도 중지해요."),
            104);
     c.row(QuietEvolution, t("Skip level and evolution effects", "레벨 업과 진화 효과 건너뛰기"),
           on(s.quietEvolution), 146, 41, s.quietEvolution, 26, 292);
@@ -311,7 +315,8 @@ case Page::Journey: {
         int y = 97 + i * 38;
         block(im, 18, y + 14, 8, 8, seen ? c.accent : c.line, 4);
         c.text(region(i), 35, y, 166, 35, 13, seen ? c.ink : c.hint, seen);
-        c.text(seen ? buddy(i) : to_string(i ? km[i] : 1) + " km   ·   Lv. " + to_string(required[i]),
+        auto stop = seaStop(i);
+        c.text(seen ? buddy(i) : to_string(i ? stop.km : 1) + " km   ·   Lv. " + to_string(stop.level),
                204, y, 144, 35, 13, seen ? c.accent : c.hint, seen, 2);
         block(im, 18, y + 35, 330, 1, c.line);
     }
@@ -336,7 +341,7 @@ case Page::Achievements: {
                             s.focusCount,
                             bestBond,
                             s.workDays,
-                            s.unlocked() + 1};
+                            std::min(s.unlocked() + 1, int(SeaCoast))};
     const string labels[] = {t("Distance", "이동 거리"),
                              t("Days using AI", "AI 사용 일수"),
                              t("Timers finished", "집중 완료 횟수"),

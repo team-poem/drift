@@ -1,6 +1,8 @@
 # Connect AI tools to Drift
 
-Click the whale in the menu bar and open **Settings → AI tools**. If growth is off, click **Start growing** or **Resume growth**. Click a tool to enable automatic detection. A checkmark shows which tools are on. Open **Connection details** to see each tool’s status and today’s count.
+Click the whale in the menu bar and open **Settings → AI tools**. Turn on the tools you use on this Mac. Open **Details** to see each tool’s status and count. To check a plan without reading local sessions, leave the token switches off and choose a provider under **Auto limits**.
+
+If growth is off, choose **Track without growth** to keep monitoring the tools and accounts you enable. While growth is off, new tokens count only toward the current session. They earn no XP or pearls and trigger no food drops. Resuming growth starts with new activity. Leave this option off to stop monitoring whenever growth stops.
 
 Drift reads local usage records without signing in to your tools or requesting Keychain access. Each source starts with new activity while Drift is running. Turning a source off keeps the XP and tokens you’ve already earned.
 
@@ -16,7 +18,7 @@ Drift reads local usage records without signing in to your tools or requesting K
 
 **Waiting** means Drift found the local source and is waiting for new activity. **Connected** means it has received tokens since you enabled the tool. **No local data** means the expected folder or database is missing. **No counts** means the latest record has no usable token counts. **Can’t read** means Drift couldn’t read the file or recognize its schema. Drift retries automatically.
 
-Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usage_events` table. VS Code Chat needs local chat spans with token counts in `agent-traces.db`. Inline completions and cloud-only sessions may not appear. Drift doesn’t estimate tokens from conversation text or sign in to a provider dashboard.
+Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usage_events` table. VS Code Chat needs local chat spans with token counts in `agent-traces.db`. Inline completions and cloud-only sessions may not appear. Drift doesn’t estimate tokens from conversation text.
 
 For custom directories, Drift uses `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `OPENCODE_DATA_DIR` and `XDG_DATA_HOME` when they contain absolute paths in the app’s environment. Apps started from Finder may have a different environment from your shell.
 
@@ -36,7 +38,7 @@ A hosted chat or a tool that saves no local counters needs a bridge. If a tool c
 
 ## Connect a tool with a bridge
 
-Use this only when a tool doesn’t save usable local counts. Choose **Connection details → Local bridge…**. For OpenCode or Copilot, turn off its automatic reader before enabling **Other tools**. While the automatic reader is on, Drift ignores bridge reports for that tool. For Cursor, the first source that reports usage (the database or `~/Library/Application Support/Drift/cursor.jsonl`) stays active until you reconnect or restart Drift.
+Use this only when a tool doesn’t save usable local counts. Choose **Details → Local bridge…**. For OpenCode or Copilot, turn off its automatic reader before enabling **Other tools**. While the automatic reader is on, Drift ignores bridge reports for that tool. For Cursor, the first source that reports usage (the database or `~/Library/Application Support/Drift/cursor.jsonl`) stays active until you reconnect or restart Drift.
 
 | Tool | Source | Command argument |
 | --- | --- | --- |
@@ -76,7 +78,7 @@ Local session logs can contain prompts and replies alongside token counts. Drift
 
 Select **Settings → Menu bar → AI display → Limits left**. Drift shows remaining capacity for the shortest active window. The menu bar omits the duration for the usual five-hour window. In **AI usage → Limits**, each row shows its period and local reset time. Reports expire after one hour or at reset, whichever comes first. Tools that only provide token counts still appear in the token views.
 
-**Codex** supplies usage percentages in local token events. On launch Drift checks up to 256 KiB at the end of each of the five most recently modified session files from the past hour. This does not award XP for past activity.
+**Codex** can supply usage percentages in local token events. When you start monitoring or click **Refresh** in **AI usage → Limits**, Drift checks up to 1 MiB at the end of each of the 12 most recently modified session files from the past hour. Past activity earns no XP. If no recent event includes limits, connect the CLI under **Auto limits**.
 
 **Claude Code** can supply five-hour and seven-day limits through its [status line](https://code.claude.com/docs/en/statusline). If you already use a shell status line with the input JSON stored in a variable named `input`, add this after reading the input. Keep the rest of your script unchanged. Adjust the app path if needed.
 
@@ -88,17 +90,21 @@ This optional command reads the status JSON locally. It writes only the report t
 
 ## Auto limits on macOS
 
-Open **Settings → AI tools → Auto limits** while growth is on. Choose each source separately. A checkmark means you enabled it. Reopen the menu to see the result or choose **Refresh now**. Automatic checks run every five minutes while growth is on. They grant no XP. To stop checks, uncheck the source in **Auto limits**. The token switches on the main list are independent.
+Open **Settings → AI tools → Auto limits** with growth or **Track without growth** on. Choose each source separately. Drift checks connected accounts every five minutes. Reopen the menu to see the result and time or choose **Refresh now**. Uncheck a source to stop its account checks. These checks grant no XP.
 
+If a second Mac shows only CPU and memory, check the settings and sign-ins on that Mac. A token count can appear even when the provider hasn’t sent a percentage. **AI usage → Limits** shows missing or expired data. If local and online readings are both available, Drift uses the most recent valid one. Make sure both refer to the same account.
+
+- **Codex · CLI** starts the local [Codex app server](https://developers.openai.com/codex/app-server/) and requests `account/rateLimits/read` using the CLI’s sign-in. Drift doesn’t read credential files or start a chat. If the CLI is missing, check the Codex installation on this Mac. If it returns no limits, check your CLI login and plan.
 - **Copilot** uses your current GitHub CLI login on github.com. Drift asks GitHub for Copilot usage via `gh api`. It shows the first finite allowance with a positive allocation, checking premium interactions, chat and completions in that order. The endpoint is internal and can change.
 - **Grok** uses the signed-in Grok CLI. Drift runs `grok usage --json` and looks for a measured percentage and a future reset. Drift looks for both CLIs in Homebrew, `/usr/local/bin`, `~/.local/bin` and the standard system directories.
 - **DeepSeek** checks [API balance](https://api-docs.deepseek.com/api/get-user-balance/) using `DEEPSEEK_API_KEY` from Drift’s process environment. A Finder launch may not inherit your shell environment. Drift sends that key only to api.deepseek.com and keeps the returned balance in memory. The tooltip and **Limits** show USD or CNY. There is no percentage on the menu bar.
-- **Cursor**, **Gemini app** and **Qwen Cloud** connect directly. Select one, sign in inside Drift, then click **Check limits**. Drift enables checks only after receiving a percentage and a future reset time. The window closes and Drift checks the account in the background. No separate monitor or bridge is required.
+- **Claude**, **Cursor**, **Gemini app** and **Qwen Cloud** connect directly. Select one, sign in inside Drift, then click **Check limits**. Drift enables checks only after receiving a percentage and a future reset time. The window closes and Drift checks the account in the background. No separate monitor or bridge is required.
+  - Claude uses the selected [Claude workspace](https://claude.ai/settings/usage) and checks its five-hour and weekly windows. If the account check fails, you can still use Claude Code’s local status line.
   - Cursor shows included plan usage or the shared weekly pool when reported.
   - Gemini shows the default account’s [web app limits](https://gemini.google.com/usage). Your Gemini CLI token counts and app limits can belong to different accounts.
   - Qwen reads the [individual Token Plan](https://home.qwencloud.com/billing/subscription/token-plan-individual) for Qwen Cloud International. It can show five-hour, weekly and monthly windows.
   - Drift uses its own WebKit sign-in session. It does not import login data from your browsers. Disconnecting removes that service’s session from Drift. To sign in again, turn the service off and select it again. If the provider blocks embedded sign-in, changes its dashboard or returns no usable quota, Drift cannot show a percentage.
-- **ChatGPT** shares [some plan limits with Codex](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits). Drift labels Plus, Pro and Business Codex snapshots as shared in the tooltip and **Limits**. Choose **Use ChatGPT icon for shared Codex plan** to display the ChatGPT logo on that single reading. Drift cannot see separate ChatGPT model limits or refresh a stale Codex log by itself.
+- **ChatGPT** shares [some plan limits with Codex](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits). Drift labels Plus, Pro and Business Codex snapshots as shared in the tooltip and **Limits**. Choose **Use ChatGPT icon for shared Codex plan** to display the ChatGPT logo on that single reading. Drift cannot see separate ChatGPT model limits.
 
 ## Send a limit report
 

@@ -76,12 +76,13 @@ int State::bestLevel() const {
 }
 int State::unlocked() const {
     int best = bestLevel(), n = 0;
-    while (n < 6 && distance / 1000 >= std::uint64_t(km[n + 1]) && best >= required[n + 1])
+    while (n + 1 < SeaStops && distance / 1000 >= std::uint64_t(seaStop(n + 1).km) &&
+           best >= seaStop(n + 1).level)
         ++n;
     return n;
 }
 int State::friends() const {
-    return distance < 1000 ? 0 : (1 << (unlocked() + 1)) - 1;
+    return distance < 1000 ? 0 : (1 << std::min(unlocked() + 1, int(SeaCoast))) - 1;
 }
 void State::midnight() {
     auto now = std::time(nullptr);
@@ -225,7 +226,7 @@ int State::earn(int amount) {
     // XP from this activity may itself qualify the pod for the final region.
     int frontier = unlocked();
     if (frontier > before) region = frontier;
-    int bonus = award(5, frontier == 6);
+    int bonus = award(5, frontier >= SeaCoast - 1);
     add(p.xp, bonus);
     add(amount, bonus);
     add(today.xp, amount);
@@ -515,7 +516,8 @@ bool State::load(const fs::path &folder) {
             s.typing = integer(j.at("typing"), 2);
             s.afterCross = integer(j.at("afterCross"), 4);
             s.reading = integer(j.at("reading"), 6);
-            if (j.contains("quotaSync")) s.syncMask = integer(j["quotaSync"], 63);
+            if (j.contains("quotaSync")) s.syncMask = integer(j["quotaSync"], 255);
+            s.monitorPaused = j.value("monitorPaused", false);
             if (j.contains("sharedIcon")) s.sharedIcon = j.at("sharedIcon").get<bool>();
             s.counter = integer(j.at("counter"), 5);
             if (!j.contains("pins") && s.counter == 1) s.counter = 5;
@@ -602,6 +604,9 @@ bool State::load(const fs::path &folder) {
             s.pod.push_back(p);
         }
         s.region = integer(j.at("region"), s.unlocked());
+        // Old saves implicitly invited new discoveries. Carry over deliberate exclusions.
+        if (!j.contains("soloDefault"))
+            s.dismissed = s.dismissed ? s.dismissed | (127 & ~s.friends()) : 127;
         if (legacy) {
             s.originalV1 = std::move(data);
             s.workDays = s.today.fresh() > 0;
@@ -631,6 +636,7 @@ bool State::save(const fs::path &folder) {
                   {"species", kind},
                   {"owned", owned},
                   {"dismissed", dismissed},
+                  {"soloDefault", true},
                   {"sources", sources},
                   {"speed", pace},
                   {"size", size},
@@ -659,6 +665,7 @@ bool State::save(const fs::path &folder) {
                   {"afterCross", afterCross},
                   {"reading", reading},
                   {"quotaSync", syncMask},
+                  {"monitorPaused", monitorPaused},
                   {"sharedIcon", sharedIcon},
                   {"counter", counter},
                   {"pins", pins},

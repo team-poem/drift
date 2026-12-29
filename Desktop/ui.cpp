@@ -2,6 +2,7 @@
 #include "internal.hpp"
 #include <cstdio>
 #include <ctime>
+#include <cctype>
 
 namespace drift {
 namespace {
@@ -87,10 +88,8 @@ std::string App::Impl::species(int i) const {
     return t(en[i], ko[i]);
 }
 std::string App::Impl::region(int i) const {
-    const char *en[] = {"Shallow Waters", "Coral Reef",         "Open Ocean",  "Frozen Sea",
-                        "Midnight Zone",  "Hydrothermal Vents", "Astral Ocean"};
-    const char *ko[] = {"얕은 바다", "산호초", "대양", "빙해", "심해", "열수구", "별빛 바다"};
-    return t(en[i], ko[i]);
+    auto stop = seaStop(i);
+    return t(stop.name, stop.koName);
 }
 std::string App::Impl::buddy(int i) const {
     const char *en[] = {"Clownfish",  "Sea turtle",  "Manta ray", "Jellyfish",
@@ -170,8 +169,7 @@ void App::Impl::paint(int hover) {
                                        to_string(threshold(level + 1) - threshold(level)) + " XP";
     auto coins = s.ko ? "진주 " + compact(s.pearls()) + "개" : compact(s.pearls()) + " pearls";
     bool gated =
-        !s.grow && (page == Page::Map || page == Page::Tokens || page == Page::Shop ||
-                    page == Page::Sources || page == Page::TokenChart || page == Page::Friends);
+        !s.grow && (page == Page::Map || page == Page::Shop || page == Page::Friends);
     if (gated) {
         c.figure(s, s.kind, 184, 144, 2.1, swim.phase);
         c.text(t("Raise a calf", "새끼 고래 키우기"), 12, 220, 344, 42, 22, c.ink, true, 1);
@@ -230,10 +228,13 @@ void App::Impl::paint(int hover) {
             if (list.size() > 2)
                 c.text("+" + to_string(list.size() - 2), x, 299, 33, 46, 12, c.hint, true);
         } else
-            reading(299, t("Tokens today", "오늘 쓴 토큰"),
-                    s.grow && (s.sources || s.today.fresh()) ? compactTokens(s.today.fresh())
-                                                             : t("Connect", "연결하기"),
-                    0, TokensPage, -1);
+            reading(299,
+                    !s.grow && s.monitorPaused ? t("Session tokens", "실행 후 토큰")
+                                               : t("Tokens today", "오늘 쓴 토큰"),
+                    s.monitoring() && (s.sources || total(displayCounts().fresh))
+                        ? compactTokens(total(displayCounts().fresh))
+                        : t("Connect", "연결하기"),
+                    0, s.monitoring() ? TokensPage : Sources, -1);
         c.button(Play, t("Play", "놀이"), 14, 360, 60, 42, false, 13);
         c.button(Map, t("Map", "지도"), 79, 360, 60, 42, false, 13);
         c.button(Shop, t("Shop", "상점"), 144, 360, 60, 42, false, 13);
@@ -292,29 +293,40 @@ void App::Impl::paint(int hover) {
     }
 #include "charts.inc"
     case Page::Map: {
-        c.text(compact(s.distance / 1000.) + " km", 17, 56, 125, 32, 18, c.accent, true);
-        c.button(MapPrevious, "‹", 147, 55, 36, 34, false, 19);
-        c.button(MapNext, "›", 189, 55, 36, 34, false, 19);
-        c.button(Friends, t("Friends   ›", "동료   ›"), 231, 55, 123, 34);
-        for (int i = 0; i < 7; i++) {
+        bool deep = selected >= SeaCoast;
+        c.text(compact(s.distance / 1000.) + " km", 17, 56, 105, 32, 16, c.accent, true);
+        c.button(deep ? MapPrevious : 0, "‹", 123, 55, 32, 34, false, 19);
+        c.text(deep ? "2 / 2" : "1 / 2", 156, 55, 46, 34, 13, c.ink, true, 1);
+        c.button(deep ? 0 : MapNext, "›", 203, 55, 32, 34, false, 19);
+        c.button(Friends, t("Friends   ›", "동료   ›"), 242, 55, 112, 34);
+        int first = deep ? SeaCoast : 0, end = deep ? SeaStops : SeaCoast;
+        int spacing = deep ? 46 : 40;
+        for (int i = first; i < end; i++) {
+            auto stop = seaStop(i);
             bool open = i <= s.unlocked();
+            int y = 98 + (i - first) * spacing;
+            int mid = y + spacing / 2 - 2;
             c.row(RegionID + i, region(i),
                   i == s.region ? t("Here", "현재 위치")
                   : open        ? t("Open", "이동 가능")
-                                : to_string(km[i]) + " km  ·  Lv." + to_string(required[i]),
-                  98 + i * 40, 36, open, 57, 227);
-            Color fish[1120];
-            companion(fish, companionID[i], swim.phase, -1);
-            blit(im, fish, 40, 28, 35, 116 + i * 40, .88);
-            if (selected == i) block(im, 14, 104 + i * 40, 4, 24, c.accent, 2);
+                                : to_string(stop.km) + " km · Lv." + to_string(stop.level),
+                  y, spacing - 4, open, 55, 211);
+            if (deep) {
+                Image icon;
+                meal(icon, i);
+                blit(im, icon.pixels.data(), icon.w, icon.h, 35, mid, .95);
+            } else {
+                Color fish[1120];
+                companion(fish, companionID[i], swim.phase, -1);
+                blit(im, fish, 40, 28, 35, mid, .88);
+            }
+            if (selected == i) block(im, 14, mid - 12, 4, 24, c.accent, 2);
         }
-        const char *foodEn[] = {"Shrimp",        "Seaweed",  "Sardine",   "Krill",
-                                "Glowing squid", "Red crab", "Star candy"};
-        const char *foodKo[] = {"새우", "해초", "정어리", "크릴", "빛나는 오징어", "붉은 게", "별사탕"};
+        auto stop = seaStop(selected);
         Image food;
         meal(food, selected);
         blit(im, food.pixels.data(), 36, 36, 43, 418, 1.15);
-        c.text(t(foodEn[selected], foodKo[selected]), 67, 398, 136, 42, 14, c.ink, true);
+        c.text(t(stop.food, stop.koFood), 67, 398, 136, 42, 14, c.ink, true);
         bool allowed = selected <= s.unlocked() && selected != s.region;
         c.button(allowed ? Confirm : 0,
                  selected == s.region ? t("You’re here", "현재 위치")
@@ -323,31 +335,33 @@ void App::Impl::paint(int hover) {
                  207, 396, 147, 42, allowed);
         if (!allowed && selected > s.unlocked()) {
             c.text(t("Distance", "거리") + "  " + compact(s.distance / 1000.) + " / " +
-                       to_string(km[selected]) + " km",
+                       to_string(stop.km) + " km",
                    16, 439, 200, 20, 11, c.hint);
             c.text(t("Best Lv. ", "최고 레벨 ") + to_string(s.bestLevel()) + " / " +
-                       to_string(required[selected]),
+                       to_string(stop.level),
                    220, 439, 132, 20, 11, c.hint, true, 2);
-            c.meter(16, 462, 186, s.distance / (1000. * km[selected]), c.accent);
-            c.meter(219, 462, 133, double(s.bestLevel()) / required[selected], 0x739ee9);
+            c.meter(16, 462, 186, s.distance / (1000. * stop.km), c.accent);
+            c.meter(219, 462, 133, double(s.bestLevel()) / stop.level, 0x739ee9);
         } else
-            c.foot(buddy(selected), 438);
+            c.foot(deep ? t(stop.stroke, stop.koStroke) : buddy(selected), 438);
         break;
     }
     case Page::Friends: {
+        c.foot(s.partner >= 0 ? t("Your second whale has priority.", "두 번째 고래가 친구보다 먼저 동행해요.")
+                              : t("One friend at a time while you’re idle.", "쉴 때 선택한 친구가 한 마리씩 번갈아 와요."), 52);
         for (int i = 0; i < 7; i++) {
             bool open = s.friends() & (1 << i), enabled = open && !(s.dismissed & (1 << i));
             c.row(open ? FriendID + i : 0, buddy(i),
                   open ? on(enabled)
-                       : to_string(i ? km[i] : 1) + " km  ·  Lv." + to_string(required[i]),
-                  61 + 47 * i, 41, enabled, 68, 201);
+                       : to_string(i ? seaStop(i).km : 1) + " km  ·  Lv." + to_string(seaStop(i).level),
+                  78 + 44 * i, 39, enabled, 68, 201);
             Color fish[1120];
             companion(fish, companionID[i], swim.phase, -1);
-            blit(im, fish, 40, 28, 40, 82 + i * 47, 1.12);
+            blit(im, fish, 40, 28, 40, 98 + i * 44, 1.12);
         }
         c.button(s.friends() ? AllFriends : 0,
-                 s.friends() & ~s.dismissed ? t("Swim alone", "혼자 헤엄치기")
-                                            : t("Invite everyone", "모두 초대"),
+                 s.friends() & s.dismissed ? t("Select all", "모두 선택")
+                                           : t("Clear all", "모두 해제"),
                  14, 405, 340, 46, true);
         break;
     }

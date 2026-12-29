@@ -22,7 +22,14 @@ enum DriftLanguage {
 }
 
 func speciesName(_ index: Int) -> String { local(species[index]) }
-func regionName(_ index: Int) -> String { local(Journey.regions[index]) }
+func regionName(_ index: Int) -> String {
+  let sea = Journey.seas[index]
+  return String(cString: DriftLanguage.korean ? sea.koName : sea.name)
+}
+func regionStroke(_ index: Int) -> String {
+  let sea = Journey.seas[index]
+  return String(cString: DriftLanguage.korean ? sea.koStroke : sea.stroke)
+}
 func creatureName(_ index: Int) -> String { local(Journey.creatures[index]) }
 func stageName(_ index: Int, _ kind: Int) -> String {
   String(cString: growthTitle(Int32(kind), Int32(index), DriftLanguage.korean ? 1 : 0))
@@ -74,13 +81,6 @@ private let koreanNames: [String: String] = [
 ]
 
 func habitatFoodName(_ region: Int) -> String {
-  switch region {
-  case 0: return tr("Shrimp", "새우")
-  case 1: return tr("Seaweed", "해초")
-  case 2: return tr("Silver sardine", "은빛 정어리")
-  case 3: return tr("Krill", "크릴")
-  case 4: return tr("Glowing squid", "빛오징어")
-  case 5: return tr("Red crab", "붉은 게")
-  default: return tr("Star candy", "별사탕")
-  }
+  let sea = Journey.seas[region]
+  return String(cString: DriftLanguage.korean ? sea.koFood : sea.food)
 }

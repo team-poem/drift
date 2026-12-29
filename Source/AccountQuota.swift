@@ -3,10 +3,11 @@ import WebKit
 
 // Only sessions created in Drift's own sign-in view participate in these checks.
 enum QuotaAccount: String, CaseIterable {
-  case cursor, gemini, qwen
+  case claude, cursor, gemini, qwen
 
   var name: String {
     switch self {
+    case .claude: return "Claude"
     case .cursor: return "Cursor"
     case .gemini: return "Gemini"
     case .qwen: return "Qwen Cloud"
@@ -14,6 +15,7 @@ enum QuotaAccount: String, CaseIterable {
   }
   var domain: String {
     switch self {
+    case .claude: return "claude.ai"
     case .cursor: return "cursor.com"
     case .gemini: return "google.com"
     case .qwen: return "qwencloud.com"
@@ -21,6 +23,7 @@ enum QuotaAccount: String, CaseIterable {
   }
   var dashboard: URL {
     switch self {
+    case .claude: return URL(string: "https://claude.ai/settings/usage")!
     case .cursor: return URL(string: "https://cursor.com/dashboard?tab=usage")!
     case .gemini: return URL(string: "https://gemini.google.com/usage")!
     case .qwen:
@@ -30,6 +33,7 @@ enum QuotaAccount: String, CaseIterable {
   @MainActor var store: WKWebsiteDataStore {
     if #available(macOS 14, *) {
       let ids: [Self: String] = [
+        .claude: "F9B3E6F3-4588-432E-9F4C-A0040489BA32",
         .cursor: "02E88247-90C7-42E7-9C89-85455872E250",
         .gemini: "182671A3-A942-4829-87DE-542E631EF159",
         .qwen: "AE7D140D-F692-4846-8686-FE49D3FA33D1",
@@ -104,6 +108,21 @@ private final class AccountClient: NSObject, URLSessionTaskDelegate, @unchecked 
     }
     do {
       switch account {
+      case .claude:
+        // Only use the workspace selected in Drift's own sign-in session.
+        let root = URL(string: "https://claude.ai/api/organizations")!
+        let current = jar.cookies(for: account.dashboard)?.first { $0.name == "lastActiveOrg" }
+        var id = current.flatMap { UUID(uuidString: $0.value) }
+        if id == nil {
+          let data = try await load(URLRequest(url: root))
+          if let orgs = try JSONSerialization.jsonObject(with: data) as? [QuotaResult.Row],
+            orgs.count == 1, let uuid = orgs[0]["uuid"] as? String {
+            id = UUID(uuidString: uuid)
+          }
+        }
+        guard let id else { return .init() }
+        let url = root.appendingPathComponent(id.uuidString.lowercased()).appendingPathComponent("usage")
+        return .claude(try await load(URLRequest(url: url)))
       case .cursor:
         let summary = try await load(
           URLRequest(url: URL(string: "https://cursor.com/api/usage-summary")!))
@@ -306,5 +325,23 @@ extension QuotaResult {
       windows.append(w)
     }
     return reading("Qwen", windows, now)
+  }
+}
+
+extension QuotaResult {
+  static func claude(_ data: Data, now: Date = Date()) -> Self {
+    let root = object(data)
+    let limits = root["limits"] as? [Row] ?? []
+    var windows = [Allowance.Window]()
+    for (key, kind, minutes) in [("five_hour", "session", 300), ("seven_day", "weekly_all", 10080)] {
+      let candidates = [root[key] as? Row, limits.first { $0["kind"] as? String == kind }]
+      for row in candidates.compactMap({ $0 }) {
+        let used = number(row["utilization"]) ?? number(row["percent"])
+        guard let w = window(used, date(row["resets_at"]), minutes, now) else { continue }
+        windows.append(w)
+        break
+      }
+    }
+    return reading("Claude Code", windows, now)
   }
 }

@@ -150,19 +150,38 @@ extension SwiftWhale {
         forKey: "quotaPins")
     }
   }
+  func activeQuota(_ name: String, on date: Date, synced: [String: Allowance]) -> Allowance? {
+    let local = usage[name]?.allowance ?? usage["Other"]?.reports[name]
+    guard let local, !local.live(at: date).isEmpty else { return synced[name] }
+    if let latest = synced[name], latest.recorded > local.recorded { return latest }
+    return local
+  }
+
+  func quotaNotice(_ name: String) -> String {
+    let key = name == "Claude" ? "Claude Code" : name
+    if let source = QuotaSource.allCases.first(where: { $0.tool == key }),
+      syncSelection.contains(source) {
+      return quotaSync.description(source)
+    }
+    if usage[key]?.allowance != nil { return tr("Expired · refresh", "만료됨 · 새로고침") }
+    if let link = usage[key]?.link, link == .missing || link == .unreadable {
+      return link.title
+    }
+    switch key {
+    case "Claude Code": return tr("Link Claude or status line", "Claude 또는 상태 표시줄 연결")
+    case "Codex": return tr("Link CLI or use Codex", "CLI 연결 또는 Codex 사용")
+    default: return tr("Not reported", "정보 없음")
+    }
+  }
+
   var quotas: [(String, [Allowance.Window])] {
-    guard growing else { return [] }
+    guard monitoringAI else { return [] }
     let date = Date()
     let pinned = pins
     let synced = quotaSync.reports
-    func report(_ name: String) -> Allowance? {
-      let local = usage[name]?.allowance ?? usage["Other"]?.reports[name]
-      if let local, !local.live(at: date).isEmpty { return local }
-      return synced[name]
-    }
     var activity = [String: Date]()
     let valid: [(String, [Allowance.Window])] = quotaProviders.compactMap { key in
-      guard let snapshot = report(key) else { return nil }
+      guard let snapshot = activeQuota(key, on: date, synced: synced) else { return nil }
       let values = snapshot.live(at: date)
       guard !values.isEmpty else { return nil }
       // Polling a remote plan is not activity in that tool.
@@ -188,7 +207,7 @@ extension SwiftWhale {
       return false
     }
     if prefs.bool(forKey: "sharedChatGPT") { return true }
-    guard let report = usage["Codex"]?.allowance else { return false }
+    guard let report = activeQuota("Codex", on: Date(), synced: quotaSync.reports) else { return false }
     return report.sharedPlan == true && !report.live(at: Date()).isEmpty
   }
   // The same plan can have a shared window. Never add the Codex reading as a second quota.
