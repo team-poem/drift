@@ -7,16 +7,16 @@
   Click your whale to check CPU and memory use, network speeds and how much of your AI quota is left.
 </p>
 
-## Download Drift 0.5.1
+## Download Drift 0.6.0
 
 | Platform | Download | After extracting |
 | --- | --- | --- |
-| **macOS 13+** | [**Mac · Universal ZIP**](https://github.com/team-poem/drift/releases/download/v0.5.1/Drift-0.5.1.zip) | Move **Drift.app** to **Applications**. |
-| **Windows 10 or 11** | [**Windows · x64 ZIP**](https://github.com/team-poem/drift/releases/download/v0.5.1/Drift-0.5.1-windows-x64.zip) | Open **Drift.exe**. |
-| **Linux** · `x86_64` | [**Linux · x64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.5.1/Drift-0.5.1-linux-x64.tar.gz) | Run `./drift --show`. |
-| **Linux** · `aarch64` | [**Linux · ARM64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.5.1/Drift-0.5.1-linux-arm64.tar.gz) | Run `./drift --show`. |
+| **macOS 13+** | [**Mac · Universal ZIP**](https://github.com/team-poem/drift/releases/download/v0.6.0/Drift-0.6.0.zip) | Move **Drift.app** to **Applications**. |
+| **Windows 10 or 11** | [**Windows · x64 ZIP**](https://github.com/team-poem/drift/releases/download/v0.6.0/Drift-0.6.0-windows-x64.zip) | Open **Drift.exe**. |
+| **Linux** · `x86_64` | [**Linux · x64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.6.0/Drift-0.6.0-linux-x64.tar.gz) | Run `./drift --show`. |
+| **Linux** · `aarch64` | [**Linux · ARM64 tar.gz**](https://github.com/team-poem/drift/releases/download/v0.6.0/Drift-0.6.0-linux-arm64.tar.gz) | Run `./drift --show`. |
 
-**Upgrading?** Choose **Update & Relaunch** in Drift. [Release notes and checksums](https://github.com/team-poem/drift/releases/tag/v0.5.1)
+**Upgrading?** Choose **Update & Relaunch** in Drift. [Release notes and checksums](https://github.com/team-poem/drift/releases/tag/v0.6.0)
 
 The Mac app runs on Apple silicon and Intel. It isn’t notarized. The Windows executable is unsigned. Linux requires [X11 or XWayland](Desktop/README.md#linux--x64-and-arm64).
 
@@ -78,4 +78,4 @@ open Drift.app
 
 </details>
 
-[Download Drift](#download-drift-051) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+[Download Drift](#download-drift-060) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
