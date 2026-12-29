@@ -120,6 +120,12 @@ void App::Impl::paint(int hover) {
     case Page::Swimming:
         title = t("Swimming", "유영");
         break;
+    case Page::Advanced:
+        title = t("Advanced", "고급");
+        break;
+    case Page::MoreGames:
+        title = t("More games", "놀이 더 보기");
+        break;
     case Page::Bar:
         title = t("Live readings", "실시간 표시줄");
         break;
@@ -168,8 +174,7 @@ void App::Impl::paint(int hover) {
                                  : to_string(a.xp - threshold(level)) + " / " +
                                        to_string(threshold(level + 1) - threshold(level)) + " XP";
     auto coins = s.ko ? "진주 " + compact(s.pearls()) + "개" : compact(s.pearls()) + " pearls";
-    bool gated =
-        !s.grow && (page == Page::Map || page == Page::Shop || page == Page::Friends);
+    bool gated = !s.grow && (page == Page::Map || page == Page::Shop);
     if (gated) {
         c.figure(s, s.kind, 184, 144, 2.1, swim.phase);
         c.text(t("Raise a calf", "새끼 고래 키우기"), 12, 220, 344, 42, 22, c.ink, true, 1);
@@ -200,41 +205,52 @@ void App::Impl::paint(int hover) {
             c.text(clockText(timer), 99, 11, 82, 21, 13, gold, true, 2);
         else if (s.grow)
             c.text(region(s.region), 75, 11, 140, 20, 11, 0xade2ea, false, 2);
-        auto reading = [&](int y, string label, string value, Color color, int id, double ratio) {
-            Color back = id == hover ? blend(c.bg, c.accent, .11) : c.bg;
-            block(im, 11, y, 346, 46, back, 9);
-            view.buttons.push_back({{11, y, 346, 46}, id});
-            c.text(label, 20, y, 125, 46, 15, c.ink, true);
-            if (ratio >= 0) c.meter(137, y + 20, 107, ratio, color);
-            c.text(value, 137, y, 188, 46, ratio >= 0 ? 19 : 15, id == TokensPage ? c.accent : c.ink,
-                   true, 2);
-            c.text("›", 329, y, 20, 44, 20, c.hint, false, 1);
-            block(im, 20, y + 46, 328, 1, c.line);
+        auto systemReading = [&](int x, string label, int id, double ratio, Color color) {
+            if (id == hover) block(im, x, 154, 167, 74, blend(c.bg, c.accent, .11), 9);
+            view.buttons.push_back({{x, 154, 167, 74}, id});
+            c.text(label, x + 10, 162, 50, 34, 15, c.ink, true);
+            c.text(percent(ratio), x + 62, 162, 76, 34, 20, c.ink, true, 2);
+            c.text("›", x + 141, 162, 20, 31, 19, c.hint, false, 1);
+            c.meter(x + 10, 205, 147, ratio, color);
         };
-        reading(155, "CPU", percent(stats.cpu), 0x5fe2c5, System, stats.cpu);
-        reading(203, t("Memory", "메모리"), percent(stats.memory), 0x7bafff, MemoryPage, stats.memory);
-        reading(251, t("Network", "네트워크"), "↓ " + rate(stats.down) + "   ↑ " + rate(stats.up), 0,
-                NetworkPage, -1);
+        systemReading(12, "CPU", System, stats.cpu, 0x5fe2c5);
+        systemReading(189, "RAM", MemoryPage, stats.memory, 0x7bafff);
+        block(im, 184, 165, 1, 51, c.line);
+        block(im, 20, 230, 328, 1, c.line);
+        auto reading = [&](int y, string label, string value, int id) {
+            const bool network = id == NetworkPage;
+            int h = network ? 47 : 64;
+            Color back = id == hover ? blend(c.bg, c.accent, .11) : c.bg;
+            block(im, 11, y, 346, h, back, 9);
+            view.buttons.push_back({{11, y, 346, h}, id});
+            c.text(label, 20, y, 116, h, network ? 13 : 15, network ? c.hint : c.ink, !network);
+            c.text(value, network ? 111 : 137, y, network ? 214 : 188, h, network ? 13 : 16,
+                   network ? c.hint : c.accent, !network, 2);
+            c.text("›", 329, y, 20, h - 2, 20, c.hint, false, 1);
+            block(im, 20, y + h, 328, 1, c.line);
+        };
         if (auto data = limits(); s.counter == 5 && !ranked(data).empty()) {
-            reading(299, t("AI limits", "AI 한도"), "", 0, TokensPage, -1);
+            reading(231, t("AI limits", "AI 한도"), "", TokensPage);
             auto list = ranked(data);
             int x = list.size() > 2 ? 135 : list.size() == 2 ? 165 : 246;
             for (int n = 0; n < std::min(2, int(list.size())); ++n, x += 80) {
                 int i = list[n];
-                drawLogo(c.im, logo(i, data), x, 315, c.ink);
-                c.text(to_string(data[i].windows[0].left) + "%", x + 18, 299, 52, 46, 14, c.accent,
+                drawLogo(c.im, logo(i, data), x, 256, c.ink);
+                c.text(to_string(data[i].windows[0].left) + "%", x + 18, 231, 52, 64, 15, c.accent,
                        true);
             }
             if (list.size() > 2)
-                c.text("+" + to_string(list.size() - 2), x, 299, 33, 46, 12, c.hint, true);
+                c.text("+" + to_string(list.size() - 2), x, 231, 33, 64, 12, c.hint, true);
         } else
-            reading(299,
+            reading(231,
                     !s.grow && s.monitorPaused ? t("Session tokens", "실행 후 토큰")
                                                : t("Tokens today", "오늘 쓴 토큰"),
                     s.monitoring() && (s.sources || total(displayCounts().fresh))
                         ? compactTokens(total(displayCounts().fresh))
                         : t("Connect", "연결하기"),
-                    0, s.monitoring() ? TokensPage : Sources, -1);
+                    s.monitoring() ? TokensPage : Sources);
+        reading(297, t("Network", "네트워크"), "↓ " + rate(stats.down) + "   ↑ " + rate(stats.up),
+                NetworkPage);
         c.button(Play, t("Play", "놀이"), 14, 360, 60, 42, false, 13);
         c.button(Map, t("Map", "지도"), 79, 360, 60, 42, false, 13);
         c.button(Shop, t("Shop", "상점"), 144, 360, 60, 42, false, 13);
@@ -347,22 +363,27 @@ void App::Impl::paint(int hover) {
         break;
     }
     case Page::Friends: {
-        c.foot(s.partner >= 0 ? t("Your second whale has priority.", "두 번째 고래가 친구보다 먼저 동행해요.")
-                              : t("One friend at a time while you’re idle.", "쉴 때 선택한 친구가 한 마리씩 번갈아 와요."), 52);
+        c.foot(!s.grow ? t("Enable growth to swim with friends.", "고래 키우기를 켜면 친구들이 함께 헤엄쳐요.")
+               : s.partner >= 0 ? t("Your second whale has priority.", "두 번째 고래가 친구보다 먼저 동행해요.")
+                                : t("Idle time  ·  1 at 3s, 2 at 10s, 3 at 20s, all at 40s",
+                                    "쉴 때 3초, 10초, 20초에 한 마리씩, 40초엔 모두 와요."), 50);
         for (int i = 0; i < 7; i++) {
             bool open = s.friends() & (1 << i), enabled = open && !(s.dismissed & (1 << i));
-            c.row(open ? FriendID + i : 0, buddy(i),
+            c.row(s.grow && open ? FriendID + i : 0, buddy(i),
                   open ? on(enabled)
                        : to_string(i ? seaStop(i).km : 1) + " km  ·  Lv." + to_string(seaStop(i).level),
-                  78 + 44 * i, 39, enabled, 68, 201);
+                  82 + 37 * i, 34, enabled, 68, 201);
             Color fish[1120];
             companion(fish, companionID[i], swim.phase, -1);
-            blit(im, fish, 40, 28, 40, 98 + i * 44, 1.12);
+            blit(im, fish, 40, 28, 40, 99 + i * 37, 1.05);
         }
-        c.button(s.friends() ? AllFriends : 0,
-                 s.friends() & s.dismissed ? t("Select all", "모두 선택")
-                                           : t("Clear all", "모두 해제"),
-                 14, 405, 340, 46, true);
+        c.button(!s.grow ? Growth : s.friends() ? AllFriends : 0,
+                 !s.grow ? (a.born ? t("Resume growth", "성장 재개") : t("Start growing", "키우기 시작"))
+                 : s.friends() & s.dismissed ? t("Select all", "모두 선택") : t("Clear all", "모두 해제"),
+                 14, 345, 340, 37, true);
+        string nearby[] = {t("While charging", "전원 연결 중"), t("Always", "항상"), t("Never", "끔")};
+        c.row(Nearby, t("Nearby life", "주변 생물"), nearby[s.nearby], 393, 38);
+        c.foot(t("Nearby life only appears when you swim solo.", "동료를 선택하면 주변 생물은 나타나지 않아요."), 431);
         break;
     }
     case Page::Shop: {

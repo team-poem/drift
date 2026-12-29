@@ -79,6 +79,7 @@
           MenuPage.home, .shop, .harbor, .home, .whale, .shop, .home, .tokens, .activity,
           .tokens, .pod, .home, .play, .techniques, .home, .whale, .growth, .journal, .growth,
           .milestones, .home, .map, .guide, .home, .system, .diagnostics, .home,
+          .settings, .motion, .advanced, .home, .play, .moreGames, .home,
         ] {
           tabs.showLimits = route == .tokens
           tabs.open(route)

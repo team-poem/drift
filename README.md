@@ -24,12 +24,14 @@ The Mac download works on Apple silicon and Intel. On Linux, run `uname -m` to c
 
 [Installation](#get-started) · [macOS guide](Source/README.md) · [Windows and Linux guide](Desktop/README.md) · [Release notes](https://github.com/team-poem/drift/releases/tag/v0.5.0)
 
+**New in 0.5.1** · [Watch all six swimmers catch a shrimp](#feeding-time), [choose who joins you during breaks](#explore-at-your-own-pace) or [check a missing AI limit](#check-your-ai-limits).
+
 ## What’s my computer doing?
 
 Watch the tail. A build starts, CPU use climbs, and the whale picks up speed. Click your whale on the desktop, in the Mac menu bar, or in the system tray on Windows and Linux. Choose a reading to see its history.
 
 <p align="center">
-  <img src="docs/images/Overview-dark.png" width="32%" alt="Mochi at level 16 above CPU, memory, network speeds, and today’s tokens">
+  <img src="docs/images/Overview-dark.png" width="32%" alt="Mochi above CPU and RAM, remaining AI limits and network speeds">
   <img src="docs/images/Limits.png" width="32%" alt="Remaining Claude and Codex usage and local reset times">
   <img src="docs/images/Deep-seas.png" width="32%" alt="The second page of the map shows six new destinations, ending at Whale Sanctuary">
 </p>
@@ -43,7 +45,7 @@ Choose **Hide** to keep the readings without the desktop whale. Clicks on compan
 
 Click **View profile → Start growing** to raise a calf. To earn XP as your AI agents work, open **Settings → AI tools** and turn on the tools you use. Drift reads local counts from Claude Code, Codex, Gemini CLI, Cursor, OpenCode and GitHub Copilot (CLI and VS Code Chat). Some versions omit token counts. Check the status next to each tool. [Connect tools on macOS](Source/AIUsage.md) · [Connect tools on Windows and Linux](Desktop/README.md#connect-ai-tools)
 
-By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP.
+By default, every 5,000 new tokens trigger a food drop. A catch earns extra XP. When you’re idle, a small bar above your whale shows progress. When you level up, the bar turns gold and shows your new level.
 
 ### Check your AI limits
 
@@ -57,31 +59,45 @@ Open **Settings → AI tools → Auto limits** on each computer. Choose **Codex 
 | Choose the two tools you see | **Menu bar → Pin AI tools** | **Live readings → Pin tools** |
 | Check a missing percentage | **AI usage → Limits → Refresh** | **AI usage → Limits → Refresh now** |
 
+After wake, Drift checks the tools you enabled. In **AI usage → Limits**, **Updated** shows when a reading last succeeded. If a percentage is missing, check that row for a sign-in, connection or installation problem.
+
 Drift can also read Codex limits from recent local sessions and Claude limits from a status line. A tool may report tokens without providing a percentage. When no current limits are available, RAM and CPU each get a row. [Mac setup](Source/AIUsage.md#remaining-limits-on-macos) · [Windows and Linux setup](Desktop/README.md#remaining-limits)
 
-![A simulated Codex session earns XP and sends a meal down to a humpback, which catches it and reaches level 4](docs/images/Feeding.gif)
+### Feeding time
 
-Want to see it without connecting a tool? In Shallow Waters, choose **Play → Drop shrimp**. You can also feed your whale and finish focus timers to help it grow.
+In Shallow Waters, choose **Play → Drop shrimp**. You can try it without connecting an AI tool. The orca kicks hard with its flukes, the humpback spreads its fins to slow down and the whale shark sweeps its tail from side to side.
+
+![Six swimmers turning toward a falling shrimp and opening their mouths for the catch, shown at half speed](docs/images/Chase.gif)
+
+If the shrimp lands right in front of your whale, it slows down and opens its mouth. If the shrimp falls overhead, your whale can swim underneath and turn back to catch it.
 
 ### Play on your desktop
 
 Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
 
-For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
+Open **Play → More games** for **Hearts** or two untimed games, **Deep dive** and **Shell pairs**. With growth on, the first win in each untimed game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
 
 ### Pearl Market
 
-Open **Shop** from the dashboard. Hover over a hat, color or trail to preview it on your swimmer. Click to keep the preview, then confirm to spend pearls. **Deals** lists three discounts each day. Open **Quests** to send your first friend on a two-hour expedition. Play twice and finish a focus timer to earn 15 pearls and 40 XP, even on days you don’t use AI.
+Once growth is on, open **Shop** from the dashboard. Hover over a hat, color or trail to preview it on your swimmer. Click to keep the preview, then confirm to spend pearls.
+
+Open **Shop → Today** for daily discounts under **Deals**. In **Quests & trips**, send your first friend on a two-hour expedition or claim 15 pearls and 40 XP after playing twice and finishing a focus timer.
 
 Your existing pearls, purchases and progress toward the next pearl carry over. Each new pearl takes 20,000 fresh tokens. [See the rewards and prices](Source/Growth.md#shop)
 
 ## Explore at your own pace
 
-Your whale starts out swimming solo. After the first kilometer you’ll find a clownfish in the field guide on [the first page of the map](docs/images/Map.png). Pick a friend in **Map → Guide** on Mac or **Map → Friends** on Windows and Linux. If you choose several, they take turns. Each swims alongside your whale for about 90 seconds of idle time, then gives the next one a turn. They fade out when you start working.
+Your whale starts out swimming solo. After the first kilometer you’ll find a clownfish on [the first page of the map](docs/images/Map.png). Choose who swims with you in **Map → Guide** on Mac or **Map → Friends** on Windows and Linux.
+
+Close the dashboard and leave the keyboard and pointer still. One friend joins at 3 seconds, a second at 10 and a third at 20. At 40 seconds, the rest start to join. If you choose several friends, a different one arrives first on your next break.
+
+Friends follow your whale through turns, each taking a slightly different path. They fade out when you resume work or start a focus timer. A second whale takes priority over friends.
+
+After five minutes of inactivity, the group slows to a drift. The app lowers its frame rate and holds off on new automatic food drops.
 
 <p align="center">
   <img src="docs/images/Orca.gif" width="54%" alt="An orca levels out during a climb, lifts its flukes and strikes the water">
-  <img src="docs/images/Guide.png" width="34%" alt="Select the friends who will take turns swimming with your whale">
+  <img src="docs/images/Guide.png" width="34%" alt="Field guide with two friends selected, their arrival times and the Nearby life setting">
 </p>
 
 Every 1,000 new tokens take you another kilometer. At level 4 and 30 km, your whale reaches Coral Reef. Seaweed replaces shrimp and a sea turtle appears in your guide. The first seven regions introduce seven friends. The next six change your whale’s stroke and the food it finds, all the way to Whale Sanctuary at level 100.
@@ -95,6 +111,8 @@ The orca swims in bursts. The sperm whale glides between strokes. Watch all six 
 ![A humpback, orca, sperm whale, beluga, great white, and whale shark swim at 28% CPU use](docs/images/Cruise.gif)
 
 Open **Play** to try your swimmer’s [signature move](docs/images/Signature.gif). Hold **Option** on macOS or **Alt** on Windows and Linux, then click to feed, double-click to jump, or drag to move your swimmer. Some Linux window managers reserve Alt-drag.
+
+Turn on **Settings → Swimming → Advanced → Idle actions** to see your swimmer’s quieter habits. The humpback surfaces for a breath, the orca rolls to one side and the sperm whale rests upright. The beluga nods, the great white banks toward you and the whale shark skims with its mouth open. You’ll occasionally see a signature move too. Idle actions are off by default.
 
 ## Swim between displays
 

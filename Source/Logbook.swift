@@ -354,7 +354,7 @@ final class Logbook: NSObject, NSWindowDelegate {
       distance?.alignment = .right
       let allJoined = j.equippedCompanions.count == j.discoveries.count
       text(
-        tr("One friend at a time while you’re idle.", "쉴 때 선택한 친구가 한 마리씩 번갈아 와요."), 24, 322,
+        tr("Idle time  ·  1 at 3s, 2 at 10s, 3 at 20s, all at 40s", "쉴 때 3초, 10초, 20초에 한 마리씩, 40초엔 모두 와요."), 24, 322,
         352, 12)
       button(
         allJoined ? tr("Dismiss all", "모두 해제") : tr("Select all", "모두 선택"),

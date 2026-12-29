@@ -61,21 +61,23 @@ extension MenuSheet {
   }
   func shopTabs() {
     let page = route == .shop ? -1 : Int(marketPage)
-    let current = (1...4).contains(page) ? 1 : page == 6 ? 5 : page
+    let current = (1...4).contains(page) ? 1 : page == 6 ? 5 : page == 7 ? 0 : page
     let titles = [
       tr("Basics", "기본"), tr("Style", "꾸미기"), tr("Care", "성장"), tr("Gear", "장비"),
-      tr("Quests", "탐험"), tr("Deals", "할인"),
+      tr("Today", "오늘") + (j.marketReady ? " •" : ""),
     ]
-    for (i, p) in [-1, 1, 5, 8, 7, 0].enumerated() {
+    let width = floor((self.width - 20) / Double(titles.count))
+    for (i, p) in [-1, 1, 5, 8, 0].enumerated() {
       control(
-        "cat\(p)", titles[i], 10 + 54 * Double(i), 53, 54, 30, .shopTab, highlight: current == p
+        "cat\(p)", titles[i], 12 + width * Double(i), 53, width, 30, .shopTab, highlight: current == p
       ) { sheet in
+        if current == p { return }
         if p == -1 {
-          if sheet.route != .shop { sheet.open(.shop) }
+          sheet.open(.shop)
           return
         }
         if sheet.route == .shop { sheet.open(.harbor) }
-        (sheet.nav.page as? MenuSheet)?.chooseShelf(Int32(p))
+        (sheet.nav.page as? MenuSheet)?.chooseShelf(p == 0 && sheet.j.marketReady ? 7 : Int32(p))
       }
     }
   }
@@ -89,20 +91,24 @@ extension MenuSheet {
     let c = j.marketContext
     shopTabs()
     pearlBalance()
-    let style = (1...4).contains(marketPage)
-    if style || (5...6).contains(marketPage) {
-      let names =
-        style
-        ? [tr("Hats", "특별 모자"), tr("Patterns", "무늬"), tr("Trails", "물결"), tr("Friends", "친구·계절")]
-        : [tr("Food & boosts", "먹이·부스트"), tr("Care & moves", "돌봄·묘기")]
-      let w = 312.0 / Double(names.count)
-      for (i, name) in names.enumerated() {
-        let page = Int32(i + (style ? 1 : 5))
-        control(
-          "sub\(page)", name, 16 + w * Double(i), 88, w - 2, 27,
-          marketPage == page ? .accent : .segment
-        ) { $0.chooseShelf(page) }
-      }
+    let shelves: [(Int32, String)]
+    switch marketPage {
+    case 1...4:
+      shelves = [(1, tr("Hats", "특별 모자")), (2, tr("Patterns", "무늬")),
+                 (3, tr("Trails", "물결")), (4, tr("Friends", "친구·계절"))]
+    case 5...6:
+      shelves = [(5, tr("Food & boosts", "먹이·부스트")), (6, tr("Care & moves", "돌봄·묘기"))]
+    case 0, 7:
+      shelves = [(0, tr("Deals", "할인")), (7, tr("Quests & trips", "목표와 파견") + (j.marketReady ? " •" : ""))]
+    default: shelves = []
+    }
+    let width = 312.0 / Double(max(1, shelves.count))
+    for (i, item) in shelves.enumerated() {
+      let (page, name) = item
+      control(
+        "sub\(page)", name, 16 + width * Double(i), 88, width - 2, 27,
+        marketPage == page ? .accent : .segment
+      ) { $0.chooseShelf(page) }
     }
     let ids = (0..<4).map { seaItem(c.day, marketPage, Int32($0)) }
     if let marketID, !ids.contains(marketID) { self.marketID = nil }
@@ -162,11 +168,8 @@ extension MenuSheet {
     }
   }
   func drawMarket() {
-    if !((1...6).contains(marketPage)) {
+    if marketPage == 8 {
       line(String(cString: seaCategory(marketPage, ko)), 18, 102, 14, .bold, ink)
-      if marketPage == 7 && j.marketReady {
-        line(tr("Reward ready", "받을 보상 있음"), 325, 102, 12, .semibold, teal, 1)
-      }
     }
     let id = hoveredProduct ?? marketID ?? seaItem(j.marketContext.day, marketPage, 0)
     tile(.init(x: 14, y: 121, width: 316, height: 79), 12, rgb(dark ? 0x203248 : 0xe4eff8))

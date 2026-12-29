@@ -1,13 +1,12 @@
-const int pages[] = {-1, 1, 5, 8, 7, 0};
+const int pages[] = {-1, 1, 5, 8, 0};
+const int actions[] = {Basics, MarketStyle, MarketFood, Shelf + 8, MarketQuest};
+const string ready = s.marketReady() ? " •" : "";
 const string categories[] = {t("Basics", "기본"), t("Style", "꾸미기"), t("Care", "성장"),
-                             t("Gear", "장비"),   t("Quests", "탐험"),  t("Deals", "할인")};
-int group = marketPage >= 1 && marketPage <= 4 ? 1 : marketPage == 6 ? 5 : marketPage;
-for (int i = 0; i < 6; ++i)
-    c.button(i == 1   ? MarketStyle
-             : i == 2 ? MarketFood
-             : i      ? Shelf + pages[i]
-                      : Basics,
-             categories[i], 14 + i * 57, 54, 55, 33, group == pages[i], 12);
+                             t("Gear", "장비"), t("Today", "오늘") + ready};
+int group = marketPage >= 1 && marketPage <= 4 ? 1
+            : marketPage == 6 ? 5 : marketPage == 7 ? 0 : marketPage;
+for (int i = 0; i < 5; ++i)
+    c.button(actions[i], categories[i], 14 + i * 69, 54, 64, 33, group == pages[i], 12);
 auto heading = [&](string name) {
     c.text(name, 152, 133, 196, 32, 17, c.ink, true);
     c.text(coins, 152, 165, 196, 26, 14, c.accent, true);
@@ -32,7 +31,10 @@ if (marketPage >= 0) {
         return seaVerb(action, s.ko);
     };
 
-    if (group == 1 || group == 5) {
+    if (group == 0) {
+        c.button(Shelf, t("Deals", "할인"), 14, 93, 167, 29, marketPage == 0, 12);
+        c.button(Shelf + 7, t("Quests & trips", "목표와 파견") + ready, 187, 93, 167, 29, marketPage == 7, 12);
+    } else if (group == 1 || group == 5) {
         int count = group == 1 ? 4 : 2;
         for (int i = 0; i < count; i++) {
             int page = group + i;

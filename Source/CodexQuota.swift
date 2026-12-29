@@ -2,22 +2,51 @@ import Foundation
 
 // Use the signed-in CLI's read-only account RPC. No auth files, prompts, or threads.
 enum CodexQuota {
+  // GUI and remote sessions don't necessarily inherit the shell's Node path.
+  // Search only known install directories and never source a shell profile.
+  static func nodeBins(in home: URL) -> [String] {
+    var paths: [String] = []
+    for folder in [".nvm/versions/node", ".local/share/fnm/node-versions", "Library/Application Support/fnm/node-versions"] {
+      let root = home.appendingPathComponent(folder)
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+      for name in names.filter({ $0.wholeMatch(of: #/v[0-9]+\.[0-9]+\.[0-9]+/#) != nil })
+        .sorted(by: { $0.compare($1, options: .numeric) == .orderedDescending }).prefix(24) {
+        let bin = folder.hasPrefix(".nvm/") ? "bin" : "installation/bin"
+        paths.append(root.appendingPathComponent(name).appendingPathComponent(bin).path)
+      }
+    }
+    return paths
+  }
+
   static func read() -> QuotaResult {
     let fm = FileManager.default
     let home = fm.homeDirectoryForCurrentUser
     let paths = [
       "/opt/homebrew/bin", "/usr/local/bin", home.path + "/.local/bin",
-      home.path + "/.npm-global/bin", home.path + "/.volta/bin", "/usr/bin", "/bin",
+      home.path + "/.npm-global/bin", home.path + "/.volta/bin", home.path + "/.cargo/bin",
+      home.path + "/.bun/bin", home.path + "/Library/pnpm", "/usr/bin", "/bin",
     ]
     let executables =
       paths.map { $0 + "/codex" } + [
         "/Applications/Codex.app/Contents/Resources/codex",
+        home.path + "/Applications/Codex.app/Contents/Resources/codex",
         "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
       ]
-    guard let executable = executables.first(where: fm.isExecutableFile) else {
+    func installed(_ path: String) -> Bool {
+      var directory = ObjCBool(false)
+      return fm.fileExists(atPath: path, isDirectory: &directory) && !directory.boolValue
+        && fm.isExecutableFile(atPath: path)
+    }
+    guard let executable = executables.first(where: installed)
+      ?? nodeBins(in: home).map({ $0 + "/codex" }).first(where: installed)
+    else {
       return .init(problem: .missingCLI)
     }
-    var env = ["HOME": home.path, "PATH": paths.joined(separator: ":"), "NO_COLOR": "1"]
+    var search = paths
+    if executable.hasPrefix(home.path + "/") && !executable.hasPrefix(home.path + "/Applications/") {
+      search.insert(URL(fileURLWithPath: executable).deletingLastPathComponent().path, at: 0)
+    }
+    var env = ["HOME": home.path, "PATH": search.filter { !$0.contains(":") }.joined(separator: ":"), "NO_COLOR": "1"]
     if let root = ProcessInfo.processInfo.environment["CODEX_HOME"], root.hasPrefix("/") {
       env["CODEX_HOME"] = root
     }
@@ -67,7 +96,9 @@ enum CodexQuota {
       try send(String(decoding: JSONSerialization.data(withJSONObject: initRequest), as: UTF8.self))
       while bytes < 524288 {
         let wait = deadline - ProcessInfo.processInfo.systemUptime
-        guard wait > 0, poll(&descriptor, 1, Int32(wait * 1000)) > 0 else { break }
+        guard wait > 0, poll(&descriptor, 1, Int32(wait * 1000)) > 0 else {
+          return .init(problem: .timeout)
+        }
         var chunk = [UInt8](repeating: 0, count: 16384)
         let n = Darwin.read(fd, &chunk, chunk.count)
         guard n > 0 else { break }
@@ -83,7 +114,15 @@ enum CodexQuota {
             try send(#"{"id":2,"method":"account/rateLimits/read"}"#)
             waitingForQuota = true
           } else if waitingForQuota && id == 2 {
-            guard let result = row["result"] as? QuotaResult.Row else { return .init() }
+            guard let result = row["result"] as? QuotaResult.Row else {
+              let error = row["error"] as? QuotaResult.Row
+              let message = (error?["message"] as? String)?.lowercased() ?? ""
+              if ["not signed in", "not logged in", "authentication required", "requires login"]
+                .contains(where: message.contains) {
+                return .init(problem: .signIn)
+              }
+              return .init()
+            }
             return parse(result)
           }
         }
@@ -105,7 +144,7 @@ enum CodexQuota {
       else { continue }
       normalized[key] = ["used_percent": percent, "window_minutes": minutes, "resets_at": reset]
     }
-    guard let value = Allowance(normalized, date: now) else { return .init() }
+    guard let value = Allowance(normalized, date: now) else { return .init(problem: .unreported) }
     return QuotaResult(values: ["Codex": value])
   }
 }

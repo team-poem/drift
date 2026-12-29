@@ -19,7 +19,8 @@ struct ActivityClock {
             if (lastInput > lastMove + .25 && !dashboard) lastKey = lastInput;
         }
         sample.typing = !dashboard && now - lastKey < 1.7;
-        sample.idle = !dashboard && now - lastMove > 2 && now - lastInput > 2;
+        sample.inputAge = dashboard || down ? 0 : std::max(0., now - std::max(lastMove, lastInput));
+        sample.idle = sample.inputAge >= 3;
     }
 };
 inline Rect statusRect(int corner, Rect screen, int w, int h) {

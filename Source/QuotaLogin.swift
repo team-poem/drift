@@ -94,7 +94,7 @@ final class QuotaLogin: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
       guard !Task.isCancelled, let self else { return }
       check.isEnabled = true
       if result.values.isEmpty {
-        message.stringValue = tr(
+        message.stringValue = result.problem?.title ?? tr(
           "No current quota found. Check the account and plan, then retry.",
           "유효한 한도가 없어요. 계정과 요금제를 확인한 뒤 다시 시도하세요.")
       } else {

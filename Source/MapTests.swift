@@ -299,6 +299,7 @@
             tabs.open(.settings)
             tabs.open(.general)
           case .motion, .bar, .languages, .general, .sources: tabs.open(.settings)
+          case .advanced: tabs.open(.motion)
           case .pod, .growth, .edit, .shop: tabs.open(.whale)
           case .harbor:
             tabs.open(.whale)
@@ -306,7 +307,7 @@
           case .guide: tabs.open(.map)
           case .activity: tabs.open(.tokens)
           case .diagnostics: tabs.open(.system)
-          case .techniques: tabs.open(.play)
+          case .techniques, .moreGames: tabs.open(.play)
           case .milestones, .journal: tabs.open(.growth)
           default: break
           }
@@ -380,7 +381,7 @@
               tabs.showLimits = false
               tabs.update()
             }
-            if route == .play, let sheet = tabs.page as? MenuSheet {
+            if route == .moreGames, let sheet = tabs.page as? MenuSheet {
               for game: Int32 in [1, 2] {
                 sheet.startReef(game)
                 tabs.update()
@@ -389,6 +390,8 @@
               sheet.reefGame = ReefRound()
             }
             if route == .harbor, let sheet = tabs.page as? MenuSheet {
+              sheet.chooseShelf(0)
+              capture(tabs, "\(language)-\(mode)-market-deals")
               for id: Int32 in [0, 2, 6, 10, 13, 21, 24, 25, 27, 28, 31] {
                 sheet.chooseShelf(id / 4 + 1)
                 sheet.marketID = id

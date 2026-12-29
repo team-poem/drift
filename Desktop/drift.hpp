@@ -53,6 +53,7 @@ struct Panel {
 struct Activity {
     int x = 0, y = 0;
     bool down = false, idle = true, typing = false, charging = true, reduced = false, suspended = false;
+    double inputAge = 1e9;
 };
 struct Host {
     // startup and release-page functions are only called on explicit clicks.

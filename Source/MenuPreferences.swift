@@ -33,7 +33,7 @@ extension MenuSheet {
     if let picked { action(self, picked) }
   }
   private func onOff(_ on: Bool) -> String { on ? tr("On", "켬") : tr("Off", "끔") }
-  private func settingRow(_ key: String, _ y: Double) {
+  func settingRow(_ key: String, _ y: Double) {
     guard let choice = Settings.choices.first(where: { $0.key == key }) else { return }
     if key == "interval" && !app.usesFixedPath {
       row(key, local(choice.title), Settings.freeSwimNote, y, 34, arrow: "", enabled: false) { _ in
@@ -117,26 +117,35 @@ extension MenuSheet {
         }
       }
     case .motion:
-      for (i, key) in ["lane", "pace", "interval", "mode", "fish"].enumerated() {
-        settingRow(key, 72 + 34.0 * Double(i))
+      for (i, key) in ["lane", "pace", "mode"].enumerated() {
+        settingRow(key, 75 + 40.0 * Double(i))
       }
-      row("direct", tr("Pointer gestures", "포인터로 놀기"), onOff(app.direct), 242, 34, arrow: "") {
+      row("direct", tr("Pointer gestures", "포인터로 놀기"), onOff(app.direct), 195, 36, arrow: "") {
         $0.app.toggleDirect()
       }
-      row(
-        "react", tr("React to CPU and memory", "CPU와 메모리에 따라 속도·크기 조절"), onOff(app.react), 276, 34,
-        arrow: ""
-      ) { $0.app.changeSetting("react", $0.app.react ? 0 : 1) }
+      row("guide", MenuPage.guide.title, tr("Friends & nearby life", "동료와 주변 생물"), 240, 40, icon: "fish") {
+        $0.open(.guide)
+      }
+      row("advanced", MenuPage.advanced.title, tr("Idle actions & timing", "쉴 때 동작과 대기 시간"),
+          286, 40, icon: "slider.horizontal.3") { $0.open(.advanced) }
       link(tr("Recall", "불러오기")) {
         $0.app.popover?.close()
         $0.app.recall()
+      }
+    case .advanced:
+      settingRow("interval", 77)
+      row("react", tr("React to CPU and memory", "CPU와 메모리에 반응"), onOff(app.react),
+          120, 40, arrow: "") { $0.app.changeSetting("react", $0.app.react ? 0 : 1) }
+      barToggle("ambient", tr("Idle actions", "쉴 때 일상·고유 동작"), app.prefs.bool(forKey: "ambientPlay"), 163, 40)
+      row("tail", tr("Animate menu icon", "메뉴 막대 아이콘 움직이기"), onOff(app.animate), 206, 40, arrow: "") {
+        $0.app.changeSetting("animate", $0.app.animate ? 0 : 1)
       }
     case .bar:
       let pins = app.pins
       let names = pins.map(Allowance.key)
       row(
         "pin", tr("Pin AI tools", "AI 고정"),
-        names.isEmpty ? tr("Auto", "자동") : names.joined(separator: ", "), 135, 32,
+        names.isEmpty ? tr("Auto", "자동") : names.joined(separator: ", "), 157, 38,
         arrow: "chevron.down"
       ) { sheet in
         let keys = pins + sheet.app.quotaProviders.filter { !pins.contains($0) }
@@ -158,7 +167,7 @@ extension MenuSheet {
         let key = ["metric", "usage", "drops"][i]
         let label = [group.name, tr("AI display", "AI 표시"), tr("Auto feed", "자동 먹이")][i]
         row(
-          key, label, group.options[group.selected], [67.0, 101, 237][i], 32, arrow: "chevron.down"
+          key, label, group.options[group.selected], [75.0, 116, 280][i], 38, arrow: "chevron.down"
         ) { sheet in
           sheet.pick(key, group.options, group.selected) { $0.app.changeBar(group.tag + $1) }
         }
@@ -166,14 +175,8 @@ extension MenuSheet {
       barToggle(
         "level",
         app.tokenDisplay == 4 ? tr("Level in tooltip", "툴팁에 레벨 표시") : tr("Whale level", "고래 레벨"),
-        app.levelVisible, 169, 0)
-      barToggle("xp", tr("Show XP above whale", "고래 위에 XP 표시"), app.showGains, 203, 41)
-      row("tail", tr("Animate tail", "꼬리 움직이기"), onOff(app.animate), 271, 32, arrow: "") {
-        $0.app.changeSetting("animate", $0.app.animate ? 0 : 1)
-      }
-      barToggle(
-        "ambient", tr("Occasional moves while idle", "쉴 때 가끔 고유 동작"),
-        app.prefs.bool(forKey: "ambientPlay"), 305, 32)
+        app.levelVisible, 198, 0)
+      barToggle("xp", tr("Show XP above whale", "고래 위에 XP 표시"), app.showGains, 239, 41)
     case .edit: editControls()
     case .general: generalControls()
     case .sources:
@@ -320,7 +323,11 @@ extension MenuSheet {
     case .languages:
       divider(99)
       hint(tr("Your whale’s name and progress stay the same.", "고래 이름과 진행 기록은 그대로 유지돼요."))
-    case .motion: hint(tr("Nearby life hides while you work.", "작업 중에는 주변 생물이 잠시 숨어요."), 312)
+    case .motion: for y in [95.0, 135, 175, 217, 263] { divider(y) }
+    case .advanced:
+      for y in [98.0, 141, 184, 228] { divider(y) }
+      hint(tr("Each species has its own idle actions", "쉴 때는 종마다 다른 동작을 보여주고"), 261)
+      hint(tr("and sometimes performs its signature move.", "가끔 고유 동작도 선보여요."), 280)
     case .edit:
       if app.growing { line(tr("Name", "이름"), 21, 71, 13, .medium, ink) }
       for i in 0..<6 { divider(88 + 34 * Double(i)) }
@@ -333,7 +340,7 @@ extension MenuSheet {
     case .general:
       for i in 0..<4 { divider(99 + 41 * Double(i)) }
       hint(app.updates.status, 244)
-    case .bar: for y in [84.0, 118, 152, 186, 220, 254, 288] { divider(y) }
+    case .bar: for y in [95.0, 136, 177, 218, 259] { divider(y) }
     default: break
     }
   }

@@ -29,7 +29,7 @@ struct WhaleLook: Equatable {
   func icon(skin: Int, kind: Int, phase: Double = -0.65, preview: Int32 = -1) -> NSImage {
     let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
     defer { buffer.deallocate() }
-    let style = SwimStyle(front: 0, slip: 0, power: 1, curl: 0, fin: 0, nod: 0)
+    let style = SwimStyle(front: 0, slip: 0, power: 1, curl: 0, fin: 0, nod: 0, gape: 0)
     drawLifeWhale(
       buffer, phase, 0, -1, Int32(skin), 0, Int32(kind), Breach(),
       style, Int32(stage), Int32(route),
@@ -116,10 +116,10 @@ extension SwiftWhale {
     }
   }
   var monitoringAI: Bool { growing || monitorWhilePaused }
-  func refreshLimits() {
+  func refreshLimits(afterWake: Bool = false) {
     guard monitoringAI else { return }
     for reader in usage.values { reader.refreshLimits() }
-    quotaSync.refresh { [weak self] in self?.refreshJourney() }
+    quotaSync.refresh(afterWake: afterWake) { [weak self] in self?.refreshJourney() }
   }
   func connectUsage() {
     quotaSync.configure(monitoringAI && !CommandLine.arguments.contains("--measure") ? syncSelection : []) {
@@ -172,7 +172,7 @@ extension SwiftWhale {
     pendingShow = false
     lookState = growthLook
     companionImage = nil
-    escort = Escort(slot: -1, opacity: 0, seconds: 0)
+    resetParty()
     guideSwimmers.removeAll()
     trick = 0
     if growing { kind = journey.whale.species }
@@ -228,7 +228,7 @@ extension SwiftWhale {
     if swimming && !reduced && !prefs.bool(forKey: "quietEvolution") {
       guard
         game == 0 && !holding && !aligning && !bait.isChasing && !swimmingPose.turning && trick == 0
-          && focus < 2 && deadline == 0 && inputIdle
+          && focus < 2 && deadline == 0 && inputIdle && !resting
       else { return }
       evolutionSurfaced = false
       trick = 8

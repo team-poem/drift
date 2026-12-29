@@ -13,7 +13,21 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   lazy var journey = Journey(prefs: prefs)
   let updates = DriftUpdates()
   var partnerIndex = -1, evolutionSurfaced = false, orbitTarget = CGPoint.zero
-  var escort = Escort(slot: -1, opacity: 0, seconds: 0)
+  var visibleSlots: Int32 = 0, visitingFriends = [Int]()
+  var party: SwimParty = {
+    var group = SwimParty()
+    group.seed = .random(in: 1...UInt32.max)
+    return group
+  }()
+  var lastPointer: CGPoint?
+  var lastInput = 0.0, restingCadence = false
+  var resting: Bool { party.idle >= 300 && game == 0 && trick == 0 && !holding }
+  func resetParty() {
+    party = SwimParty()
+    party.seed = .random(in: 1...UInt32.max)
+    ambientStop(&ambient)
+    lastInput = now()
+  }
   var showHabitatLife = false, inputIdle = false, habitatEnabled = true
   var growing = false, pendingShow = false
   let quotaSync = QuotaSync()
@@ -31,6 +45,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var resultWasRing=false
   var resultWasHunt = false, bonusUntil = 0.0
   var nextIdlePlay = 0.0
+  var ambient = AmbientCycle()
   var lastKind = -1
   var logbook: Logbook?
   var lookState = WhaleLook()
@@ -86,6 +101,7 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var playStart = 0.0, clickDue = 0.0, hoverUntil = 0.0, loveUntil = 0.0, returnStart = 0.0,
     returnDuration = 1.0
   var look = 0.0, turnSign = 1.0, jumpHeight = 0.0, impactPoint = CGPoint.zero, impactSet = false
+  var chaseDrive = 0.0, chaseReach = 0.0
   var pursuit = CGPoint.zero
   var lastCatch = CGPoint.zero, resultUntil = 0.0, chaseX = 0.0, chaseY = 0.0, heartUntil = 0.0
   var deadline = 0.0, finished = 0.0, focusMinutes = 25
@@ -109,14 +125,15 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     RunLoop.main.add(t, forMode: .common)
     return t
   }
-  var needsHighCadence: Bool { game != 0 || trick != 0 || swimmingPose.turning || returnStart != 0
+  var needsHighCadence: Bool { game != 0 || trick != 0 || ambient.active != 0 || swimmingPose.turning || returnStart != 0
       || abs(swimmingPose.slope) > (highCadence ? 0.12 : 0.22) }
   @objc func setCadence(_ fast: Bool) {
     highCadence = needsHighCadence
     let low =
       ProcessInfo.processInfo.isLowPowerModeEnabled
       || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let fps: Double = highCadence ? (low ? 30 : 60) : fast ? (low ? 18 : 45) : (low ? 10 : 30)
+    restingCadence = resting
+    let fps: Double = resting ? (low ? 10 : 15) : highCadence ? (low ? 30 : 60) : fast ? (low ? 18 : 45) : (low ? 10 : 30)
     if timer?.isValid == true && timer?.timeInterval == 1 / fps { return }
     timer?.invalidate()
     timer = repeating(1 / fps, #selector(frame(_:)), tolerance: highCadence ? 0.0005 : 0.002)

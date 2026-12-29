@@ -49,7 +49,7 @@ final class MenuSheet: DeckPage {
     setFrameSize(
       .init(
         width: headerWidth ?? 344,
-        height: route == .shop ? 86 : route == .harbor ? 410 : headerOnly ? 48 : 332))
+        height: route == .shop ? 86 : route == .harbor ? 410 : route == .guide ? 384 : headerOnly ? 48 : 332))
     update()
   }
   func measure(_ s: String, _ size: Double) -> Double {
@@ -173,7 +173,7 @@ final class MenuSheet: DeckPage {
   override func update() {
     active.removeAll(keepingCapacity: true)
     if route != .home {
-      let title = reefGame.mode != 0 ? MenuPage.play.title : nav.previous.title
+      let title = reefGame.mode != 0 ? route.title : nav.previous.title
       let w = onWater ? ceil(measure(title, 12)) + 48 : 102
       control(
         "back", title, onWater ? 10 : 5, 2, w, 43, onWater ? .waterLink : .back,
@@ -181,17 +181,17 @@ final class MenuSheet: DeckPage {
       ) { if $0.reefGame.mode != 0 { $0.reefGame = ReefRound() } else { $0.nav.back() } }
     }
     switch route {
-    case .play where reefGame.mode != 0: reefControls()
+    case .moreGames where reefGame.mode != 0: reefControls()
     case .home: homeControls()
     case .about: aboutControls()
     case .system, .tokens: readingControls()
-    case .settings, .edit, .motion, .bar, .languages, .sources, .general: preferenceControls()
+    case .settings, .edit, .motion, .advanced, .bar, .languages, .sources, .general: preferenceControls()
     case .map: link(tr("Guide", "도감") + "  \(j.discoveries.count) / 7  ›") { $0.open(.guide) }
     case .harbor: marketControls()
     case .shop:
       shopTabs()
       pearlBalance()
-    case .whale, .growth, .pod, .play, .focus, .guide: lifeControls()
+    case .whale, .growth, .pod, .play, .moreGames, .focus, .guide: lifeControls()
     default: break
     }
     for id in Set(controls.keys).subtracting(active) {
@@ -209,11 +209,11 @@ final class MenuSheet: DeckPage {
     if headerOnly { return }
     switch route {
     case .harbor: drawMarket()
-    case .play where reefGame.mode != 0: drawReef()
+    case .moreGames where reefGame.mode != 0: drawReef()
     case .home: drawHome()
     case .about: drawAbout()
     case .system, .tokens: drawReadings()
-    case .whale, .growth, .pod, .play, .focus, .guide: drawLife()
+    case .whale, .growth, .pod, .play, .moreGames, .focus, .guide: drawLife()
     default: drawPreferences()
     }
   }

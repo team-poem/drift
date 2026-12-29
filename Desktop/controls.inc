@@ -10,9 +10,8 @@ case Page::Settings: {
     c.row(Login, t("Open at login", "로그인 시 실행"), on(login), 256, 35, login);
     c.row(Update, t("Updates", "업데이트"), update ? latest + "   ›" : DRIFT_VERSION "   ›", 296, 35,
           update);
-    c.button(Light, s.light ? t("Light", "라이트") : t("Dark", "다크"), 14, 343, 106, 42);
-    c.button(Power, s.eco ? "24 FPS" : "48 FPS", 130, 343, 108, 42);
-    c.button(About, t("About", "앱 소개"), 248, 343, 106, 42);
+    c.button(Light, s.light ? t("Light", "라이트") : t("Dark", "다크"), 14, 343, 166, 42);
+    c.button(About, t("About", "앱 소개"), 188, 343, 166, 42);
     c.button(Recall, t("Recall", "불러오기"), 14, 405, 166, 46);
     c.button(Quit, t("Quit Drift", "Drift 종료"), 188, 405, 166, 46);
     break;
@@ -43,26 +42,33 @@ case Page::Swimming: {
     string paths[] = {t("Bottom", "맨 아래"), t("Middle", "가운데"), t("Top", "위쪽"),
                       t("Free swim", "자유 유영")};
     string typing[] = {t("Keep swimming", "계속 유영"), t("Fade", "흐리게"), t("Dive", "숨기기")};
-    string rest[] = {t("Turn back", "돌아오기"), "10 s", "65 s", "3 min", "10 min"};
-    string nearby[] = {t("While charging", "전원 연결 중"), t("Always", "항상"), t("Never", "끔")};
     string speeds[] = {t("Slow", "느리게"), t("Normal", "보통"), t("Fast", "빠르게")};
     int sizes[] = {75, 100, 135, 160}, alpha[] = {55, 72, 88, 100};
-    c.row(Free, t("Swim path", "유영 경로"), paths[s.freeSwim ? 3 : s.lane], 56, 35);
+    c.row(Free, t("Swim path", "유영 경로"), paths[s.freeSwim ? 3 : s.lane], 60, 42);
+    c.row(Speed, t("Base speed", "기본 속도"), speeds[s.pace], 108, 42);
+    c.row(Typing, t("While typing", "입력 중"), typing[s.typing], 156, 42);
+    c.row(Click, t("Pointer gestures", "클릭과 제스처"), on(s.click), 204, 42, s.click);
+    c.button(Size, t("Size ", "크기 ") + to_string(sizes[s.size]) + "%", 14, 252, 166, 42);
+    c.button(Opacity, t("Opacity ", "불투명도 ") + to_string(alpha[s.opacity]) + "%", 188, 252, 166, 42);
+    c.row(Friends, t("Field guide", "도감"), t("Friends & nearby life  ›", "동료와 주변 생물  ›"), 311, 42,
+          false, 26, 145);
+    c.row(Advanced, t("Advanced", "고급"), t("Idle actions & timing  ›", "쉴 때 동작과 대기 시간  ›"), 359,
+          42, false, 26, 145);
+    c.foot(t("Select a row to cycle through its options.", "항목을 누르면 다음 설정으로 바뀝니다."), 416);
+    break;
+}
+case Page::Advanced: {
+    string rest[] = {t("Turn back", "돌아오기"), "10 s", "65 s", "3 min", "10 min"};
     c.row(s.freeSwim ? 0 : Interval, t("After crossing", "화면 이동 후"),
-          s.freeSwim ? t("Off in free swim", "자유 유영 중에는 꺼짐") : rest[s.afterCross], 96, 35);
-    c.row(Typing, t("While typing", "입력 중"), typing[s.typing], 136, 35);
-    c.row(Nearby, t("Nearby life", "주변 생물"), nearby[s.nearby], 176, 35);
-    c.row(Click, t("Pointer gestures", "클릭과 제스처"), on(s.click), 216, 35, s.click);
-    c.row(React, t("React to CPU and memory", "CPU와 메모리에 반응"), on(s.react), 256, 35, s.react, 26,
-          282);
-    c.row(IdleMove, t("Moves while idle", "쉬는 동안 특기 발동"), on(s.ambientPlay), 296, 35,
-          s.ambientPlay, 26, 271);
-    c.button(Size, t("Size ", "크기 ") + to_string(sizes[s.size]) + "%", 14, 344, 164, 41);
-    c.button(Opacity, t("Opacity ", "불투명도 ") + to_string(alpha[s.opacity]) + "%", 187, 344, 167,
-             41);
-    c.row(Speed, t("Base speed", "기본 속도"), speeds[s.pace], 396, 42);
-    c.foot(t("Select a row to cycle through its options.", "항목을 누르면 다음 설정으로 바뀝니다."),
-           441);
+          s.freeSwim ? t("Off in free swim", "자유 유영 중에는 꺼짐") : rest[s.afterCross], 60, 44);
+    c.row(React, t("React to CPU and memory", "CPU와 메모리에 반응"), on(s.react), 111, 44, s.react, 26, 274);
+    c.row(IdleMove, t("Idle actions", "쉴 때 일상·고유 동작"), on(s.ambientPlay), 162, 44,
+          s.ambientPlay, 26, 270);
+    c.row(AnimateIcon, t("Animate tray icon", "트레이 아이콘 움직임"), on(s.animateIcon), 213, 44,
+          s.animateIcon, 26, 259);
+    c.row(Power, t("Frame rate", "프레임 속도"), s.eco ? "24 FPS" : "60 FPS", 264, 44);
+    c.foot(t("Each species has its own idle actions", "쉴 때는 종마다 다른 동작을 보여주고"), 353);
+    c.foot(t("and sometimes performs its signature move.", "가끔 고유 동작도 선보여요."), 376);
     break;
 }
 case Page::Bar: {
@@ -106,20 +112,17 @@ case Page::Bar: {
           on(s.barLevel), 187, 38, s.barLevel);
     c.row(ShowXP, t("Show XP above whale", "고래 위에 경험치 표시"), on(s.showXP), 230, 38, s.showXP,
           26, 259);
-    c.row(AnimateIcon, t("Animate tray icon", "트레이 아이콘 움직임"), on(s.animateIcon), 273, 38,
-          s.animateIcon, 26, 259);
     c.row(Drop, t("Auto feed", "자동 먹이"),
-          s.drop ? compactTokens(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 316, 38);
+          s.drop ? compactTokens(dropInterval[s.drop]) + t(" tokens", " 토큰") : on(false), 273, 38);
     string pins;
     for (int i : s.pins)
         pins += (pins.empty() ? "" : " · ") + shortTool(i);
-    c.row(PinMenu, t("Pin tools", "AI 고정"), (pins.empty() ? t("Auto", "자동") : pins) + "  ›", 359,
+    c.row(PinMenu, t("Pin tools", "AI 고정"), (pins.empty() ? t("Auto", "자동") : pins) + "  ›", 316,
           38, false, 26, 125);
     c.foot(t("The strip hides near the pointer.", "포인터를 가까이 대면 표시줄이 사라져요."), 410);
     break;
 }
 case Page::Play: {
-#include "reef.inc"
     const char *moves[] = {"Breach",      "Tail smash",  "Fluke dive",
                            "Bubble roll", "Ambush leap", "Filter sweep"};
     const char *movesKo[] = {"브리칭",    "꼬리 내려치기", "깊이 잠수",
@@ -140,11 +143,9 @@ case Page::Play: {
     } else {
         c.row(FishHunt, t("Fish Hunt", "먹이 사냥"),
               t("Best  ", "최고  ") + to_string(s.bestHunt) + "   ›", 199, 37);
-        c.row(Hearts, t("Hearts", "하트 모으기"),
-              t("Best  ", "최고  ") + to_string(s.bestHearts) + "   ›", 239, 37);
     }
-    c.button(ReefDive, t("Deep dive", "심해 잠수"), 14, 283, 166, 38, true);
-    c.button(ReefPairs, t("Shell pairs", "조개 짝맞추기"), 188, 283, 166, 38, true);
+    c.row(MoreGames, t("More games", "놀이 더 보기"), t("Hearts, dive & pairs   ›", "하트, 잠수, 짝맞추기   ›"),
+          263, 44, false, 26, 148);
     sub(t("Focus timer", "집중 타이머"), 323);
     if (timer > 0)
         c.button(Stop, t("Stop   ", "중지   ") + clockText(timer), 14, 352, 340, 42);
@@ -154,6 +155,21 @@ case Page::Play: {
             c.button(ids[i], to_string(lengths[i]) + t(" min", "분"), 14 + 87 * i, 352, 79, 42);
     }
     c.button(HowTo, t("How to play   ›", "놀이 방법   ›"), 14, 408, 340, 43);
+    break;
+}
+case Page::MoreGames: {
+#include "reef.inc"
+    sub(t("In this window", "창 안에서 놀기"), 65);
+    c.row(ReefDive, t("Deep dive", "심해 잠수"), t("Dodge urchins   ›", "성게 피하기   ›"), 99, 48);
+    c.row(ReefPairs, t("Shell pairs", "조개 짝맞추기"), t("Match six pairs   ›", "여섯 쌍 찾기   ›"), 155, 48);
+    c.foot(t("Play at your own pace. There’s no timer.", "시간 제한 없이 천천히 즐겨 보세요."), 209);
+    sub(t("On your desktop", "화면에서 놀기"), 257);
+    if (swim.game)
+        c.button(EndGame, t("Stop   ·   ", "종료   ·   ") + metric(), 14, 293, 340, 48, true);
+    else
+        c.row(Hearts, t("Hearts · 20s", "하트 모으기 · 20초"),
+              t("Best  ", "최고  ") + to_string(s.bestHearts) + "   ›", 293, 48);
+    c.foot(t("Let your whale catch the pointer.", "고래가 포인터를 따라잡도록 이끌어 주세요."), 349);
     break;
 }
 case Page::Moves: {

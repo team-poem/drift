@@ -1,6 +1,6 @@
 # Drift for Windows and Linux
 
-Click the whale on your desktop to see CPU load, memory, network speeds, and the tokens your AI tools have used today. If you hide the whale or turn off clicks, launch Drift again to open the dashboard. You can also open it from the system tray.
+Click the whale on your desktop to see CPU and RAM side by side, your AI limits or token count, and network speeds. If you hide the whale or turn off clicks, launch Drift again to open the dashboard. You can also open it from the system tray.
 
 If **Settings → Live readings** is missing, quit Drift and install the [latest download](https://github.com/team-poem/drift/releases/latest) manually to enable signed updates.
 
@@ -32,6 +32,7 @@ Click the whale or the tray icon to open the dashboard. Right-click the tray ico
 | Try a game or start a 5, 15, 25 or 50 minute timer | **Play** |
 | Move the live readings or hide them | **Settings → Live readings → Position** |
 | Change the swim path, size, speed or opacity | **Settings → Swimming** |
+| Adjust the pause after crossing, CPU response, tray animation or frame rate | **Settings → Swimming → Advanced** |
 | See average and peak CPU, memory or network use | Click a reading and choose **Details** or select its graph |
 | Change how the whale reacts while you type | **Settings → Swimming → While typing** |
 | Turn off clicks and gestures | **Settings → Swimming → Pointer gestures** |
@@ -44,21 +45,33 @@ Hover to get your whale’s attention, stroke its back to pet it or trace a circ
 
 Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
 
-For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
+Open **Play → More games** for two untimed games, **Deep dive** and **Shell pairs**. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
 
-In **Fish Hunt**, guide the whale to the glowing ring. Catch five meals in 20 seconds to earn the daily bonus. In **Hearts**, wait for the whale’s head to reach the pointer, then move at least 80 pixels away to score again. **Play → Moves** lists the eight moves and their unlock levels. Only **Whale song** plays audio.
+In **Play → Fish Hunt**, guide the whale to the glowing ring. Catch five meals in 20 seconds to earn the daily bonus. In **Play → More games → Hearts**, wait for the whale’s head to reach the pointer, then move at least 80 pixels away to score again. **Play → Moves** lists the eight moves and their unlock levels. Only **Whale song** plays audio.
+
+Turn on **Settings → Swimming → Advanced → Idle actions** for a glimpse of each species’ habits between tasks. The humpback surfaces for air, the orca rolls onto its side and the sperm whale rests upright. The beluga nods, the great white banks toward you and the whale shark skims with its mouth open. Your swimmer occasionally performs its signature move too. Idle actions are off by default.
 
 ### Raise a calf
 
 Choose **View profile → Start growing**. Play, finish a focus timer or connect an AI tool to earn XP. Under **Growth**, check the daily breakdown, see achievements and preview evolution. At level 20, choose the markings for your adult swimmer. At level 50, **Pod → Adopt** lets you name a second swimmer. Use **Swim together** to bring a pod member along.
 
-Every 1,000 new tokens add 1 km. Every 20,000 earn one pearl. Existing balances and purchases carry over. Open **Shop** from the dashboard for [daily goals, expedition rewards and gear](../Source/Growth.md#shop). Choose **Basics** for hats, colors and XP snacks. Hover to preview an item, click to keep the preview and confirm to buy or equip it. After the first kilometer, a clownfish appears in your field guide. At level 4 and 30 km, Drift takes your pod to Coral Reef. Revisit any open region in **Map** and choose who swims with you in **Friends**.
+While you’re idle, a thin bar above your swimmer shows progress toward the next level. Automatic catches turn the bar gold. When you level up, the new level appears above the bar. You can hide it under **Settings → Live readings → Show XP above whale**.
+
+Every 1,000 new tokens add 1 km. Every 20,000 earn one pearl. Existing balances and purchases carry over. Choose **Shop → Basics** for hats, colors and XP snacks. Hover to preview an item, click to keep the preview and confirm to buy or equip it.
+
+In **Shop → Today**, open **Deals** for daily discounts or **Quests & trips** to send a scout and collect rewards. A dot beside **Today** means you have a reward to claim. [See prices and rewards](../Source/Growth.md#shop)
 
 **View profile → Edit → More → Save PNG** saves a 960 × 1000 card. Token totals and the last 30 days of usage by tool are separate options. Both start off.
 
 ### Travel and companions
 
-Open **Map** to explore [13 regions](../Source/Growth.md#explore-with-your-pod). **Friends** lets you choose who visits. Discoveries start unselected. If you select several friends, one swims with your whale at a time. They trade places after about 90 seconds of idle swimming. When you type, use the pointer or start a focus timer, the friend fades out. A second whale takes priority over friends. **Nearby life** starts off on new installs.
+Open **Map** to explore [13 regions](../Source/Growth.md#explore-with-your-pod). After the first kilometer, a clownfish appears in your field guide. At level 4 and 30 km, Drift takes your pod to Coral Reef. You can revisit any open region.
+
+Your whale swims solo by default. Choose companions in **Map → Friends** or **Settings → Swimming → Field guide**. Close the dashboard and leave the keyboard and pointer still. One friend joins at 3 seconds, a second at 10 and a third at 20. At 40 seconds, the rest of your selection starts to join. They stay close to your whale and fade out when you type, use the pointer or start a focus timer. A second whale takes priority over friends.
+
+To see local wildlife while swimming solo, set **Nearby life** in the same guide to **While charging** or **Always**. The default is **Never**.
+
+After five minutes of inactivity, the swimmers slow down. Drift lowers its frame rate and holds off on new automatic food drops. Using the keyboard or pointer ends the rest.
 
 ### Line up your displays
 
@@ -93,7 +106,7 @@ Open **Tokens today** or **AI limits** to compare new and cached tokens by tool 
 
 In **Settings → Live readings**, set **AI display** to **Limits**. The top row shows an icon and the percentage left in the shortest active window for up to two recently used tools. RAM and CPU usage appear below. The dashboard counts additional tools with **+N**. **Pin tools** gives up to two tools priority. Choose **Automatic** to clear both pins. A missing report leaves the slot open for another tool. With no reports, RAM and CPU each get a row.
 
-Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. Reports expire after an hour or at reset, whichever comes first. Click **Refresh now** to rescan local data and query connected accounts. Drift checks the ends of recent Codex sessions for percentages. If you’re missing a reading, check the status on that computer and try **Auto limits** below. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
+Open **AI usage → Limits** from the dashboard to see all enabled tools, their windows and local reset times. The **Updated** column shows the last successful reading. If a check fails, look for a sign-in, connection or installation message on that row. Reports expire after an hour or at reset, whichever comes first. Drift checks enabled sources again after wake and skips duplicate requests for accounts it just checked. Click **Refresh now** to rescan local data and query connected accounts. Drift checks the ends of recent Codex sessions for percentages. If you’re missing a reading, check the status on that computer and try **Auto limits** below. For Claude Code, pass the JSON from your existing status line to `Drift.exe --claude-limits` or `./drift --claude-limits` on standard input. The command stores only the time and numerical limit data. Keep your normal status line output.
 
 ### Auto limits
 

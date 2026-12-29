@@ -10,7 +10,7 @@ static void checkTurn(int species) {
     for (int stage = 0; stage < 6; stage++) {
         for (int step = 0; step < 120; step++) {
             double t = step * M_PI / 60;
-            SwimStyle swim = {1, .92 + .08 * sin(t), .87, 0, .3 * sin(t), cos(t)};
+            SwimStyle swim = {1, .92 + .08 * sin(t), .87, 0, .3 * sin(t), cos(t), 0};
             drawLifeWhale(left, t, 0, -1, 0, 0, species, (Breach){0}, swim, stage, 0, 15, 0);
             swim.slip *= -1;
             drawLifeWhale(right, t, 0, -1, 0, 0, species, (Breach){0}, swim, stage, 0, 15, 0);
@@ -96,7 +96,7 @@ static void checkPalette(int species) {
                                    .2 + 1.04 * sin(t) * sin(t),
                                    .35 * cos(3 * t),
                                    .45 * sin(t + .4),
-                                   sin(t)};
+                                   sin(t), 0};
                 drawLifeWhale(buffer, t, i % 2, t - .3, i % 5, .89, species, pose, style, stage,
                               sea, 0xff0122 + i, 0xa6def8);
                 if (species >= 4) {

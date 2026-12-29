@@ -164,6 +164,71 @@
       print("Bait acceleration, braking and arrival timing passed at 30 and 60 fps.")
     }
 
+    // Exercise the actual falling-food path including the frame after the
+    // bite. A meal just over the jaw needs no turn, one above the back
+    // needs a single bank. Neither should cause a sudden vertical lunge.
+    private func testFeedingTurns() {
+      let swim = SwiftWhale()
+      defer {
+        swim.timer?.invalidate()
+        swim.prefs.removePersistentDomain(forName: swim.testDomain)
+      }
+      let sea = CGRect(x: 0, y: 0, width: 1600, height: 1100)
+      swim.displays = [Display(frame: sea, safe: sea)]
+      swim.physical = swim.displays
+      swim.sea = sea
+      swim.lane = 3
+      swim.swimming = true
+      swim.react = false
+      swim.bait.offscreen = true
+      for kind in species.indices {
+        for side in [-1.0, 1.0] {
+          for fps in [24.0, 60.0] {
+            for high in [false, true] {
+              let dt = 1 / fps
+              let scale = high ? 1.6 : 0.75
+              swim.kind = kind
+              swim.base = scale
+              swim.scale = scale
+              swim.target = scale
+              swim.right = side > 0
+              swim.swimmingPose = Swimming(right: swim.right)
+              swim.positionNow = CGPoint(x: 800, y: 400)
+              swim.speed = 38
+              swim.pitch = 0
+              swim.startDrop(source: nil)
+              let jaw = swim.mouth(swim.positionNow)
+              swim.bait.origin = CGPoint(x: jaw.x - side * 140, y: 1080)
+              swim.bait.destination = CGPoint(x: jaw.x, y: jaw.y + scale * (high ? 130 : 26))
+              swim.start = swim.playStart - 3
+              var turns = 0
+              var facing = swim.right
+              var touched = false
+              for frame in 1...Int(5 * fps) {
+                let before = swim.pitch
+                let t = swim.playStart + Double(frame) * dt
+                swim.advance(at: t, dt: dt, pointer: .zero)
+                if swim.right != facing {
+                  turns += 1
+                  facing = swim.right
+                }
+                precondition(abs(swim.pitch - before) < 4.5 * dt && abs(swim.pitch) < 0.8)
+                if !touched && swim.bait.biteTime > 0 {
+                  let m = swim.mouth(swim.positionNow)
+                  precondition(hypot(m.x - swim.bait.point.x, m.y - swim.bait.point.y) < 6)
+                  precondition(swim.chaseReach > 0.55)
+                  touched = true
+                }
+                if swim.game == 0 { break }
+              }
+              precondition(touched && swim.game == 0 && turns == (high ? 1 : 0))
+            }
+          }
+        }
+      }
+      print("All six swimmers met falling food at the jaw at 24 and 60 fps, facing both ways.")
+    }
+
     private func testFreeArc() {
       for initial in [true, false] {
         let swim = SwiftWhale()
@@ -188,10 +253,46 @@
       }
     }
 
+    private func testIdleActions() {
+      for kind in Int32(0)...5 {
+        var cycle = AmbientCycle()
+        precondition(ambientDue(&cycle, 44) == 0 && ambientDue(&cycle, 60) != 0)
+        precondition(ambientDue(&cycle, 300) == 0)
+        for fps in [24.0, 30, 60] {
+          let dt = 1 / fps
+          precondition(ambientBegin(&cycle, kind, 1, 1) == 0)
+          var peak = 0.0
+          for _ in 0...Int(ambientDuration(kind) * fps) {
+            let last = cycle.frame
+            ambientStep(&cycle, kind, dt, 1)
+            let pose = cycle.frame
+            precondition(abs(pose.pitch - last.pitch) < 1.6 * dt)
+            precondition(abs(pose.lift - last.lift) < 30 * dt)
+            precondition(pose.pace > -1 && pose.beat > -1 && pose.power > -1)
+            let feature = [pose.breath, pose.roll, pose.pitch, pose.play, pose.front, pose.mouth]
+            peak = max(peak, feature[Int(kind)])
+          }
+          precondition(peak > 0.8 && cycle.active == 0 && cycle.frame.pitch == 0)
+        }
+        precondition(ambientBegin(&cycle, kind, 1, 0) != 0 && cycle.active == 0)
+        precondition(ambientBegin(&cycle, kind, -1, 0) == 0)
+        ambientStep(&cycle, kind, 0.5 * ambientDuration(kind), 1)
+        let lift = cycle.frame.lift
+        precondition(cycle.frame.play == 0)
+        ambientStep(&cycle, kind, 1 / 60, 0)
+        precondition(abs(lift - cycle.frame.lift) < 1)
+        for _ in 0..<60 { ambientStep(&cycle, kind, 1 / 60, 1) }
+        precondition(cycle.active == 0 && cycle.frame.lift == 0)
+      }
+      print("Six idle actions returned to cruise at 24, 30 and 60 fps, including interrupted visits.")
+    }
+
     func testSwimming() {
+      testIdleActions()
       testFreeArc()
       SwiftWhale.verifyFreeSwimRecovery()
       testApproach()
+      testFeedingTurns()
       for language in 0...1 {
         var names = Set<String>()
         for kind in 0..<6 {

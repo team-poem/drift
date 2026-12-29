@@ -46,6 +46,7 @@
       defer { cruiser.prefs.removePersistentDomain(forName: cruiser.testDomain) }
       cruiser.displays = displays
       cruiser.growing = true
+      cruiser.party = party
       cruiser.journey = journey
       let box = CGRect(x: 280, y: 300, width: 112, height: 60)
       func delta(_ frames: CGRect, _ base: CGRect) -> CGPoint {
@@ -224,22 +225,55 @@
       swim.bait.offscreen = true
       let frame = CGRect(x: 380, y: 300, width: 112, height: 60)
       swim.inputIdle = true
-      func tick(_ t: Double) {
-        swim.updateCompany(frame, t, 0, 1.0 / 30)
-        precondition(swim.guideSwimmers.count + (swim.companionImage == nil ? 0 : 1) <= 1)
+      swim.party.seed = 517
+      var t = 0.0
+      func tick(_ seconds: Double, clear: Bool = true) {
+        for _ in 0..<Int(round(seconds * 30)) {
+          let dt = 1.0 / 30
+          t += dt
+          partyClock(&swim.party, swim.inputIdle ? t : 0, swim.deadline > 0 ? 1 : 0, dt)
+          swim.updateCompany(frame, t, 0, dt, clear: clear)
+          precondition(swim.guideSwimmers.allSatisfy { j.equippedCompanions.contains($0.id) })
+        }
       }
-      tick(1)
-      precondition(swim.companionImage != nil)
+      tick(2.9)
+      precondition(swim.companionImage == nil && swim.guideSwimmers.isEmpty)
+      tick(1.1)
+      precondition(swim.companionImage != nil && swim.guideSwimmers.isEmpty)
       swim.partner = -1
-      for i in 1...40 { tick(1 + Double(i) / 30) }
-      precondition(swim.guideSwimmers.first?.id == 3)
-      swim.escort.seconds = 90
-      for i in 1...60 { tick(3 + Double(i) / 30) }
-      precondition(swim.guideSwimmers.first?.id == 1)
+      tick(1)
+      precondition(swim.companionImage == nil && swim.guideSwimmers.count == 1)
+      let lead = swim.guideSwimmers[0].id
+      for (when, count) in [(9.9, 1), (10.1, 2), (19.9, 2), (20.1, 3), (39.9, 3), (40.1, 4), (41.7, 7)] {
+        tick(when - t)
+        precondition(swim.guideSwimmers.count == count && swim.guideSwimmers.contains { $0.id == lead })
+      }
+      tick(0.3, clear: false)
+      precondition(swim.guideSwimmers.isEmpty)
+      tick(1)
+      precondition(swim.guideSwimmers.count == 7)
       swim.inputIdle = false
-      for i in 1...10 { tick(5 + Double(i) / 30) }
-      precondition(swim.guideSwimmers.isEmpty && swim.escort.opacity == 0)
+      tick(0.3)
+      precondition(swim.guideSwimmers.isEmpty && swim.party.mask == 0)
+      swim.inputIdle = true
+      tick(3.1)
+      precondition(swim.guideSwimmers.count == 1 && swim.guideSwimmers[0].id != lead)
+      swim.deadline = 600
+      tick(1)
+      precondition(swim.guideSwimmers.isEmpty && swim.party.idle == 0)
+      swim.deadline = 0
+      swim.party.idle = 299.9
+      t = 300
+      tick(3.2)
+      precondition(swim.resting && swim.party.rest == 1 && swim.guideSwimmers.count == 7)
+      swim.inputIdle = false
+      tick(0.6)
+      precondition(!swim.resting && swim.party.rest == 0 && swim.guideSwimmers.isEmpty)
+      swim.resetParty()
       swim.partner = 0
+      // Offscreen snapshots deliberately render every layer, including the second whale.
+      swim.party.idle = 42
+      partyGather(&swim.party, 127, 1, 0, 1)
       swim.verifyFormation()
       let box = CGRect(x: 380, y: 300, width: 112, height: 60)
       var maxOverlap = 0
@@ -320,7 +354,7 @@
       swim.updateBuddy(edge, 36, 0)
       precondition(swim.companionImage == nil)
       print(
-        "Solo swimming, one-at-a-time rotation, partner priority, group cards and display crossings passed.")
+        "Visits at 3/10/20/40s, rest, focus, partner priority, group cards and display crossings passed.")
     }
   }
 #endif

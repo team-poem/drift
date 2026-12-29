@@ -265,6 +265,15 @@ extension SwiftWhale {
       locked = false
     default: break
     }
+    if monitoringAI && !sleeping && !locked && [
+      NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+      NSWorkspace.sessionDidBecomeActiveNotification, Notification.Name("com.apple.screenIsUnlocked"),
+    ].contains(n.name) {
+      quotaSync.afterWake { [weak self] in
+        guard let self, !self.sleeping && !self.locked else { return }
+        self.refreshLimits(afterWake: true)
+      }
+    }
     monitor()
     game = 0
     first = true
@@ -285,10 +294,13 @@ extension SwiftWhale {
     // A hidden whale can have a new request queued. Never replay an interrupted game for XP.
     if swimming { game = 0 }
     bait.clear()
-    if nextIdlePlay == 0 { nextIdlePlay = now() + Double.random(in: 100...180) }
+    ambientStop(&ambient)
+    if nextIdlePlay == 0 { nextIdlePlay = now() + 60 }
     sprayImage = nil
     signatureImage = nil
     companionImage = nil
+    if displayInterrupted || paused || sleeping || locked || aligning { resetParty() }
+    ambientStop(&ambient)
     guideSwimmers.removeAll()
     if trick == 8 { lookState = growthLook }
     trick = 0

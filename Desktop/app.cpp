@@ -77,6 +77,10 @@ void App::Impl::step(double dt) {
     lastCheck += dt;
     msgTime -= dt;
     if (lastPoll >= 1) {
+        if (sync.wake.ready(std::time(nullptr), suspended) && s.monitoring()) {
+            usage.refreshLimits();
+            sync.afterWake();
+        }
         pollLimits();
         auto remainder = std::fmod(lastPoll, 1.);
         pulse.advance(lastPoll - remainder);
@@ -148,6 +152,7 @@ void App::Impl::show(Page dest) {
     limitPage = pinPage = 0;
     pinPicker = false;
     if (dest == Page::Shop && page != Page::Shop && page != Page::Tokens) fromShop = page;
+    if (dest == Page::Friends && page != Page::Friends) fromFriends = page;
     if (dest == Page::Tokens && page != Page::TokenChart && page != Page::Sources)
         showLimits = s.counter == 5 && ((!ranked(limits()).empty()) ||
                                         (s.monitoring() && ((s.sources & 3) || s.syncMask)));
@@ -240,7 +245,7 @@ void App::Impl::act(int id) {
         showLimits = true;
         return;
     }
-    if (page == Page::Play) {
+    if (page == Page::MoreGames) {
         if (id == Back && reefGame.mode) {
             reefGame = {};
             return;
@@ -266,6 +271,10 @@ void App::Impl::act(int id) {
         }
     }
     if (page == Page::Shop && s.grow) {
+        if (id == MarketQuest) {
+            if (marketPage == 0 || marketPage == 7) return;
+            id = s.marketReady() ? Shelf + 7 : Shelf;
+        }
         if (id == MarketStyle) id = Shelf + 1;
         if (id == MarketFood) id = Shelf + 5;
         if (id == Basics || id == ColorList || id == HatList || (id >= Shelf && id <= Shelf + 8)) {
@@ -297,7 +306,7 @@ void App::Impl::act(int id) {
         }
     }
 #include "growth_actions.inc"
-    if (id >= Swimming && id <= About) {
+    if (id >= Swimming && id <= MoreGames) {
         show(Page(int(Page::Swimming) + id - Swimming));
         return;
     }
@@ -395,6 +404,7 @@ void App::Impl::act(int id) {
             break;
         case IdleMove:
             s.ambientPlay = !s.ambientPlay;
+            swim.nextMove = swim.age + 60;
             break;
         case Typing:
             s.typing = (s.typing + 1) % 3;
@@ -620,7 +630,9 @@ void App::Impl::act(int id) {
             }
             if (page == Page::Swimming || page == Page::Bar || page == Page::About)
                 show(Page::Settings);
-            else if (page == Page::Moves)
+            else if (page == Page::Advanced)
+                show(Page::Swimming);
+            else if (page == Page::Moves || page == Page::MoreGames)
                 show(Page::Play);
             else if (page == Page::HowTo)
                 show(fromHelp);
@@ -635,7 +647,7 @@ void App::Impl::act(int id) {
             else if (page == Page::Breakdown)
                 show(Page::System);
             else if (page == Page::Friends)
-                show(Page::Map);
+                show(fromFriends);
             else if (page == Page::Shop)
                 show(fromShop);
             else if (page == Page::Alignment || page == Page::Update)
@@ -674,6 +686,12 @@ void App::tick(double dt) {
 void App::input(Activity activity) {
     auto &swim = p->swim;
     swim.idle = activity.idle;
+    swim.inputAge = activity.inputAge;
+    if ((activity.suspended || hidden()) && (swim.party.idle || swim.party.mask || swim.ambient.active)) {
+        ambientStop(&swim.ambient);
+        swim.party = {};
+        swim.followers = {};
+    }
     swim.charging = activity.charging;
     swim.reduced = activity.reduced;
     swim.typing = activity.typing;
@@ -707,7 +725,9 @@ bool App::quitting() const {
     return p->quit;
 }
 int App::fps() const {
-    return hidden() || suspended() ? 1 : p->s.eco ? 24 : 60;
+    if (hidden() || suspended()) return 1;
+    if (p->swim.resting()) return p->s.eco ? 10 : 15;
+    return p->s.eco ? 24 : 60;
 }
 const Surface &App::whale() const {
     return p->swim.body;

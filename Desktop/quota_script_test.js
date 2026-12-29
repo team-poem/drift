@@ -4,15 +4,15 @@ const fs = require('node:fs');
 const code = fs.readFileSync(__dirname + '/quota_script.inc', 'utf8').trim().slice(5,-4);
 const reset = Math.floor(Date.now()/1000)+3000;
 const iso = new Date(reset*1000).toISOString();
-async function read(source,origin,reply,cookie='') {
+async function read(source,origin,reply,cookie='',interactive=false) {
     const window={};
-    const run = new Function('source','window','location','document','fetch','setTimeout','return '+code);
+    const run = new Function('source','window','location','document','fetch','setTimeout','interactive','return '+code);
     const fetch = async (url, opts) => {
         assert.equal(opts.credentials,'include');
         assert.equal(opts.redirect,'error');
         return {ok:true,text:async()=>JSON.stringify(reply(url))};
     };
-    run(source,window,{origin},{cookie},fetch,()=>{});
+    run(source,window,{origin},{cookie},fetch,()=>{},interactive);
     await new Promise(resolve=>setImmediate(resolve));
     return JSON.parse(window.__driftReading||'[]');
 }
@@ -29,7 +29,11 @@ async function read(source,origin,reply,cookie='') {
         {five_hour:{utilization:25.4,resets_at:iso},seven_day:{utilization:40,resets_at:iso}};
     assert.deepEqual(await read(6,'https://claude.ai',reply),[[300,74,reset],[10080,60,reset]]);
     orgs.push({uuid:'22345678-1234-1234-1234-123456789abc'});
-    assert.deepEqual(await read(6,'https://claude.ai',reply),[]);
+    assert.deepEqual(await read(6,'https://claude.ai',reply),[-409]);
+    assert.deepEqual(await read(6,'https://claude.ai',reply,'',true),[]);
+    assert.deepEqual(await read(6,'https://claude.ai',()=>{throw 401;}),[-401]);
+    assert.deepEqual(await read(6,'https://claude.ai',()=>{throw Error('offline');}),[-502]);
+    assert.deepEqual(await read(6,'https://claude.ai',()=>({})),[-204]);
     assert.deepEqual(await read(6,'https://claude.ai',reply,'lastActiveOrg='+orgs[1].uuid),[[300,74,reset],[10080,60,reset]]);
     assert.deepEqual(await read(6,'https://claude.ai',url=>url.endsWith('/organizations')?[orgs[0]]:
         {limits:[{kind:'weekly_all',percent:44,resets_at:iso}]}),[[10080,56,reset]]);

@@ -53,6 +53,7 @@ void Swim::spout() {
 }
 
 void Swim::cancelPlay() {
+    ambient.automaticSignature = 0;
     if ((game || foodTime >= 0) && !crossing) goal = pos;
     game = trick = 0;
     remaining = result = love = hover = look = 0;
@@ -206,7 +207,7 @@ void Swim::playStep(State &s, double dt) {
     bool quiet = idle && !typing && !focused && !pressed && !reduced && age - movedAt > 1.5 &&
                  !gesture.hover && hover <= 0 && look < .05 && result <= 0 && sleeping <= 0;
     bool free = !game && move < 0 && !trick && foodTime < 0 && hold <= 0;
-    if (free && (queued || (autoQueued && quiet && rest <= 0))) {
+    if (free && (queued || (autoQueued && quiet && !ambient.active && party.idle < 300 && rest <= 0))) {
         bonus = !queued;
         queued = false;
         if (bonus) {
@@ -232,14 +233,25 @@ void Swim::playStep(State &s, double dt) {
         double size = std::max(1., scale);
         landing = inset({origin.x + shift, r.y + (.47 + .28 * roll()) * r.h}, r, 120 * size, 70 * size);
         pursuit = {velocity * (yaw > .5 ? 1 : -1), -velocity * std::sin(pitch)};
+        mealRun = {};
         foodTime = 0;
         dt = std::min(dt, .1); // queued during the preceding frame, starts now
         Rect here = screens[screen];
         double travel = screen == preyScreen ? distance(pos, landing) : std::hypot(here.w, here.h);
         chaseLimit = std::max(14., travel / 260 + 6);
-    } else if (free && quiet && s.ambientPlay && age >= nextMove) {
-        leap(true);
-        nextMove = age + 100 + random() % 81;
+    } else if (free && quiet && s.ambientPlay && age >= nextMove && !s.evolved &&
+               !straight && fade > .95 && (yaw == 0 || yaw == 1) && ambientDue(&ambient, party.idle)) {
+        auto area = screens[screen];
+        double side = pos.y > area.y + area.h * .5 ? 1 : -1;
+        if (s.kind == 3) {
+            for (const auto &f : followers) {
+                if (!f.visible) continue;
+                side = f.offset.y < 0 ? 1 : -1;
+                break;
+            }
+        }
+        if (ambientBegin(&ambient, s.kind, side, party.mask)) ambient.automaticSignature = leap(true);
+        nextMove = age + 78 + random() % 33;
     }
     if (foodTime >= 0) {
         if ((foodTime += dt) >= chaseLimit) {
@@ -294,7 +306,8 @@ void Swim::contact(State &s, Point head) {
         love = .72;
     }
     if ((game != 6 && foodTime < 0) || screen != preyScreen ||
-        distance(head, {foodX, foodY}) >= std::max(17., 20 * scale))
+        crossing ||
+        distance(head, {foodX, foodY}) >= (foodTime >= 0 ? 6 : 10))
         return;
     if (game == 6 && preyAge > .24) {
         bubbleUntil = age + .55;
@@ -307,7 +320,7 @@ void Swim::contact(State &s, Point head) {
         spawnPrey(head);
         food.x = int(std::round(foodX)) - food.image.w / 2;
         food.y = int(std::round(foodY)) - food.image.h / 2;
-    } else if (foodTime > 1.1) {
+    } else if (foodTime > .24) {
         if (bonus) {
             notify(s.catchFood(), true);
             dirty = true;

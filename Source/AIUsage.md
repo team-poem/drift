@@ -76,7 +76,7 @@ Local session logs can contain prompts and replies alongside token counts. Drift
 
 ## Remaining limits on macOS
 
-Select **Settings → Menu bar → AI display → Limits left**. Drift shows remaining capacity for the shortest active window. The menu bar omits the duration for the usual five-hour window. In **AI usage → Limits**, each row shows its period and local reset time. Reports expire after one hour or at reset, whichever comes first. Tools that only provide token counts still appear in the token views.
+Select **Settings → Menu bar → AI display → Limits left**. Drift shows remaining capacity for the shortest active window. The menu bar omits the duration for the usual five-hour window. In **AI usage → Limits**, each row shows the period, the last successful reading under **Updated**, and the local reset time. Drift keeps the timestamp for the current session if a refresh fails. The row can tell you when a tool needs a sign-in, a CLI is missing or a service has limited requests. Reports expire after one hour or at reset, whichever comes first. Tools that only provide token counts still appear in the token views.
 
 **Codex** can supply usage percentages in local token events. When you start monitoring or click **Refresh** in **AI usage → Limits**, Drift checks up to 1 MiB at the end of each of the 12 most recently modified session files from the past hour. Past activity earns no XP. If no recent event includes limits, connect the CLI under **Auto limits**.
 
@@ -90,7 +90,7 @@ This optional command reads the status JSON locally. It writes only the report t
 
 ## Auto limits on macOS
 
-Open **Settings → AI tools → Auto limits** with growth or **Track without growth** on. Choose each source separately. Drift checks connected accounts every five minutes. Reopen the menu to see the result and time or choose **Refresh now**. Uncheck a source to stop its account checks. These checks grant no XP.
+Open **Settings → AI tools → Auto limits** with growth or **Track without growth** on. Choose each source separately. Drift checks connected accounts every five minutes. After wake or unlock, Drift waits two seconds before refreshing local reports and connected accounts. It skips another account request if a check just succeeded. Reopen the menu to see the result and time or choose **Refresh now**. Uncheck a source to stop its account checks. These checks grant no XP.
 
 If a second Mac shows only CPU and memory, check the settings and sign-ins on that Mac. A token count can appear even when the provider hasn’t sent a percentage. **AI usage → Limits** shows missing or expired data. If local and online readings are both available, Drift uses the most recent valid one. Make sure both refer to the same account.
 

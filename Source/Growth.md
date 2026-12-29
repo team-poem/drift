@@ -2,13 +2,13 @@
 
 Click the menu bar whale, then choose **View profile** to open **My whale**. Choose **Preview growth stages** to see how your calf will grow. To begin right away, choose **Start growing** on the **My whale** screen, open **Edit**, name your calf, and click **Done**.
 
-You can reach level 100 without AI. Try **My whale → Feed**, then finish a five-minute **Focus** timer. That’s 55 XP. Play once more to complete the daily goal and claim 15 pearls and 40 XP in **Quests** in the shop. To travel beyond Shallow Waters, [connect a local source](AIUsage.md) so Drift can count new tokens.
+You can reach level 100 without AI. Try **My whale → Feed**, then finish a five-minute **Focus** timer. That’s 55 XP. Play once more to complete the daily goal and claim 15 pearls and 40 XP in **Shop → Today → Quests & trips**. To travel beyond Shallow Waters, [connect a local source](AIUsage.md) so Drift can count new tokens.
 
 ## See what you earned
 
-A teal bar above your swimmer shows the XP you just earned and your progress toward the next level. Rapid updates from the same tool share one counter. While you work, the menu bar keeps updating even when the floating token XP bar is hidden. If the bar fills up, it shows your new level and carries any remaining points into that level.
+While you’re idle, a thin teal bar above your swimmer shows progress toward the next level. When you level up, the bar turns gold and shows your new level. Extra XP carries over. The bar stays hidden while you work, and your XP still counts.
 
-The gold bar shows extra XP when your swimmer catches food that drops automatically from the menu bar. The food has to reach your swimmer’s mouth. Missing a drop costs nothing. **Tokens today → Details → Drop food** counts as play and **Fish Hunt** has its own daily goal.
+The bar also turns gold for bonus XP when your swimmer catches food that drops automatically from the menu bar. The food has to reach your swimmer’s mouth. Missing a drop costs nothing. **Tokens today → Details → Drop food** counts as play and **Fish Hunt** has its own daily goal.
 
 Select **Tokens today** or **AI left** and open **Details** to see how close you are to another XP point and how much the next catch is worth. **My whale → Growth → XP details** shows today’s XP from each activity. To hide the floating bar, clear **Settings → Menu bar → Show XP above whale**.
 
@@ -31,9 +31,9 @@ To calculate the token bonus, Drift divides the day’s new token count by 4, ta
 
 ## Shop
 
-Your pod earns **1 pearl per 20,000 new tokens**. When you upgrade to 0.4.0, you keep all your pearls, purchases and outfits. If you were halfway to your next pearl, you still have half a pearl to earn. Partial progress carries over across days, tools and swimmers. Cached reads don’t earn pearls. New tokens keep earning pearls after you reach the daily token XP limit.
+Your pod earns **1 pearl per 20,000 new tokens**. Upgrades preserve your pearls, purchases, outfits and progress toward the next pearl. Partial progress carries over across days, tools and swimmers. Cached reads don’t earn pearls. New tokens keep earning pearls after you reach the daily token XP limit.
 
-Open **My whale → Shop** and choose **Hats** or **Colors**. Each swimmer can wear one of each, giving you [25 combinations](../docs/images/Outfits.png).
+Open **Shop → Basics** and choose **Hats** or **Colors**. Each swimmer can wear one of each, giving you [25 combinations](../docs/images/Outfits.png).
 
 | Hat | Pearls | Color | Pearls |
 | --- | ---: | --- | ---: |
@@ -55,7 +55,7 @@ Buying gear equips it across the pod. Classic hats and colors stay in your colle
 
 | Offer | Cost in pearls | What you get |
 | --- | ---: | --- |
-| Today | 25% off | Three items change at local midnight. The comet merchant sells a 390-pearl trail every third day. |
+| Today → Deals | 25% off | Three items change at local midnight. The comet merchant sells a 390-pearl trail every third day. |
 | Headwear and markings | 190–500 | A pirate hat, headphones, a space helmet, a crown or one of four new patterns |
 | Trails, friends and water | 110–340 | Stars, petals, a rainbow, a koi, a jellyfish, a calf, silver currents or seasonal effects |
 | Premium food | 38 / 49 / 68 | Shrimp for 100 XP, plankton for 130 XP or squid for 180 XP. Choose one per day. |
@@ -68,9 +68,9 @@ Buying gear equips it across the pod. Classic hats and colors stay in your colle
 | Send a scout | 40 | Send your first friend away once per day. Claim 120 XP after two hours. Your first return unlocks the Star ray. |
 | Daily goal | Free | Play twice and finish a focus timer, then claim 15 pearls and 40 XP before midnight. |
 
-Equip one item per game. In **Deep dive**, choose a highlighted lane each turn and survive 12 rows of urchins. In **Shell pairs**, find all six pairs in 12 guesses. Your first win in each game earns six pearls per day while growth is on.
+Equip one item per game in **Shop → Gear**, then open **Play → More games**. In **Deep dive**, choose a highlighted lane each turn and survive 12 rows of urchins. In **Shell pairs**, find all six pairs in 12 guesses. Your first win in each game earns six pearls per day while growth is on.
 
-Check **Quests** for available rewards. Expedition rewards wait for you until you claim them.
+Open **Shop → Today → Quests & trips** to send a scout or collect rewards. Expedition rewards wait for you until you claim them. Daily goals reset at local midnight.
 
 ## Choose a theme and a size
 
@@ -142,9 +142,11 @@ Travel changes the food you see when you feed your swimmer, when food drops from
 
 The first kilometer adds a clownfish to your guide. Six more friends appear as you explore the first page of the map. New discoveries stay in the guide until you choose them.
 
-In **Map → Guide**, click **+** to invite a friend, or click a checkmark to remove one. Choose **Select all** to rotate through the friends you’ve discovered so far. **Clear all** empties that list. Every whale in your pod shares the selection.
+Your whale swims solo by default. In **Map → Guide**, click **+** to invite a friend or click a checkmark to remove one. **Select all** invites everyone you’ve discovered so far. **Clear all** lets your whale swim alone again. Every whale in your pod shares the selection.
 
-One friend swims with you at a time. Friends take turns after about 90 seconds of swimming while you’re idle. Typing, using the pointer and running a focus timer pause visits. A turn or a signature move finishes before the next friend comes in. You can still save a card with everyone you’ve selected.
+Close the dashboard, then leave the keyboard and pointer still. Friends join in a different order each break. One arrives at 3 seconds, a second at 10 and a third at 20. At 40 seconds, any remaining friends start swimming in. They stay close to your whale, spreading out as it turns and gathering after a catch.
+
+Typing, using the pointer or starting a focus timer sends friends away. After five minutes of inactivity, the group rests. Drift slows the swim, lowers the frame rate and pauses new automatic food drops.
 
 Once any whale reaches level 50, open **My whale → Pod → Manage**, name a calf, choose its species and click **Adopt**. The calf becomes active. Use **Swim together** to choose a second whale. Field guide friends wait until you remove the second whale.
 

@@ -4,6 +4,8 @@
 #import "Reef.h"
 #import "Whale.h"
 #import "Steering.h"
+#import "Ambient.h"
+#import "FeedingStroke.h"
 #import "Companion.h"
 static double smooth(double t) {
     t = fmin(1, fmax(0, t));

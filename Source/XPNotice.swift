@@ -1,18 +1,21 @@
 import AppKit
 
 /// One award, measured from the saved XP on either side of a transaction.
-/// The amount is in XP. The smaller count beside a tool is in tokens.
+/// The floating meter stays compact. The menu keeps the tool and amount.
 final class XPNotice {
-  static let size = CGSize(width: 190, height: 48)
+  let leveledUp: Bool
+  var size: CGSize {
+    leveledUp ? CGSize(width: 82, height: 28) : CGSize(width: 58, height: 9)
+  }
   let beforeXP: Int, afterXP: Int, bonus: Bool, source: String, tokens: Int, start: Double
   var amount: Int { afterXP - beforeXP }
-  var end: Double { start + (bonus ? 3.1 : 2.6) }
+  var end: Double { start + (leveledUp ? 3.1 : bonus ? 2.1 : 1.7) }
   private var cachedFrame = -1
-  private var cachedKorean = false
   private var cached: CGImage?
   private var below: Bool?
 
   init(beforeXP: Int, afterXP: Int, bonus: Bool, source: String, tokens: Int, start: Double) {
+    self.leveledUp = WhaleProfile.level(at: afterXP) > WhaleProfile.level(at: beforeXP)
     self.beforeXP = beforeXP
     self.afterXP = afterXP
     self.bonus = bonus
@@ -29,7 +32,7 @@ final class XPNotice {
     ease((time - start) / 0.16) * ease((end - time) / 0.42)
   }
   func rise(at time: Double) -> Double {
-    7 * ease((time - start) / 0.55) + 5 * ease((time - start) / (end - start))
+    (leveledUp ? 6 : 2) * ease((time - start) / 0.7)
   }
 
   struct Progress {
@@ -55,9 +58,9 @@ final class XPNotice {
   func image(at time: Double) -> CGImage? {
     guard time >= start, time < end else { return nil }
     let frame = min(25, Int((time - start) * 24))
-    if frame == cachedFrame && cachedKorean == DriftLanguage.korean { return cached }
+    if frame == cachedFrame { return cached }
     let meter = progress(at: start + Double(frame) / 24)
-    let bounds = CGRect(origin: .zero, size: Self.size)
+    let bounds = CGRect(origin: .zero, size: size)
     guard
       let c = CGContext(
         data: nil, width: Int(bounds.width * 2), height: Int(bounds.height * 2),
@@ -68,67 +71,37 @@ final class XPNotice {
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
-    let accent =
-      bonus
+    let accent = bonus || leveledUp
       ? NSColor(srgbRed: 1, green: 0.82, blue: 0.37, alpha: 1)
       : NSColor(srgbRed: 0.39, green: 0.98, blue: 0.87, alpha: 1)
-    let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
-    NSColor(srgbRed: 0.027, green: 0.096, blue: 0.165, alpha: 0.96).setFill()
+    let radius = leveledUp ? 9.0 : 4.5
+    let box = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+    NSColor(srgbRed: 0.027, green: 0.096, blue: 0.165, alpha: 0.90).setFill()
     box.fill()
-    accent.withAlphaComponent(0.65).setStroke()
-    box.lineWidth = 1
-    box.stroke()
-    func label(
-      _ s: String, _ x: Double, _ y: Double, _ size: Double, _ color: NSColor,
-      right: Bool = false
-    ) -> Double {
-      let a = NSAttributedString(
-        string: s,
-        attributes: [
-          .font: NSFont.monospacedDigitSystemFont(
-            ofSize: size, weight: size > 11 ? .bold : .semibold), .foregroundColor: color,
-        ])
-      let rect = a.size()
-      let left = right ? x - rect.width : x
-      a.draw(at: CGPoint(x: left, y: y - rect.height / 2))
-      return right ? left : x + rect.width
+    if leveledUp {
+      let label = NSAttributedString(
+        string: "↑ Lv. \(WhaleProfile.level(at: afterXP))",
+        attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold),
+                     .foregroundColor: accent])
+      label.draw(at: CGPoint(x: round((size.width - label.size().width) / 2), y: 9))
     }
-    // A pixel glint echoes the fish sprite.
-    accent.setFill()
-    for i in -3...3 {
-      let w = abs(i) == 0 ? 4 : abs(i) == 1 ? 2 : 1
-      c.fill(CGRect(x: 15 - w, y: 30 + i, width: w * 2, height: 1))
-    }
-    let title = bonus ? tr("+\(amount) BONUS XP", "보너스 +\(amount) XP") : "+\(amount) XP"
-    _ = label(title, 24, 31.5, 12.5, accent)
-    let up = meter.level > WhaleProfile.level(at: beforeXP)
-    let tool = ["Claude Code": "Claude", "Gemini CLI": "Gemini"][source] ?? local(source)
-    let detail = tokens > 0 ? "\(tool) · \(UsagePulse.compact(tokens))" : local(source)
-    _ = label(
-      up ? tr("LEVEL UP", "레벨 업") : detail, Self.size.width - 11, 31, 10, .white, right: true)
-    let left = ceil(label("Lv.\(meter.level)", 11, 14, 10.5, .white)) + 6
-    _ = label(
-      meter.level == 100 ? tr("MAX", "최고") : "\(meter.current) / \(meter.goal)",
-      Self.size.width - 11, 14, 10, .white, right: true)
-    // Keep the scale fixed when the counter goes from 9 to 10 or 99 to 100.
-    let right = Self.size.width - (meter.goal >= 100 ? 71 : 60)
-    let track = CGRect(x: left, y: 11.5, width: right - left, height: 5)
+    let inset = leveledUp ? 9.0 : 3.0
+    let track = CGRect(x: inset, y: leveledUp ? 5 : 3, width: size.width - 2 * inset, height: 3)
     let clip = NSBezierPath(roundedRect: track, xRadius: 2.5, yRadius: 2.5)
     clip.addClip()
     NSColor.white.withAlphaComponent(0.19).setFill()
     c.fill(track)
     let filled = track.width * meter.fraction
     accent.withAlphaComponent(0.65).setFill()
-    c.fill(CGRect(x: left, y: track.minY, width: filled, height: track.height))
+    c.fill(CGRect(x: track.minX, y: track.minY, width: filled, height: track.height))
     let previous = track.width * Double(meter.base) / Double(meter.goal)
     if filled > previous {
       let start = max(0, min(filled - 2, previous))
       accent.setFill()
       c.fill(
-        CGRect(x: left + start, y: track.minY, width: max(2, filled - start), height: track.height))
+        CGRect(x: track.minX + start, y: track.minY, width: max(2, filled - start), height: track.height))
     }
     cachedFrame = frame
-    cachedKorean = DriftLanguage.korean
     cached = c.makeImage()
     return cached
   }
@@ -139,8 +112,7 @@ extension XPNotice {
     near body: CGRect, safe: CGRect, at time: Double,
     fitsNeighbor: (CGRect) -> Bool = { _ in false }
   ) -> CGRect {
-    let size = Self.size
-    let offset = body.height * 0.42 + 4
+    let offset = body.height * 0.50 + 5
     // Once a side is chosen, keep it until there is no longer room, even
     // when the whale bobs back and forth near the top of the display.
     let space = offset + size.height + 12
@@ -167,7 +139,7 @@ extension XPNotice {
   }
 }
 
-// Combine rapid writes and keep a single follow-up while a catch is on screen.
+// Combine rapid gains and keep one follow-up while a level or a catch is on screen.
 struct XPFeedback {
   private var current: XPNotice?
   private var next: XPNotice?
@@ -186,7 +158,8 @@ struct XPFeedback {
   ) {
     guard after > before else { return }
     let active = visible(at: time)
-    let queuedAfter = !bonus && active?.bonus == true ? active?.end : nil
+    let protect = !bonus && (active?.leveledUp == true || active?.bonus == true)
+    let queuedAfter = protect ? active?.end : nil
     let prior = queuedAfter == nil ? active : next
     var old: XPNotice?
     if let prior,

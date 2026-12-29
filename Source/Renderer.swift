@@ -7,11 +7,40 @@ extension SwiftWhale {
     k: Double
   ) {
 
-    let style = swimmingPose.style(phase, pose)
+    var pose = pose
+    var style = swimmingPose.style(phase, pose)
+    let gesture = ambient.frame
+    var air = (age - breath) / 1.45
+    if ambient.active != 0 {
+      style.front += (1 - style.front) * gesture.front
+      style.slip += gesture.slip
+      style.fin += gesture.fin
+      style.power *= 1 + gesture.power
+      style.curl += gesture.curl
+      style.nod += gesture.nod
+      air = gesture.breath > 0 ? gesture.breath : -1
+    }
+    let afterBite = time - bait.biteTime
+    let bitten = afterBite >= 0 && afterBite < 0.52
+    if !leap && trick == 0 && (chaseDrive > 0 || chaseReach > 0 || bitten) {
+      let stroke = feedingStroke(
+        Int32(kind), phase, chaseDrive, chaseReach, afterBite, style.front, style.power,
+        quietPod ? 1 : 0)
+      style.power += stroke.power
+      style.curl += stroke.curl
+      style.fin += stroke.fin
+      style.nod += stroke.nod
+      style.gape = stroke.gape
+      pose.roll += stroke.roll
+      pose.flex += stroke.flex
+      pose.sweep += stroke.sweep
+      pose.kick += stroke.kick
+      if chasing || bitten { air = -1 }
+    }
     drawMaskedWhale(
       pixels, phase, !growing && school && inputIdle && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
-      leap ? -1 : (age - breath) / 1.45,
-      Int32(skin), react && !leap ? load : 0, Int32(kind), pose, style,
+      leap || resting ? -1 : air,
+      Int32(skin), react && !leap && !resting ? load : 0, Int32(kind), pose, style,
       Int32(lookState.stage), Int32(lookState.route), lookState.seed, lookState.accent, &bodyMask)
     if growing, let state = lookState.market, state[Int(SeaSkin)] != 0 {
       seaMark(pixels, Int32(state[Int(SeaSkin)] - 1))
@@ -25,13 +54,14 @@ extension SwiftWhale {
         state[Int(SeaWater)] == 16 ? seaMonth() : 1,
         game == 4 && !quietPod ? 1 : 0,
         (game == 1 || time - bait.biteTime < 0.55) && !quietPod ? 1 : 0,
-        deadline != 0 || !inputIdle ? 1 : 0, escort.slot >= 0 || showHabitatLife ? 1 : 0)
+        deadline != 0 || !inputIdle ? 1 : 0, party.mask != 0 || showHabitatLife ? 1 : 0)
     }
     if showHabitatLife {
       drawHabitatLife(pixels, region: habitat, kind: kind, time: age, front: style.front)
     }
     sprayImage = nil
-    if leap && game != 0 && actionSplash(kind, game == 4) && impactSet && pose.impact < 0.80 {
+    if leap && game != 0 && ambient.muted == 0 && actionSplash(kind, game == 4)
+      && impactSet && pose.impact < 0.80 {
       let w = Int(SW)
       let h = Int(SH)
       var data = Data(count: w * h * 4)
@@ -58,20 +88,20 @@ extension SwiftWhale {
       drawHabitatTreat(pixels, region: habitat, progress: (elapsed - 0.25) / 0.95)
     }
     signatureImage = nil
-    if game == 4 && !swimmingPose.turning
+    if game == 4 && ambient.muted == 0 && !swimmingPose.turning
       && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     {
       signatureImage = signatureArt(kind, elapsed, phase)
       signatureEffects(pixels, kind, elapsed)
     }
     if kind >= 4 {
-      let amount = max(
-        game == 1 ? pulseB(elapsed, 0.42, 0.89, 1.2) : 0,
-        pulseB(time - bait.biteTime, 0, 0.10, 0.39))
+      let amount = max(gesture.mouth, game == 1 ? pulseB(elapsed, 0.42, 0.89, 1.2) : 0)
       if amount > 0 && !swimmingPose.turning { sharkBite(pixels, Int32(kind), amount) }
     }
-    let afterBite = time - bait.biteTime
-    if afterBite >= 0 && afterBite < 0.52 && !swimmingPose.turning {
+    if resting && !quietPod && style.front < 0.45 {
+      restingBubbles(pixels, party.idle)
+    }
+    if bitten && !quietPod && !swimmingPose.turning {
       feedingBubbles(pixels, afterBite / 0.52)
     }
     if game == 3 && heartUntil > elapsed {
@@ -134,7 +164,7 @@ extension SwiftWhale {
     var awardOpacity: Float = 0
     if let award = rewards.visible(at: t),
       showGains && growing && swimming && !aligning
-        && !paused && deadline == 0 && (award.tokens == 0 || inputIdle)
+        && !paused && deadline == 0 && inputIdle && !resting && popover == nil
         && focus < 7 && game != 4 && game != 2 && !holding
         && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     {
@@ -220,9 +250,10 @@ extension SwiftWhale {
         water.frame = mist.offsetBy(dx: -rect.minX, dy: -rect.minY)
       }
       view.displayFriends(guideSwimmers, in: rect, transform: calibrated ? alignment : nil)
-      let companionOpacity = Float(waterEase(escort.opacity))
-      for layer in view.friends { layer.opacity = companionOpacity }
-      view.follower.opacity = companionOpacity
+      for (i, friend) in guideSwimmers.enumerated() {
+        view.friends[i].opacity = Float(partyOpacity(&party, friend.slot))
+      }
+      view.follower.opacity = Float(partyOpacity(&party, 7))
       view.follower.contents = companionImage
       if companionImage != nil {
         let world = calibrated ? mapBox(alignment, companionBox, true) : companionBox

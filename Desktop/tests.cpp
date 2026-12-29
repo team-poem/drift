@@ -91,6 +91,8 @@ void dashboard() {
             checkPanel(app.panel());
         }
         app.choose(Play);
+        app.choose(MoreGames);
+        checkPanel(app.panel());
         for (int game : {ReefDive, ReefPairs}) {
             app.choose(game);
             checkPanel(app.panel());
@@ -197,6 +199,16 @@ void readingTests() {
 }
 void quotaTests() {
     using Json = nlohmann::json;
+    QuotaWake clock;
+    assert(!clock.ready(100, false) && !clock.ready(101, false));
+    assert(!clock.ready(130, false) && !clock.ready(131, false));
+    assert(clock.ready(132, false) && !clock.ready(133, false));
+    assert(!clock.ready(134, true) && !clock.ready(135, false) && clock.ready(137, false));
+    assert(syncIndex(1) == CodexCLI && syncIndex(9) == 1 && syncIndex(4) < 0);
+    assert(parseQuota(ClaudeWeb, "[-401]").issue == QuotaIssue::SignIn);
+    assert(parseQuota(ClaudeWeb, "[-502]").issue == QuotaIssue::Network);
+    assert(webIssue("[-403]") == QuotaIssue::Denied && webIssue("[-409]") == QuotaIssue::Workspace);
+    assert(webIssue("[-429]") == QuotaIssue::Throttled && webIssue("[-1]") == QuotaIssue::None);
     auto reset = std::time(nullptr) + 4000;
     Json pool = {
         {"limitId", "codex"},
@@ -209,7 +221,12 @@ void quotaTests() {
     assert(!parseQuota(CodexCLI, answer.dump()).report.recorded);
     answer["result"]["rateLimitsByLimitId"]["codex"] = pool;
     assert(parseQuota(CodexCLI, answer.dump()).report.windows[0].left == 68);
-    assert(!parseQuota(CodexCLI, R"({"id":2,"error":{"message":"not signed in"}})").report.recorded);
+    QuotaHistory history;
+    history.receive(parseQuota(CodexCLI, answer.dump()));
+    auto stamp = history.lastSuccess;
+    history.receive(parseQuota(CodexCLI, R"({"id":2,"error":{"message":"Not signed in"}})"));
+    assert(stamp && stamp == history.lastSuccess && !history.data.report.recorded);
+    assert(history.data.issue == QuotaIssue::SignIn);
     Json q = {{"unlimited", false},
               {"entitlement", 350},
               {"percent_remaining", 84.6},
@@ -240,6 +257,10 @@ void quotaTests() {
     assert(!parseQuota(4, "[[300,88,123]]").report.recorded);
     assert(!parseQuota(3, "<html>").report.recorded);
     Sandbox h;
+    for (auto version : {"v9.1.0", "v22.1.2", "v22", "other"})
+        fs::create_directories(h.dir / "node" / version);
+    auto versions = nodeVersions(h.dir / "node");
+    assert(versions.size() == 2 && versions.front().filename() == "v22.1.2");
     State s;
     s.midnight();
     s.begin();
@@ -261,6 +282,7 @@ void quotaTests() {
     assert(hasLabel(app.readings(), "10%") && hasLabel(app.readings(), "7%"));
     app.choose(TokensPage);
     checkPanel(app.panel());
+    assert(hasLabel(app.panel(), "Updated"));
     assert(hasLabel(app.panel(), "10%"));
     app.choose(LimitNext);
     checkPanel(app.panel());
@@ -291,11 +313,14 @@ void monitorOnlyTests() {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     assert(hasLabel(app.readings(), "45%"));
-    for (int i = 0; i < 12; ++i)
-        app.tick(.2);
     app.choose(Back);
     app.choose(TokensPage);
     app.choose(RangeID + 2);
+    // A quota can arrive one worker pass before its independent token batch.
+    for (int i = 0; i < 250 && !hasLabel(app.panel(), "322"); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        app.tick(.2);
+    }
     assert(hasLabel(app.panel(), "322"));
     app.choose(Growth);
     State restored;
@@ -358,6 +383,13 @@ void desktopRoutes() {
         checkPanel(app.panel());
     };
     press(Shop);
+    press(MarketQuest);
+    press(Shelf);
+    press(MarketRow);
+    press(Shelf + 7);
+    press(MarketRow + 1);
+    assert(hasLabel(app.panel(), "Daily goal"));
+    press(Basics);
     press(ColorList);
     press(ShopID + 5);
     press(TokensPage);
@@ -385,9 +417,14 @@ void desktopRoutes() {
     press(Back);
     press(Swimming);
     press(Free);
-    press(Interval);
+    press(Friends);
     press(Nearby);
+    press(Back);
+    press(Advanced);
+    press(Interval);
     press(IdleMove);
+    press(AnimateIcon);
+    press(Back);
     press(Typing);
     press(Back);
     press(Sources);
@@ -437,6 +474,11 @@ void desktopRoutes() {
     app.overview();
     press(Play);
     press(EndGame);
+    press(MoreGames);
+    press(ReefDive);
+    press(Back);
+    press(ReefPairs);
+    press(Back);
     press(Hearts);
     app.tick(.2);
     assert(hasLabel(app.readings(), "♥"));

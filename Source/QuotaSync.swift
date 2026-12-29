@@ -4,14 +4,16 @@ import Foundation
 enum QuotaSource: String, CaseIterable {
   case claude, codex, github, grok, deepseek, cursor, gemini, qwen
   var account: QuotaAccount? { QuotaAccount(rawValue: rawValue) }
-  var tool: String? {
+  var tool: String {
     switch self {
     case .claude: return "Claude Code"
     case .codex: return "Codex"
     case .github: return "Copilot"
     case .cursor: return "Cursor"
     case .gemini: return "Gemini CLI"
-    default: return nil
+    case .grok: return "Grok"
+    case .deepseek: return "DeepSeek"
+    case .qwen: return "Qwen"
     }
   }
   var title: String {
@@ -31,31 +33,31 @@ enum QuotaSource: String, CaseIterable {
     switch self {
     case .codex: return CodexQuota.read()
     case .github:
-      guard
-        let data = Self.command("gh", ["api", "--hostname", "github.com", "copilot_internal/user"])
-      else { return .init() }
-      return .copilot(data)
+      return Self.command("gh", ["api", "--hostname", "github.com", "copilot_internal/user"]) {
+        .copilot($0)
+      }
     case .grok:
-      guard let data = Self.command("grok", ["usage", "--json"]) else { return .init() }
-      return .grok(data)
+      return Self.command("grok", ["usage", "--json"]) { .grok($0) }
     case .deepseek:
       guard let key = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"], !key.isEmpty,
         key.utf8.allSatisfy({ (33...126).contains($0) })
-      else { return .init() }
+      else { return .init(problem: .missingKey) }
       return BalanceRequest().fetch(key)
     case .claude, .cursor, .gemini, .qwen: return .init()
     }
   }
 
   // Run fixed read-only commands outside the user's shell, without interactive login.
-  private static func command(_ tool: String, _ arguments: [String]) -> Data? {
+  private static func command(
+    _ tool: String, _ arguments: [String], parse: (Data) -> QuotaResult
+  ) -> QuotaResult {
     let home = FileManager.default.homeDirectoryForCurrentUser
     let paths = [
       "/opt/homebrew/bin", "/usr/local/bin", home.path + "/.local/bin", "/usr/bin", "/bin",
     ]
     guard
       let path = paths.map({ $0 + "/" + tool }).first(where: FileManager.default.isExecutableFile)
-    else { return nil }
+    else { return .init(problem: .missingCLI) }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.currentDirectoryURL = home
@@ -70,7 +72,7 @@ enum QuotaSource: String, CaseIterable {
     process.standardOutput = pipe
     let done = DispatchSemaphore(value: 0)
     process.terminationHandler = { _ in done.signal() }
-    do { try process.run() } catch { return nil }
+    do { try process.run() } catch { return .init(problem: .missingCLI) }
     defer {
       try? pipe.fileHandleForReading.close()
       if process.isRunning { process.terminate() }
@@ -81,17 +83,20 @@ enum QuotaSource: String, CaseIterable {
       fd: pipe.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
     while true {
       let remaining = deadline - ProcessInfo.processInfo.systemUptime
-      guard remaining > 0, poll(&descriptor, 1, Int32(remaining * 1000)) > 0 else { return nil }
+      guard remaining > 0, poll(&descriptor, 1, Int32(remaining * 1000)) > 0 else {
+        return .init(problem: .timeout)
+      }
       guard let chunk = try? pipe.fileHandleForReading.read(upToCount: 16384), !chunk.isEmpty else {
         break
       }
-      guard result.count + chunk.count <= 131072 else { return nil }
+      guard result.count + chunk.count <= 131072 else { return .init(problem: .unreported) }
       result.append(chunk)
     }
     guard done.wait(timeout: .now() + 1) == .success, process.terminationStatus == 0 else {
-      return nil
+      return .init()
     }
-    return result
+    let value = parse(result)
+    return value.values.isEmpty ? .init(problem: .unreported) : value
   }
 }
 
@@ -114,14 +119,16 @@ private final class BalanceRequest: NSObject, URLSessionTaskDelegate, @unchecked
     let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     let done = DispatchSemaphore(value: 0)
-    session.dataTask(with: request) { data, response, _ in
+    session.dataTask(with: request) { data, response, error in
       defer { done.signal() }
       guard (response as? HTTPURLResponse)?.statusCode == 200, let data, data.count <= 16384 else {
+        self.result.problem = (error as? URLError)?.code == .timedOut
+          ? .timeout : .http((response as? HTTPURLResponse)?.statusCode ?? 0)
         return
       }
       self.result = .deepseek(data)
     }.resume()
-    return done.wait(timeout: .now() + 15) == .success ? result : .init()
+    return done.wait(timeout: .now() + 15) == .success ? result : .init(problem: .timeout)
   }
 }
 
@@ -129,7 +136,32 @@ struct QuotaResult {
   var values = [String: Allowance]()
   var balance: String?
   var readAt = Date()
-  enum Problem { case missingCLI }
+  // Do not display provider text, CLI output or URLs in diagnostic messages.
+  enum Problem: Error {
+    case missingCLI, missingKey, signIn, denied, throttled, timeout, network, workspace, unreported
+
+    var title: String {
+      switch self {
+      case .missingCLI: return tr("CLI not found", "CLI 없음")
+      case .missingKey: return tr("API key missing", "API 키 없음")
+      case .signIn: return tr("Sign in again", "다시 로그인")
+      case .denied: return tr("Access denied", "접근 권한 없음")
+      case .throttled: return tr("Too many requests", "요청 횟수 초과")
+      case .timeout: return tr("Timed out", "응답 시간 초과")
+      case .network: return tr("Connection failed", "연결 실패")
+      case .workspace: return tr("Choose workspace", "워크스페이스 선택")
+      case .unreported: return tr("No limit reported", "한도 정보 없음")
+      }
+    }
+    static func http(_ code: Int) -> Self {
+      switch code {
+      case 401: return .signIn
+      case 403: return .denied
+      case 429: return .throttled
+      default: return .network
+      }
+    }
+  }
   var problem: Problem?
   typealias Row = [String: Any]
   static func number(_ value: Any?) -> Double? {
@@ -197,6 +229,8 @@ final class QuotaSync {
   private var timer: Timer?
   private var active = Set<QuotaSource>()
   private var results = [QuotaSource: QuotaResult]()
+  private var successes = [QuotaSource: Date]()
+  private var wake: DispatchWorkItem?
   private var busy = Set<QuotaSource>()
   private var generation = 0
   private var requests = [QuotaSource: Task<Void, Never>]()
@@ -228,16 +262,36 @@ final class QuotaSync {
         return "\(value.left)% · " + time
       }
     }
-    if !result.values.isEmpty { return tr("Expired · refresh", "만료됨 · 새로고침") }
+    if let problem = result.problem { return problem.title }
+    if !result.values.isEmpty || result.balance != nil { return tr("Expired · refresh", "만료됨 · 새로고침") }
     switch source {
     case .codex:
-      return result.problem == .missingCLI
-        ? tr("CLI not found", "CLI 없음") : tr("Check CLI login or plan", "CLI 로그인·요금제 확인")
-    case .github: return tr("Check gh login or plan", "gh 로그인·요금제 확인")
-    case .grok: return tr("Check Grok CLI login or plan", "Grok CLI 로그인·요금제 확인")
-    case .deepseek: return tr("Check API key or connection", "API 키·연결 확인")
+      return tr("Check CLI login", "CLI 로그인 확인")
+    case .github: return tr("Check gh login", "gh 로그인 확인")
+    case .grok: return tr("Check CLI login", "CLI 로그인 확인")
+    case .deepseek: return tr("Check API key", "API 키 확인")
     case .claude, .cursor, .gemini, .qwen: return tr("Check sign-in or plan", "로그인·요금제 확인")
     }
+  }
+  func lastSuccess(_ source: QuotaSource) -> Date? { successes[source] }
+  // Keep only the previous timestamp on failure. A stale account value must
+  // never cover a more recent local reading, or survive a sign-out.
+  func receive(_ value: QuotaResult, from source: QuotaSource) {
+    if let date = value.values[source.tool]?.recorded {
+      successes[source] = date
+    } else if value.balance != nil {
+      successes[source] = value.readAt
+    }
+    results[source] = value
+    busy.remove(source)
+  }
+  func afterWake(_ action: @escaping () -> Void) {
+    // Display wake and session unlock often arrive together. Give the network
+    // a moment to reconnect before starting one read-only refresh.
+    wake?.cancel()
+    let work = DispatchWorkItem(block: action)
+    wake = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
   }
   func configure(_ selection: Set<QuotaSource>, change: @escaping () -> Void) {
     guard selection != active else { return }
@@ -248,6 +302,7 @@ final class QuotaSync {
     requests.removeAll()
     active = selection
     results = results.filter { active.contains($0.key) }
+    successes = successes.filter { active.contains($0.key) }
     busy.removeAll()
     guard !active.isEmpty else { return }
     let tick = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
@@ -258,18 +313,23 @@ final class QuotaSync {
     timer = tick
     refresh(change)
   }
-  deinit { timer?.invalidate() }
-  func refresh(_ change: @escaping () -> Void) {
+  deinit {
+    timer?.invalidate()
+    wake?.cancel()
+  }
+  func refresh(afterWake: Bool = false, _ change: @escaping () -> Void) {
     let token = generation
     for source in active where !busy.contains(source) {
+      if afterWake, let recent = successes[source], (0..<30).contains(-recent.timeIntervalSinceNow) {
+        continue
+      }
       busy.insert(source)
       if let account = source.account {
         requests[source] = Task { @MainActor [weak self] in
           let value = await account.check()
           guard !Task.isCancelled, let self, self.generation == token else { return }
           self.requests[source] = nil
-          self.busy.remove(source)
-          self.results[source] = value
+          self.receive(value, from: source)
           change()
         }
         continue
@@ -278,8 +338,7 @@ final class QuotaSync {
         let result = source.read()
         DispatchQueue.main.async { [weak self] in
           guard let self, self.generation == token else { return }
-          self.busy.remove(source)
-          self.results[source] = result
+          self.receive(result, from: source)
           change()
         }
       }

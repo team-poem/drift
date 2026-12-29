@@ -171,6 +171,7 @@
       }!
       let tabs = DriftTabs(app)
       tabs.open(.motion)
+      tabs.open(.advanced)
       let row = (tabs.page as! MenuSheet).controls["interval"]!
       for lane in [3, 0, 3, 2] {
         if app.lane != lane { app.changeSetting("lane", lane) }
@@ -241,7 +242,8 @@
         precondition(tabs.current == target)
         let page = tabs.page!
         if let sheet = page as? MenuSheet {
-          precondition(tabs.frame.size == CGSize(width: 344, height: target == .harbor ? 410 : 332))
+          let height = target == .harbor ? 410.0 : target == .guide ? 384 : 332
+          precondition(tabs.frame.size == CGSize(width: 344, height: height))
           let controls = Array(sheet.controls.values)
           for (i, b) in controls.enumerated() {
             precondition(sheet.bounds.contains(b.frame))
@@ -295,6 +297,22 @@
       ] {
         click(id)
         check(route)
+        if route == .motion {
+          click("guide")
+          check(.guide)
+          precondition((tabs.page as! MenuSheet).controls["fish"]?.isEnabled == true)
+          click("back")
+          click("advanced")
+          check(.advanced)
+          let drops = app.prefs.integer(forKey: "dropSetting")
+          let active = app.prefs.bool(forKey: "ambientPlay")
+          click("ambient")
+          precondition(app.prefs.bool(forKey: "ambientPlay") != active)
+          precondition(app.prefs.integer(forKey: "dropSetting") == drops)
+          click("ambient")
+          click("back")
+          check(.motion)
+        }
         if route == .general {
           let version = (tabs.page as! MenuSheet).controls["version"]!
           precondition(
@@ -396,8 +414,13 @@
       click("order")
       click("shine")
       precondition(app.journey.harbor[Int(SeaDiveGear)] == 29)
-      click("cat7")
+      click("cat0")
+      check(.harbor)
+      click("sub0")
+      precondition(store.marketPage == 0 && store.marketID == nil)
+      click("sub7")
       click("item1")
+      precondition(store.marketID == 25)
       tabs.back()
       click("pod")
       check(.pod)
@@ -411,6 +434,8 @@
       check(.growth)
       click("play")
       check(.play)
+      click("moreGames")
+      check(.moreGames)
       click("dive")
       let gameSheet = tabs.page as! MenuSheet
       let wallet = app.journey.pearls
@@ -430,6 +455,9 @@
       click("tile0")
       precondition(gameSheet.reefGame.first == 0)
       click("back")
+      check(.moreGames)
+      click("back")
+      check(.play)
       click("back")
       check(.growth)
       click("back")

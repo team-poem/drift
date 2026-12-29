@@ -185,25 +185,34 @@ void meal(Image &im, int region) {
                              : color[region]);
     }
 }
-void notice(Image &im, int xp, double percent, bool extra) {
-    static const int glyph[][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7},
-                                   {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 2, 2, 2},
-                                   {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}, {0, 2, 7, 2, 0}, {5, 5, 2, 5, 5},
-                                   {7, 5, 7, 4, 4}};
-    auto str = "+" + std::to_string(xp) + "XP";
-    int x = im.w / 2 - int(str.size()) * 4, y = 6;
-    Color col = extra ? 0xffce69 : 0x76f2db;
-    block(im, x - 9, y, int(str.size()) * 8 + 17, 24, 0x0b223a, 8);
-    int origin = x;
-    for (auto ch : str) {
-        int n = ch == '+' ? 10 : ch == 'X' ? 11 : ch == 'P' ? 12 : ch - '0';
-        for (int j = 0; j < 5; j++)
-            for (int i = 0; i < 3; i++)
-                if (glyph[n][j] & (4 >> i)) block(im, x + i * 2, y + j * 2 + 4, 2, 2, col);
-        x += 8;
+void notice(Image &im, int levelUp, double percent, bool extra) {
+    // Only a level change needs type. Ordinary XP is a short, thin meter.
+    int w = levelUp ? 82 : 58, h = levelUp ? 28 : 9;
+    int x = (im.w - w) / 2, y = 6;
+    Color col = extra || levelUp ? 0xffce69 : 0x76f2db;
+    block(im, x, y, w, h, 0x0b223a, levelUp ? 9 : 4);
+    if (levelUp) {
+        static const int glyph[][5] = {
+            {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7},
+            {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 2, 2, 2},
+            {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}, {2, 7, 2, 2, 2}, {4, 4, 4, 4, 7},
+            {0, 0, 5, 5, 2}, {0, 0, 0, 0, 2}};
+        const auto label = "^ Lv." + std::to_string(levelUp);
+        int left = im.w / 2 - int(label.size()) * 4;
+        for (auto ch : label) {
+            if (ch != ' ') {
+                int n = ch == '^' ? 10 : ch == 'L' ? 11 : ch == 'v' ? 12 : ch == '.' ? 13 : ch - '0';
+                for (int j = 0; j < 5; j++)
+                    for (int i = 0; i < 3; i++)
+                        if (glyph[n][j] & (4 >> i)) block(im, left + i * 2, y + j * 2 + 5, 2, 2, col);
+            }
+            left += 8;
+        }
     }
-    block(im, origin, y + 17, x - origin - 2, 3, 0x28496a);
-    block(im, origin, y + 17, int((x - origin - 2) * unit(percent)), 3, col);
+    int inset = levelUp ? 9 : 3;
+    int bar = w - 2 * inset, top = y + h - (levelUp ? 8 : 6);
+    block(im, x + inset, top, bar, 3, 0x28496a);
+    if (percent > 0) block(im, x + inset, top, std::max(2, int(bar * unit(percent))), 3, col);
 }
 // Match UsagePulse.compact on macOS, including promotion at 999.5K.
 std::string compactTokens(std::uint64_t count) {

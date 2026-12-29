@@ -74,31 +74,20 @@ extension MenuSheet {
         "hunt", app.game == 6 ? tr("Stop hunt", "사냥 종료") : tr("Fish Hunt · 20s", "먹이 사냥 · 20초"),
         138, 113, 133, 30, .button
       ) { $0.play(6) }
-      control("dive", tr("Deep dive", "심해 잠수"), 15, 158, 153, 34, .accent, symbol: "arrow.down") {
-        $0.startReef(1)
-      }
-      control(
-        "pairs", tr("Shell pairs", "조개 짝맞추기"), 176, 158, 153, 34, .accent, symbol: "square.grid.2x2"
-      ) { $0.startReef(2) }
       row(
-        "signature", local(signatureName(app.kind)), speciesName(app.kind), 211, 32,
+        "signature", local(signatureName(app.kind)), speciesName(app.kind), 177, 38,
         icon: "water.waves", arrow: "play.fill"
       ) { $0.play(4) }
       let food = habitatFoodName(app.habitat)
       row(
-        "drop", tr("Drop " + food.lowercased(), food + " 떨어뜨리기"), regionName(app.habitat), 244, 32,
+        "drop", tr("Drop " + food.lowercased(), food + " 떨어뜨리기"), regionName(app.habitat), 216, 38,
         icon: "food", arrow: "play.fill"
       ) { $0.play(5) }
-      row(
-        "hearts", app.game == 3 ? tr("Stop Hearts", "하트 놀이 종료") : tr("Hearts", "하트 놀이"),
-        tr("20s", "20초"), 277, 32, icon: "heart.fill",
-        arrow: app.game == 3 ? "stop.fill" : "play.fill"
-      ) { $0.play(3) }
       let moves = app.moveList
       let unlocked = app.growing ? moves.filter { $0.level <= w.level }.count : 0
       row(
         "moves", tr("Moves", "배운 동작"), app.growing ? "\(unlocked) / \(moves.count)" : startTitle,
-        310, 32, icon: "sparkles", arrow: "chevron.down"
+        255, 38, icon: "sparkles", arrow: "chevron.down"
       ) { sheet in
         guard sheet.app.growing else {
           sheet.open(.whale)
@@ -111,6 +100,24 @@ extension MenuSheet {
           menu.app.performMove(index + 1)
         }
       }
+      if app.game == 3 {
+        control("hearts", tr("Stop Hearts", "하트 놀이 종료"), 17, 280, 310, 38, .accent, symbol: "stop.fill") {
+          $0.play(3)
+        }
+      } else {
+        control("moreGames", MenuPage.moreGames.title, 17, 280, 310, 38, .button, symbol: "gamecontroller") {
+          $0.open(.moreGames)
+        }
+      }
+    case .moreGames:
+      row("dive", tr("Deep dive", "심해 잠수"), tr("Dodge urchins", "성게 피하기"),
+          104, 44, icon: "arrow.down", arrow: "play.fill") { $0.startReef(1) }
+      row("pairs", tr("Shell pairs", "조개 짝맞추기"), tr("Match six pairs", "여섯 쌍 찾기"),
+          150, 44, icon: "square.grid.2x2", arrow: "play.fill") { $0.startReef(2) }
+      row(
+        "hearts", tr("Hearts", "하트 놀이"), tr("20s", "20초"), 254, 44,
+        icon: "heart.fill", arrow: "play.fill"
+      ) { $0.play(3) }
     case .focus:
       for (i, m) in focusLengths.enumerated() {
         control(
@@ -125,6 +132,7 @@ extension MenuSheet {
         sheet.app.setTimer(minutes: sheet.app.deadline > 0 ? 0 : sheet.nav.minutes)
       }
     case .guide:
+      settingRow("fish", 342)
       if app.growing {
         let all = j.equippedCompanions.count == j.discoveries.count
         if !j.discoveries.isEmpty {
@@ -229,7 +237,14 @@ extension MenuSheet {
         0, 210)
       drawIcon(whale, .init(x: 279, y: 45), 94)
       NSGraphicsContext.restoreGraphicsState()
-      for y in [227.0, 260, 293] { divider(y) }
+      for y in [196.0, 235] { divider(y) }
+    case .moreGames:
+      line(tr("In this window", "창 안에서 놀기"), 21, 68, 12, .semibold, sub)
+      divider(127)
+      hint(tr("Play at your own pace. There’s no timer.", "시간 제한 없이 천천히 즐겨 보세요."), 185)
+      divider(201)
+      line(tr("On your desktop", "화면에서 놀기"), 21, 219, 12, .semibold, sub)
+      hint(tr("Let your whale catch the pointer.", "고래가 포인터를 따라잡도록 이끌어 주세요."), 293)
     case .focus:
       let time = app.deadline > 0 ? app.clockText : String(format: "%02d:00", nav.minutes)
       line(time, 172, 100, 41, .bold, ink, 0.5)
@@ -258,10 +273,12 @@ extension MenuSheet {
         app.growing
         ? (app.partner >= 0
           ? tr("Your second whale has priority.", "두 번째 고래가 친구보다 먼저 동행해요.")
-          : tr("One friend at a time while you’re idle.", "쉴 때 선택한 친구가 한 마리씩 번갈아 와요."))
+          : tr("Idle time  ·  1 at 3s, 2 at 10s, 3 at 20s, all at 40s", "쉴 때 3초, 10초, 20초에 한 마리씩, 40초엔 모두 와요."))
         : tr("Enable growth to swim with your friends.", "고래 키우기를 켜면 친구들이 함께 헤엄쳐요.")
       line(hint, 21, 85, 11.5, .medium, sub, 0, 304)
       divider(97)
+      divider(320)
+      self.hint(tr("Nearby life only appears when you swim solo.", "동료를 선택하면 주변 생물은 나타나지 않아요."), 369)
     default: break
     }
   }

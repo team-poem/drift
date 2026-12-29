@@ -106,7 +106,7 @@ inline void playTests() {
         s.partner = 1;
         s.distance = 2500000;
         v.pointer({0, 0});
-        frame(v, s, 45);
+        frame(v, s, 82);
         assert(!v.nearbyLife && !v.body.hits.empty());
         auto visible = [&] {
             int n = 0;
@@ -117,17 +117,44 @@ inline void playTests() {
         assert(s.dismissed == 127 && s.nearby == 2);
         s.partner = -1;
         s.dismissed = 0;
-        frame(v, s, 45);
-        assert(visible() == 1 && v.escort.slot == 0);
-        v.escort.seconds = 90;
-        for (int i = 0; i < 110; ++i) {
-            frame(v, s, 1);
-            assert(visible() <= 1);
-        }
-        assert(visible() == 1 && v.escort.slot == 1);
+        frame(v, s, 24);
+        assert(visible() == 1 && !v.followers[7].visible);
+        int first = v.party.mask;
+        auto wait = [&](double seconds) {
+            for (int i = 0; i < 1000 && v.party.idle < seconds; ++i) frame(v, s, 1);
+            assert(v.party.idle >= seconds);
+        };
+        wait(9.8);
+        assert(visible() == 1);
+        wait(10.1);
+        assert(visible() == 2 && (first & v.party.mask));
+        wait(20.1);
+        assert(visible() == 3);
+        wait(39.8);
+        assert(visible() == 3);
+        wait(40.1);
+        assert(visible() == 4);
+        wait(41.8);
+        assert(visible() == 7 && v.party.mask == 127);
         v.typing = true;
-        frame(v, s, 12);
+        v.inputAge = 0;
+        frame(v, s, 6);
         assert(!visible());
+        v.inputAge = 1e9;
+        v.typing = false;
+        wait(3.1);
+        assert(visible() == 1 && v.party.mask != first);
+        v.focused = true;
+        frame(v, s, 12);
+        assert(!visible() && !v.party.idle);
+        v.focused = false;
+        v.party.idle = 299.9;
+        v.movedAt = v.age - 300;
+        frame(v, s, 65);
+        assert(v.resting() && v.party.rest == 1 && visible() == 7);
+        v.pointer({8, 8});
+        frame(v, s, 12);
+        assert(!v.resting() && v.party.rest == 0 && !visible());
         v.typing = false;
         s.nearby = 0;
         s.dismissed = 127;
@@ -257,8 +284,84 @@ inline void playTests() {
         assert(v.breath < 0);
         s.ambientPlay = true;
         v.nextMove = v.age;
+        v.party.idle = 5;
+        frame(v, s, 1);
+        assert(!v.ambient.active && v.move < 0);
+        v.age = v.party.idle = 60;
+        v.yaw = v.turnGoal = 1;
+        v.goal = {1100., 400.};
+        v.pos = {320., 400.};
+        frame(v, s, 20);
+        assert(v.ambient.active && v.move < 0 && v.ambient.frame.lift > 0);
+        v.focused = true;
+        frame(v, s, 1);
+        assert(v.ambient.active && v.ambient.release > 0);
+        frame(v, s, 20);
+        assert(!v.ambient.active && v.ambient.frame.lift == 0);
+        v.focused = false;
+        v.age = v.party.idle = 65;
+        v.nextMove = v.age;
+        v.ambient.visits = 3;
         frame(v, s, 1);
         assert(v.move >= 0 && !s.today.plays);
+        v.typing = true;
+        frame(v, s, 10);
+        assert(v.ambient.muted && v.fade < .2);
+        frame(v, s, 80);
+        assert(!v.ambient.muted && v.move < 0);
+        assert(v.leap(true));
+        frame(v, s, 10);
+        assert(!v.ambient.muted && v.fade > .9);
+    }
+    for (int kind = 0; kind < 6; ++kind) {
+        State s;
+        Swim v;
+        v.setup({{0, 0, 1400, 880}});
+        s.kind = kind;
+        s.ambientPlay = true;
+        v.nextMove = 60;
+        v.age = v.party.idle = 60;
+        v.lastLane = 3;
+        v.goal = {1220., v.pos.y};
+        frame(v, s, int(ambientDuration(kind) * 10));
+        assert(v.ambient.active);
+        int x = v.body.x, y = v.body.y;
+        v.drop(false);
+        v.animate(s, {}, 1. / 60);
+        assert(v.food.visible && v.ambient.release > 0);
+        assert(std::hypot(v.body.x - x, v.body.y - y) < 4);
+        frame(v, s, 20);
+        assert(!v.ambient.active);
+    }
+    // Food lands behind the swimmer. Turn once, build speed and reach the bait mouth first.
+    for (int kind = 0; kind < 6; ++kind) {
+        for (int fps : {24, 60}) {
+            State s;
+            s.grow = true;
+            s.kind = s.active().species = kind;
+            s.active().form = 2;
+            s.active().xp = threshold(20);
+            s.today.counts.fresh[0] = 5000;
+            Swim v;
+            v.random.seed(123);
+            v.setup({{0, 0, 1280, 800}});
+            v.pos = {990., 590.};
+            v.goal = {1100., 570.};
+            v.yaw = v.turnGoal = 1;
+            v.dropAt(true, {120., 0.});
+            int turns = 0;
+            double peak = 0;
+            for (int i = 0; i < 6 * fps && !s.today.catches; ++i) {
+                double yaw = v.yaw, pitch = v.depth.angle;
+                v.animate(s, {}, 1. / fps);
+                turns += (v.yaw > .5) != (yaw > .5);
+                assert(std::abs(v.yaw - yaw) < 1.5 / fps);
+                assert(std::abs(v.depth.angle - pitch) < 2.5 / fps);
+                peak = std::max(peak, v.chaseDrive);
+            }
+            assert(turns == 1 && peak > .85 && v.chaseReach > .65);
+            assert(s.today.catches == 1 && !v.food.visible);
+        }
     }
     for (bool reverse : {false, true}) {
         State s;

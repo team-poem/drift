@@ -72,6 +72,7 @@ extension SwiftWhale {
       return
     }
     if manual && trick != 8 { reward { $0.play() } }
+    ambient.automaticSignature = 0
     game = action
     playStart = now()
     focus = 0
@@ -266,7 +267,7 @@ extension SwiftWhale {
     let fast =
       trick != 0 || swimmingPose.turning || abs(swimmingPose.slope) > 0.22 || game != 0 || holding
       || loveUntil > t || returnStart != 0 || abs(touch.angleSum) > 1
-    if fast != quick || needsHighCadence != highCadence {
+    if fast != quick || needsHighCadence != highCadence || restingCadence != resting {
       quick = fast
       setCadence(fast)
     }
@@ -336,18 +337,36 @@ extension SwiftWhale {
       target.x = limit(m.x, sea.minX + 20 * scale, sea.maxX - 20 * scale)
       target.y = limit(m.y, sea.minY + my, sea.maxY - my)
     }
-    if abs(target.x - p.x) > (route == nil ? mx : 2) { right = target.x > p.x }
-    let nose = swimmingPose.heading * (game == 3 ? 36 : kind >= 4 ? 46 : 43) * scale
-    if route == nil { target.x = limit(target.x - nose, sea.minX + mx, sea.maxX - mx) }
-    let dx = target.x - p.x
-    let dy = target.y - p.y
-    let top = game == 5 ? (dest == screenIndex ? Bait.approachSpeed : 545.0) : 640
+    let feeding = game == 5 && bait.isChasing && route == nil
     let heading = swimmingPose.heading
     let room = heading > 0 ? sea.maxX - p.x : p.x - sea.minX
-    let bend = tanh(dy / (60 * scale) + (sea.midY - p.y) / sea.height)
-    let v = chaseStroke(
-      pursuit.x, pursuit.y, dx, dy, heading, right ? 1 : -1, swimmingPose.bank,
-      room - mx, bend, scale, top, game == 5 ? smooth(age / 0.48) : 1, dt)
+    let nose = heading * (game == 3 ? 36 : kind >= 4 ? 46 : 43) * scale
+    if feeding {
+      let side = feedingSide(&bait.run, Int32(kind), scale, right ? 1 : -1,
+                             target.x - p.x, target.y - p.y, room - mx)
+      right = side > 0
+    } else if abs(target.x - p.x) > (route == nil ? mx : 2) {
+      right = target.x > p.x
+    }
+    if route == nil {
+      let jaw = feedingJaw(Int32(kind), scale, heading, heading * swimmingPose.inclination)
+      let eat = feeding || game == 6
+      target.x = limit(target.x - (eat ? jaw.x : nose), sea.minX + mx, sea.maxX - mx)
+      if eat { target.y = limit(target.y - jaw.y, sea.minY + my, sea.maxY - my) }
+    }
+    let dx = target.x - p.x
+    let dy = target.y - p.y
+    let v: ChaseVelocity
+    if feeding {
+      v = feedingVelocity(bait.run, Int32(kind), phase, age, pursuit.x, pursuit.y, dx, dy,
+                          heading, swimmingPose.bank, room - mx, scale, dt)
+    } else {
+      let top = game == 5 ? (dest == screenIndex ? Bait.approachSpeed : 545.0) : 640
+      let bend = tanh(dy / (60 * scale) + (sea.midY - p.y) / sea.height)
+      v = chaseStroke(
+        pursuit.x, pursuit.y, dx, dy, heading, right ? 1 : -1, swimmingPose.bank,
+        room - mx, bend, scale, top, game == 5 ? smooth(age / 0.48) : 1, dt)
+    }
     pursuit = CGPoint(x: v.x, y: v.y)
     p.x += v.x * dt
     p.y += v.y * dt

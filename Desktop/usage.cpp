@@ -810,6 +810,7 @@ struct Usage::Impl {
     std::array<std::shared_ptr<Reader>, SourceCount> readers;
     Tokens pending;
     Limits reports{};
+    std::array<std::int64_t, brandCount> lastRead{};
     fs::file_time_type lastDirectory{};
     std::array<LinkState, SourceCount> states{};
     std::thread worker;
@@ -865,6 +866,8 @@ struct Usage::Impl {
                                 lastDirectory = stamp;
                                 std::copy(extra.begin() + SourceCount, extra.end(),
                                           reports.begin() + SourceCount);
+                                for (int k = SourceCount; k < brandCount; ++k)
+                                    if (extra[k].recorded) lastRead[k] = extra[k].recorded;
                             }
                         }
                     }
@@ -874,6 +877,7 @@ struct Usage::Impl {
                 lock.lock();
                 if (current[i] == readers[i]) {
                     reports[i] = current[i]->report;
+                    if (reports[i].recorded) lastRead[i] = reports[i].recorded;
                     states[i] = current[i]->state;
                     pending.fresh[i] += delta.fresh;
                     pending.cached[i] += delta.cached;
@@ -908,9 +912,11 @@ void Usage::enable(unsigned mask) {
     for (unsigned i = 0; i < SourceCount; ++i) {
         if (!((mask ^ p->mask) & (1u << i))) continue;
         p->reports[i] = {};
+        p->lastRead[i] = 0;
         if (i == Other) {
             p->lastDirectory = {};
             std::fill(p->reports.begin() + SourceCount, p->reports.end(), LimitReport{});
+            std::fill(p->lastRead.begin() + SourceCount, p->lastRead.end(), 0);
         }
         auto &reader = p->readers[i];
         p->states[i] = (mask & (1u << i)) ? LinkState::Checking : LinkState::Off;
@@ -943,7 +949,7 @@ void Usage::refreshLimits() {
 }
 std::int64_t Usage::lastLimit(unsigned index) const {
     std::lock_guard<std::mutex> lock(p->mutex);
-    return p->reports.at(index).recorded;
+    return p->lastRead.at(index);
 }
 Limits Usage::limits() const {
     std::lock_guard<std::mutex> lock(p->mutex);

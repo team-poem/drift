@@ -16,6 +16,7 @@ final class Bait {
   var pending: Drop?, scheduled: Drop?
   var nextDrop = 0.0, origin = CGPoint.zero, destination = CGPoint.zero, point = CGPoint.zero
   var biteTime = -100.0, spawnTime = 0.0, phase = 0.0
+  var run = FeedingRun()
   var chaseLimit = 14.0
   var isChasing = false, automatic = false
   var color = 0xffc95c, display = 0, lastDirection = 1.0
@@ -137,7 +138,7 @@ extension SwiftWhale {
       bait.pending = nil
       return
     }
-    guard t >= bait.nextDrop && idleForPlay && !pendingShow else { return }
+    guard party.idle < 300 && ambient.active == 0 && t >= bait.nextDrop && idleForPlay && !pendingShow else { return }
     bait.pending = nil
     bait.nextDrop = t + 45
     startDrop(source: drop.source)
@@ -165,14 +166,23 @@ extension SwiftWhale {
   func ambientPlay(_ t: Double) {
     if bait.pending != nil { checkFood(t) }
     guard t >= nextIdlePlay && swimming && prefs.bool(forKey: "ambientPlay") else { return }
-    guard idleForPlay, !pendingShow, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    guard ambientDue(&ambient, party.idle) != 0, idleForPlay, !pendingShow,
+      gateStage != 2, returnStart == 0, attenuation > 0.95,
+      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     else {
       nextIdlePlay = t + 3
       return
     }
-    turnSign = 1
-    trigger(4, manual: false)
-    nextIdlePlay = t + Double.random(in: 100...180)
+    var side = positionNow.y < sea.midY ? 1.0 : -1.0
+    if kind == 3, let friend = guideSwimmers.first {
+      side = friend.frame.midY > positionNow.y ? 1 : -1
+    }
+    if ambientBegin(&ambient, Int32(kind), side, party.mask) != 0 {
+      turnSign = 1
+      trigger(4, manual: false)
+      ambient.automaticSignature = 1
+    }
+    nextIdlePlay = t + Double.random(in: 78...110)
   }
   func cancelPlay() {
     if game != 0 || trick != 0 {
@@ -191,6 +201,7 @@ extension SwiftWhale {
     playStart = t
     focus = 0
     diving = 0
+    bait.run = FeedingRun()
     bait.isChasing = true
     bait.automatic = source != nil
     bait.biteTime = -100
@@ -229,7 +240,7 @@ extension SwiftWhale {
       screenIndex == bait.display
       ? hypot(bait.destination.x - p.x, bait.destination.y - p.y)
       : hypot(sea.width, sea.height)
-    bait.chaseLimit = max(14, elapsed + distance / Bait.approachSpeed + 4)
+    bait.chaseLimit = max(14, elapsed + distance / (feedingSpeed(Int32(kind)) * 0.92) + 5)
   }
   func startChase() {
     pursuit = CGPoint(x: speed * swimmingPose.heading, y: speed * sin(swimmingPose.inclination))
@@ -294,7 +305,7 @@ extension SwiftWhale {
     bait.makeRing(bait.gate.inside != 0 || bait.gate.combo > 0)
     bait.draw(at: bait.point, time: quietPod ? 0 : elapsed, fade: 1)
   }
-  func preyStep(_ t: Double, elapsed: Double) {
+  func preyStep(_ t: Double, elapsed: Double, dt: Double = 0) {
     let u = limit(elapsed / 1.65, 0, 1)
     var alpha = smooth(elapsed / 0.18)
     if game == 5 {
@@ -311,18 +322,30 @@ extension SwiftWhale {
     let bob = game == 6 ? 1 : smooth(drift / 0.32)
     bait.point.x += 14 * bob * sin(drift * 1.6)
     bait.point.y += 6 * bob * sin(drift * 3)
+    if game == 5 && screenIndex == bait.display && chaseLink == nil {
+      let jaw = mouth(positionNow)
+      let dx = jaw.x - bait.point.x, dy = jaw.y - bait.point.y
+      let draw = feedingDraw(&bait.run, dx, dy, pitch, scale, elapsed, swimmingPose.bank, dt)
+      bait.point.x += draw.x
+      bait.point.y += draw.y
+    }
     bait.draw(at: bait.point, time: elapsed, fade: alpha)
   }
   func mouth(_ p: CGPoint) -> CGPoint {
+    if game == 5 || game == 6 {
+      let jaw = feedingJaw(Int32(kind), scale, swimmingPose.heading, pitch)
+      return CGPoint(x: p.x + jaw.x, y: p.y + jaw.y)
+    }
     let half = (kind >= 4 ? 46.0 : 43.0) * scale * swimmingPose.heading
     return CGPoint(x: p.x + half * cos(pitch), y: p.y + half * sin(pitch) - 3 * scale)
   }
   func catchPrey(_ p: CGPoint, time t: Double, elapsed: Double) {
     let m = mouth(p)
     let caught =
-      chaseLink == nil && hypot(m.x - bait.point.x, m.y - bait.point.y) < max(17, 20 * scale)
+      screenIndex == bait.display && chaseLink == nil && swimmingPose.bank < 0.35
+      && hypot(m.x - bait.point.x, m.y - bait.point.y) < (game == 5 ? 6 : 10)
     if game == 5 {
-      if caught && elapsed > 1.1 && bait.biteTime < 0 {
+      if caught && elapsed > 0.24 && bait.biteTime < 0 {
         let automatic = bait.automatic
         bait.biteTime = t
         bait.clear()

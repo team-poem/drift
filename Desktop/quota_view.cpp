@@ -20,7 +20,7 @@ string script, result;
 int source;
 bool accept(const string &raw) {
     if (raw.size() > 512 || raw.find_first_not_of("0123456789[], -") != string::npos ||
-        !parseQuota(source, raw).report.recorded)
+        (webIssue(raw) == QuotaIssue::None && !parseQuota(source, raw).report.recorded))
         return false;
     result = raw;
     return true;
@@ -224,11 +224,12 @@ int quotaView(const std::vector<string> &args, const path &folder) try {
 #ifndef _WIN32
     std::filesystem::permissions(profile, std::filesystem::perms::owner_all);
 #endif
-    script = "(()=>{const source=" + args[1] +
+    const bool login = args[2] == "login";
+    script = "(()=>{const source=" + args[1] + ", interactive=" + (login ? "true" : "false") +
              ";return "
 #include "quota_script.inc"
              ";})()";
-    launch(profile, args[2] == "login");
+    launch(profile, login);
     if (result.empty()) return 1;
 #ifdef _WIN32
     DWORD n;

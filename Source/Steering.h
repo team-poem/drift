@@ -1,5 +1,6 @@
 #pragma once
 #include <math.h>
+#include <stdint.h>
 
 typedef struct { double x, y; } ChaseVelocity;
 
@@ -99,28 +100,226 @@ static inline TailBeat tailBeat(int kind, double u) {
     return beat;
 }
 
-// Negative means no escort. Slots 0...6 follow discovery order, 7 is a calf.
-// Count only visible time and change swimmers after fading out the old one.
-typedef struct { int slot; double opacity, seconds; } Escort;
-static inline Escort updateEscort(Escort old, int mask, int quiet, int canChange, double dt) {
-    int slot = old.slot;
-    int valid = slot >= 0 && slot <= 7 && (mask & (1 << slot));
-    int rotate = canChange && old.seconds >= 90 && (mask & (mask - 1));
-    if ((!valid || rotate) && old.opacity <= 0) {
-        old.slot = -1;
-        old.seconds = 0;
-        for (int i = 1; i <= 8; ++i) {
-            int next = (slot + i) & 7;
-            if (mask & (1 << next)) { old.slot = next; break; }
-        }
-        valid = old.slot >= 0;
-        rotate = 0;
+// Coordinates here are relative to the body, with positive Y towards the surface.
+// Rotate the jaw as well as the snout. Long heads need noticeably different offsets.
+static inline ChaseVelocity feedingJaw(int kind, double scale, double heading, double pitch) {
+    static const double length[] = {49, 49, 45, 50, 47, 51};
+    static const double drop[] = {5, 5, 7, 3, 5, 6};
+    double x = length[kind] * heading * scale, y = -drop[kind] * scale;
+    ChaseVelocity jaw = {x * cos(pitch) - y * sin(pitch), x * sin(pitch) + y * cos(pitch)};
+    return jaw;
+}
+
+typedef struct { double side, draw; int passing; } FeedingRun;
+
+// Pick one side of the landing point. When the fish is straight above the
+// back, swim under it first and come around in a single bank. A fish already
+// at the lips only calls for a small correction, even if it drifts behind.
+static inline double feedingSide(FeedingRun *run, int kind, double scale, double direction,
+                                 double dx, double rise, double room) {
+    double snout = feedingJaw(kind, scale, 1, 0).x;
+    double approach = snout + fmin(48 * scale, .38 * fabs(rise));
+    if (!run->side) {
+        double ahead = direction * dx;
+        int close = fabs(rise) < 68 * scale && ahead >= snout - 26 * scale;
+        int pass = !close && ahead < approach && ahead > -approach;
+        run->passing = pass && room > ahead + approach + 18 * scale;
+        run->side = (run->passing || close) ? direction : (dx > 0 ? 1 : -1);
     }
-    if (quiet && valid && !rotate) {
-        old.opacity = fmin(1, old.opacity + dt / .85);
-        if (old.opacity >= 1 && canChange) old.seconds += dt;
+    if (run->passing && (dx * run->side <= -approach || room < 18 * scale)) {
+        run->passing = 0;
+        run->side *= -1;
+    }
+    return run->side;
+}
+
+static inline double feedingSpeed(int kind) {
+    static const double sprint[] = {356, 385, 334, 366, 385, 320};
+    return sprint[kind];
+}
+
+static inline ChaseVelocity feedingVelocity(FeedingRun run, int kind, double phase, double age,
+                                            double vx, double vy, double dx, double dy,
+                                            double heading, double bank, double room, double scale,
+                                            double dt) {
+    static const double launch[] = {.53, .42, .61, .45, .40, .65};
+    static const double pulse[] = {.076, .103, .083, .063, .045, .052};
+    double ramp = waterEase(age / launch[kind]);
+    double top = feedingSpeed(kind);
+    double gap = hypot(dx, dy);
+    // Powerful fluke strokes or alternating lateral sweeps, fading into a glide.
+    double beat = cos(kind < 4 ? phase - .28 : 2 * phase - .4);
+    top *= 1 - pulse[kind] * (.5 - .5 * beat) * waterEase(gap / 130);
+    if (run.passing) {
+        dx = run.side * fmin(88 * scale, fmax(0, room));
+        dy *= .48;
     } else {
-        old.opacity = fmax(0, old.opacity - dt / (rotate ? .75 : .24));
+        // Keep a little room for the last stroke while the meal descends.
+        double wait = 1 - waterEase((age - 1.02) / .58);
+        double ahead = dx * run.side;
+        double cushion = wait * fmin(25 * scale, fmax(0, ahead) * .72);
+        dx -= run.side * cushion;
+        double settle = waterEase((gap / scale - 8) / 52);
+        dy *= 1 - .70 * wait * (1 - settle);
+        // At very short range the current draws the fish the rest of the way.
+        // Don't reverse the whole animal to follow a few pixels of drift.
+        double back = fmin(0, dx * run.side);
+        dx -= run.side * back * (1 - waterEase((-back / scale - 17) / 18));
     }
-    return old;
+    double bend = tanh(dy / (54 * scale));
+    ChaseVelocity v = chaseStroke(vx, vy, dx, dy, heading, run.side, bank, room, bend,
+                                  scale, top, ramp, dt);
+    // A new target can arrive mid-stroke, e.g. on entering another display.
+    // Limit changes to the travel angle until the fins have turned the body.
+    // While banking, yaw itself owns the sign and speed of the turn.
+    if (heading * run.side > .92 && vx * run.side > 0 && v.x * run.side >= 0) {
+        double from = atan2(vy, fabs(vx));
+        double turn = atan2(v.y, fabs(v.x)) - from;
+        double limit = 4.4 * dt;
+        if (fabs(turn) > limit) {
+            double tangent = from + copysign(limit, turn);
+            double speed = fmin(hypot(v.x, v.y), hypot(vx, vy) + 950 * dt);
+            v.x = run.side * cos(tangent) * speed;
+            v.y = sin(tangent) * speed;
+        }
+    }
+    return v;
+}
+
+// Fit the tangent to the swimmer's speed. As the nose reaches the food,
+// a small Y error must not rotate the whole body onto a vertical tangent.
+static inline double feedingPitch(double vx, double riseSpeed) {
+    return .78 * tanh(1.25 * atan2(riseSpeed, hypot(vx, 145)));
+}
+
+// The last few pixels flow along the jaw. Remove crosswise error first so
+// a meal coming from above clears the forehead before it reaches the lips.
+static inline ChaseVelocity feedingDraw(FeedingRun *run, double x, double y, double pitch,
+                                       double scale, double age, double bank, double dt) {
+    double near = waterEase((46 * scale + 8 - hypot(x, y)) / (21 * scale + 4));
+    double pull = near * waterEase((age - 1.35) / .31) * (1 - waterEase(bank / .44));
+    run->draw += (pull - run->draw) * (1 - exp(-dt * 12));
+    double t = run->draw;
+    double nx = -sin(pitch), ny = cos(pitch);
+    double cross = (x * nx + y * ny) * (1 - t) * t * (2 - t);
+    ChaseVelocity offset = {x * t + nx * cross, y * t + ny * cross};
+    return offset;
+}
+
+static inline double feedingEffort(double previous, double speed, int kind, double dt) {
+    double target = waterEase(speed / (.90 * feedingSpeed(kind)));
+    double result = previous + (target - previous) * (1 - exp(-dt * (target > previous ? 8 : 5)));
+    return result < .001 ? 0 : result;
+}
+
+static inline double feedingReach(double previous, double distance, double scale, double dt) {
+    double target = waterEase((78 * scale + 8 - distance) / (64 * scale));
+    double result = previous + (target - previous) * (1 - exp(-dt * 15));
+    return result < .001 ? 0 : result;
+}
+
+// Slots follow field guide order. Slot seven is reserved for another whale.
+// Keep one clock for the whole group, and a separate fade for each arrival.
+typedef struct {
+    double idle, rest, slowTime, alpha[8];
+    unsigned seed;
+    int mask, invited, first, order[7];
+} SwimParty;
+
+static inline void partyClock(SwimParty *p, double inputAge, int blocked, double dt) {
+    // Never count time spent asleep, viewing a panel or in a focus session.
+    p->idle = blocked ? 0 : fmin(inputAge, p->idle + dt);
+    if (p->idle < 3) p->invited = 0;
+    p->rest = p->idle >= 300 ? fmin(1, p->rest + dt / 3) : fmax(0, p->rest - dt / .55);
+    p->slowTime += dt * .82 * waterEase(p->rest);
+}
+
+static inline void partyOrder(SwimParty *p, int invited) {
+    int n = 0;
+    for (int i = 0; i < 7; ++i)
+        if (invited & (1 << i)) p->order[n++] = i;
+    // Shuffle once per break. Avoid opening consecutive visits with the same friend.
+    for (int i = n - 1; i > 0; --i) {
+        p->seed = 1664525u * p->seed + 1013904223u;
+        int j = (int)((p->seed >> 8) % (unsigned)(i + 1));
+        int tmp = p->order[i]; p->order[i] = p->order[j]; p->order[j] = tmp;
+    }
+    if (n > 1 && p->order[0] + 1 == p->first) {
+        int tmp = p->order[0]; p->order[0] = p->order[1]; p->order[1] = tmp;
+    }
+    p->first = n ? p->order[0] + 1 : 0;
+    p->invited = invited;
+}
+
+static inline void partyGather(SwimParty *p, int invited, int clear, int duet, double dt) {
+    static const double join[] = {3, 10, 20, 40, 40.23, 40.46, 40.69};
+    int target = 0;
+    if (duet) target = 128;
+    else if (clear && p->idle >= 3) {
+        if (invited & 128) target = 128;
+        else if (invited) {
+            if (p->invited != invited) partyOrder(p, invited);
+            int left = invited;
+            for (int i = 0; left && i < 7 && p->idle >= join[i]; ++i) {
+                int bit = 1 << p->order[i];
+                target |= bit;
+                left &= ~bit;
+            }
+        }
+    }
+    p->mask = 0;
+    for (int i = 0; i < 8; ++i) {
+        int bit = 1 << i;
+        double a = p->alpha[i];
+        a = target & bit ? fmin(1, a + dt / .92) : fmax(0, a - dt / .24);
+        p->alpha[i] = a;
+        if (a > 0) p->mask |= bit;
+    }
+}
+static inline double partyOpacity(const SwimParty *p, int slot) {
+    return waterEase(p->alpha[slot]);
+}
+
+// Offsets are in the whale's local frame. The leader supplies all translation,
+// even during a chase. Friends bank outward, then return along a shorter arc.
+typedef struct { double arc, reach, tilt; } SocialStroke;
+static inline SocialStroke partyStroke(const SwimParty *p, int slot, double t, double heading,
+                                       double outside, double slap, double catchAge, double play) {
+    double arrival = 1 - partyOpacity(p, slot);
+    double side = slot % 2 ? 1 : -1;
+    double arc = side * .26 * arrival, reach = .21 * arrival, tilt = -.16 * arrival;
+    double sway = .11 * sin(t * .22 + 2.7 * slot);
+    arc += sway + .27 * outside;
+    reach += .09 * outside + .055 * cos(t * .32 + slot);
+    // A clownfish crosses below the ray, then the pair opens out again.
+    if (slot == 0 || slot == 2) {
+        double pass = .5 + .5 * cos(t * .58);
+        arc += (slot == 0 ? -1.04 : .51) * pass;
+        reach += (slot == 0 ? -.14 : .38) * sin(3.141592653589793 * pass);
+    }
+    // A fluke strike scatters the group away from the tail. After a bite,
+    // attention travels from the first fish towards the rest of the school.
+    double u = catchAge - slot * .068;
+    double interest = waterEase(u / .48) * waterEase((2.15 - u) / 1.15);
+    arc += side * (.23 * slap + .15 * play) + .17 * interest * heading;
+    reach += .24 * slap - .15 * interest - .12 * play;
+    tilt += side * (.22 * slap - .16 * interest) + .16 * play;
+    double strength = 1 - .78 * waterEase(p->rest);
+    SocialStroke result = {arc * strength, reach * strength, tilt * strength};
+    return result;
+}
+
+// Two small bubbles every 18 seconds. Draw after hit testing so both
+// desktop overlays continue to pass clicks through the transparent water.
+static inline void restingBubbles(uint32_t *pixels, double idle) {
+    double age = fmod(idle - 300, 18);
+    for (int i = 0; i < 2; ++i) {
+        double u = (age - .38 * i) / 2.4;
+        if (u < 0 || u >= 1) continue;
+        int x = 9 + 3 * i + (int)round(2 * sin(6 * u));
+        int y = 28 - (int)round(25 * u);
+        pixels[y * 112 + x] = 0xff84cadd;
+        pixels[y * 112 + x + 1] = 0xffd9ffff;
+        if (!i) pixels[(y + 1) * 112 + x] = 0xff5dacc8;
+    }
 }

@@ -11,6 +11,7 @@
       stream.record(
         before: 79, after: 81, source: "Claude Code", tokens: 790, bonus: false, time: 1.1)
       let regular = stream.visible(at: 1.2)!
+      precondition(!regular.leveledUp && regular.size.height == 9)
       precondition(regular.amount == 3 && regular.tokens == 1200 && regular.source == "AI tools")
       precondition(regular.progress(at: 1).current == 21 && regular.progress(at: 2.2).current == 24)
       precondition(regular.opacity(at: 1) == 0 && regular.opacity(at: 1.3) == 1)
@@ -18,6 +19,7 @@
       stream.record(before: 81, after: 93, source: "Catch", tokens: 0, bonus: true, time: 3)
       let bonus = stream.visible(at: 3.2)!
       precondition(bonus.bonus && bonus.amount == 12 && bonus.progress(at: 3).level == 3)
+      precondition(bonus.leveledUp && bonus.size.height > regular.size.height)
       let result = bonus.progress(at: 4.2)
       precondition(result.level == 4 && result.current == 0 && result.goal == 41)
       for x in [0, 420, 900] {
@@ -167,6 +169,11 @@
         start = now() - 3 - Double(i) / 30
         if bait.biteTime > 0 { bait.biteTime -= 1.0 / 30 }
         bait.spawnTime -= 1.0 / 30
+        // Test the idle desktop independently of input on the test host.
+        keyAt = now()
+        lastInput = keyAt - 4
+        inputIdle = true
+        lastPointer = nil
         frame(nil)
         let delta = hypot(positionNow.x - old.x, positionNow.y - old.y)
         highestStep = max(highestStep, delta)
@@ -232,6 +239,9 @@
             let award = rewards.visible(at: now())!
             precondition(award.bonus && award.amount == expected)
             precondition(status.button!.title.contains("+\(expected) bonus XP"))
+            inputIdle = false
+            frame(nil)
+            precondition((panel?.contentView as? Surface)?.award.contents == nil)
             if id == 1 || id == 5 {
               grab(3, "tokens-\(id + 1)", true)
               grab(1, "level-\(id + 1)", true)

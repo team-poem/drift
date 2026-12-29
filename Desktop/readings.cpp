@@ -4,6 +4,25 @@
 namespace drift {
 using std::string;
 using std::to_string;
+string App::Impl::quotaNotice(int source) const {
+    if (sync.busy(source)) return t("Checking…", "확인 중");
+    switch (sync.issue(source)) {
+    case QuotaIssue::MissingCLI: return t("CLI not found", "CLI 없음");
+    case QuotaIssue::MissingKey: return t("API key missing", "API 키 없음");
+    case QuotaIssue::SignIn: return t("Sign in again", "다시 로그인");
+    case QuotaIssue::Denied: return t("Access denied", "접근 권한 없음");
+    case QuotaIssue::Throttled: return t("Too many requests", "요청 횟수 초과");
+    case QuotaIssue::Timeout: return t("Timed out", "응답 시간 초과");
+    case QuotaIssue::Network: return t("Connection failed", "연결 실패");
+    case QuotaIssue::Workspace: return t("Choose workspace", "워크스페이스 선택");
+    case QuotaIssue::Unreported: return t("No limit reported", "한도 정보 없음");
+    case QuotaIssue::None: break;
+    }
+    if (sync.recorded(source)) return t("Expired · refresh", "만료됨 · 새로고침");
+    if (source == CodexCLI) return t("Check CLI login", "CLI 로그인 확인");
+    if (source == 2) return t("Check API key", "API 키 확인");
+    return t("Check login or plan", "로그인·요금제 확인");
+}
 string App::Impl::periodLabel(int m) const {
     if (m < 0) {
         switch (m) {

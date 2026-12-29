@@ -380,6 +380,24 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
     for (int x = mx; x <= endX; x++) {
         double u = (x - mx) / (double)(endX - mx);
         int y = round(32 - rise + (spotted ? .65 : 1.10) * sin(u * M_PI) - .5 * u * side);
+        // The white shark hinges its jaw below the snout. A whale
+        // shark keeps a broad opening almost to the corner of its mouth.
+        int gap = round(swim.gape * (spotted ? 8 * (1 - u * u * u) : 7 * (1 - u * u)));
+        if (gap > 0 && bottoms[x] > tops[x]) {
+            int lip = y - (gap + 2) / 4;
+            int chin = fmax(lip + gap + 2, bottoms[x] + (gap + 1) / 3);
+            for (int j = lip; j <= chin; ++j) {
+                Pixel c = j == chin ? ink : j >= chin - 2 ? shadow : belly;
+                if (j <= lip + gap) {
+                    c = j == lip || j == lip + gap ? ink : 0x251f32;
+                    if (gap > 3 && j == lip + gap - 1) c = spotted ? 0x895463 : 0xb94d67;
+                    if (!spotted && gap >= 4 && ((x - mx) % 3 == 1 || j == lip + 1)
+                        && j > lip && j <= lip + 2) c = 0xfcf9e7;
+                }
+                dot(a, x, j, c);
+            }
+            continue;
+        }
         dot(a, x, y, ink);
         dot(a, x, y + 1, spotted ? 0xbec7ad : 0xffffff);
         if (spotted) {

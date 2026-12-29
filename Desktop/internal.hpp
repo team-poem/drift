@@ -5,6 +5,8 @@
 #include "sync.hpp"
 #include "pixels.h"
 #include "../Source/Steering.h"
+#include "../Source/Ambient.h"
+#include "../Source/FeedingStroke.h"
 #include "play.hpp"
 #include <array>
 #include <string>
@@ -30,7 +32,7 @@ void blit(Image &dst, const Color *src, int w, int h, int x, int y, double scale
           bool flip = false, Surface *target = nullptr, const uint8_t *mask = nullptr);
 void meal(Image &im, int region);
 void ocean(Image &im, int height, int region);
-void notice(Image &im, int xp, double percent, bool extra);
+void notice(Image &im, int levelUp, double percent, bool extra);
 std::string compact(double value);
 std::string compactTokens(std::uint64_t count);
 std::string rate(double bytes);
@@ -58,6 +60,8 @@ enum class Page {
     Bridge,
     Quick,
     About,
+    Advanced,
+    MoreGames,
 #include "growth_pages.inc"
 };
 enum Action {
@@ -118,6 +122,8 @@ enum Action {
     Bridge,
     Quick,
     About,
+    Advanced,
+    MoreGames,
     Focus50,
     FishHunt,
     Hearts,
@@ -223,6 +229,8 @@ struct Swim {
     std::mt19937 random{std::random_device{}()};
     bool crossing = false;
     double age = 0, phase = 0, yaw = 1, pitch = 0, load = 0, velocity = 34, hold = 0;
+    FeedingRun mealRun{};
+    double chaseDrive = 0, chaseReach = 0;
     double bubbleUntil = 0;
     double move = -1, foodTime = -1, foodX = 0, foodY = 0, rest = 0;
     bool big = false, bonus = false, queued = false, autoQueued = false;
@@ -259,10 +267,13 @@ struct Swim {
     Point cursor, orbit, lastHeart, origin, landing;
     std::optional<Point> manualAt, automaticAt, activeAt;
     bool hasCursor = false, pressed = false, nearbyLife = false;
-    Escort escort{-1,0,0};
+    SwimParty party{};
+    double inputAge = 1e9;
+    bool resting() const { return party.idle >= 300 && !game && move < 0 && foodTime < 0 && !trick; }
     DepthStroke depth{};
     double movedAt = -100, look = 0, hover = 0, love = 0, keyTime = 0, fade = 1;
-    double trickTime = 0, spark = 0, breath = -1, nextMove = 120, spin = 1;
+    double trickTime = 0, spark = 0, breath = -1, nextMove = 60, spin = 1;
+    AmbientCycle ambient{};
     unsigned queuedSource = 0, activeSource = 0;
     double autoExpiry = 0, activeExpiry = 0, chaseLimit = 0, preyAge = 0;
     double previewTime = 0, sleeping = 0, scale = 1;
@@ -310,6 +321,7 @@ struct App::Impl {
     bool syncMenu = false;
     int limitPage = 0, pinPage = 0;
     Limits limits() const;
+    std::string quotaNotice(int source) const;
     const Tokens &displayCounts() const {return s.grow ? s.today.counts : pulse.session;}
     int logo(int i, const Limits &data) const {
         return i == 1 && s.sharedIcon && data[1].shared ? 7 : i;
@@ -325,6 +337,7 @@ struct App::Impl {
     Page fromSources = Page::Settings, fromTokens = Page::Home, fromHelp = Page::Play;
     bool pinPicker = false, showLimits = false, colors = false;
     Page fromShop = Page::Profile;
+    Page fromFriends = Page::Map;
     std::vector<int> ranked(const Limits &) const;
     std::string periodLabel(int minutes) const;
     std::string shortTool(int) const;

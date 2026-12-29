@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <charconv>
+#include <cctype>
 #include <thread>
 #include "sync.hpp"
 #include "drift_version.h"
@@ -20,9 +23,20 @@ using std::string;
 using Json = nlohmann::json;
 std::int64_t quotaTime(const string &);
 string deepBalance();
+// Only fixed error markers cross the helper pipe, never a provider's response text.
+QuotaIssue webIssue(const string &raw) {
+    if (raw == "[-401]") return QuotaIssue::SignIn;
+    if (raw == "[-403]") return QuotaIssue::Denied;
+    if (raw == "[-409]") return QuotaIssue::Workspace;
+    if (raw == "[-429]") return QuotaIssue::Throttled;
+    if (raw == "[-502]") return QuotaIssue::Network;
+    if (raw == "[-204]") return QuotaIssue::Unreported;
+    return QuotaIssue::None;
+}
 Reading parseQuota(int i, const string &raw) try {
     auto j = Json::parse(raw);
     Reading r;
+    if (webSource(i) && (r.issue = webIssue(raw)) != QuotaIssue::None) return r;
     auto now = std::time(nullptr);
     int count = 0;
     auto add = [&](int period, double left, int64_t reset) {
@@ -33,6 +47,14 @@ Reading parseQuota(int i, const string &raw) try {
         }
     };
     if (i == CodexCLI) {
+        if (j["id"] == 2 && j["error"].is_object()) {
+            auto message = j["error"].value("message", "");
+            std::transform(message.begin(), message.end(), message.begin(),
+                           [](unsigned char c) { return std::tolower(c); });
+            for (auto pattern : {"not signed in", "not logged in", "authentication required", "requires login"})
+                if (message.find(pattern) != string::npos) r.issue = QuotaIssue::SignIn;
+            return r;
+        }
         if (j["id"] != 2 || !j["result"].is_object()) return {};
         auto &result = j["result"];
         auto &byId = result["rateLimitsByLimitId"];
@@ -92,9 +114,43 @@ Reading parseQuota(int i, const string &raw) try {
                 add(m, w.at(1).get<double>(), w.at(2).get<int64_t>());
         }
     }
+    if (!r.report.recorded) r.issue = QuotaIssue::Unreported;
     return r;
 } catch (...) {
     return {};
+}
+
+// A tray app started outside a shell may not inherit nvm/fnm's bin directory.
+// Only consider versioned installations below the user's known package roots.
+std::vector<fs::path> nodeVersions(const fs::path &base) {
+    using Version = std::array<int, 3>;
+    std::vector<std::pair<Version, fs::path>> choices;
+    std::error_code ec;
+    for (fs::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+        auto name = it->path().filename().u8string();
+        if (name.empty() || name.front() != 'v') continue;
+        const char *p = name.data() + 1, *limit = name.data() + name.size();
+        Version version{};
+        bool valid = true;
+        for (int n = 0; n < 3; ++n) {
+            auto result = std::from_chars(p, limit, version[n]);
+            p = result.ptr;
+            if (result.ec != std::errc() || version[n] < 0 ||
+                (n < 2 ? (p == limit || *p != '.') : p != limit)) {
+                valid = false;
+                break;
+            }
+            if (n < 2) ++p;
+        }
+        if (valid) choices.emplace_back(version, it->path());
+    }
+    std::sort(choices.rbegin(), choices.rend());
+    std::vector<fs::path> paths;
+    for (auto &item : choices) {
+        paths.push_back(item.second);
+        if (paths.size() == 24) break;
+    }
+    return paths;
 }
 
 namespace {
@@ -130,7 +186,7 @@ struct Protocol {
         }
     }
 };
-string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
+string run(int i, bool login, const Stop &cancel, QuotaIssue &issue) {
     bool codex = i == CodexCLI;
     Protocol rpc;
     string args = codex    ? "app-server"
@@ -141,6 +197,7 @@ string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
     string result;
     char buf[4096];
     auto active = [&] { return !*cancel && steady_clock::now() < deadline && result.size() <= 524288; };
+    bool failed = false;
 #ifdef _WIN32
     wchar_t path[32768];
     if (!GetModuleFileNameW(nullptr, path, 32768)) return {};
@@ -160,19 +217,28 @@ string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
         }
         cliEnv.push_back(0);
         std::vector<fs::path> choices{fs::path(home) / L".local/bin/codex.exe",
-                                      fs::path(home) / L".cargo/bin/codex.exe"};
-        if (auto local = _wgetenv(L"LOCALAPPDATA"))
+                                      fs::path(home) / L".cargo/bin/codex.exe",
+                                      fs::path(home) / L"scoop/shims/codex.exe"};
+        if (auto local = _wgetenv(L"LOCALAPPDATA"); local && fs::path(local).is_absolute())
             choices.emplace_back(fs::path(local) / L"Microsoft/WinGet/Links/codex.exe");
-        if (auto npm = _wgetenv(L"APPDATA")) {
-            auto scope = fs::path(npm) / L"npm/node_modules/@openai";
+        auto packages = [&](const fs::path &folder) {
+            auto scope = folder / L"node_modules/@openai";
             for (auto root : {scope, scope / L"codex/node_modules/@openai"})
                 for (auto name : {L"codex-win32-x64", L"codex"})
                     choices.push_back(root / name / L"vendor/x86_64-pc-windows-msvc/codex/codex.exe");
+        };
+        if (auto npm = _wgetenv(L"APPDATA"); npm && fs::path(npm).is_absolute()) {
+            packages(fs::path(npm) / L"npm");
+            for (auto &path : nodeVersions(fs::path(npm) / L"nvm")) packages(path);
+            for (auto &path : nodeVersions(fs::path(npm) / L"fnm/node-versions"))
+                packages(path / L"installation");
         }
+        if (auto local = _wgetenv(L"LOCALAPPDATA"); local && fs::path(local).is_absolute())
+            for (auto &path : nodeVersions(fs::path(local) / L"nvm")) packages(path);
         auto found = std::find_if(choices.begin(), choices.end(),
                                   [](auto &p) { return p.is_absolute() && fs::is_regular_file(p); });
         if (found == choices.end()) {
-            missingCLI = true;
+            issue = QuotaIssue::MissingCLI;
             return {};
         }
         exe = *found;
@@ -184,6 +250,10 @@ string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
             auto local = _wgetenv(L"LOCALAPPDATA");
             if (!local) return {};
             exe = fs::path(local) / (i ? L"Programs/Grok/grok.exe" : L"Programs/GitHub CLI/gh.exe");
+        }
+        if (!fs::is_regular_file(exe)) {
+            issue = QuotaIssue::MissingCLI;
+            return {};
         }
     }
     std::wstring cmd = L"\"" + exe.wstring() + L"\" " + std::wstring(args.begin(), args.end());
@@ -239,7 +309,7 @@ string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
     GetExitCodeProcess(child.hProcess, &code);
     CloseHandle(input);
     CloseHandle(child.hProcess);
-    if (!codex && code != 0) return {};
+    failed = !codex && code != 0;
 #else
     fs::path exe = "/proc/self/exe";
     if (codex || i < 2) {
@@ -249,6 +319,10 @@ string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
         for (auto base : {"/usr/local/bin/", "/snap/bin/", "/home/linuxbrew/.linuxbrew/bin/"})
             if (!fs::exists(exe)) exe = base + name;
         if (!fs::exists(exe) && home) exe = fs::path(home) / ".local/bin" / name;
+        if (!codex && access(exe.c_str(), X_OK) != 0) {
+            issue = QuotaIssue::MissingCLI;
+            return {};
+        }
     }
     auto home = std::getenv("HOME");
     std::vector<string> cliEnv;
@@ -256,13 +330,28 @@ string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
     if (codex) {
         if (!home || !fs::path(home).is_absolute()) return {};
         string paths = "/usr/local/bin:/usr/bin:/bin:/snap/bin:/home/linuxbrew/.linuxbrew/bin";
-        for (auto base : {".local/bin", ".npm-global/bin", ".volta/bin", ".cargo/bin"}) {
+        auto available = [](const fs::path &p) {
+            std::error_code ec;
+            return fs::is_regular_file(p, ec) && access(p.c_str(), X_OK) == 0;
+        };
+        for (auto base : {".local/bin", ".npm-global/bin", ".volta/bin", ".cargo/bin", ".bun/bin",
+                          ".local/share/pnpm"}) {
             auto dir = fs::path(home) / base;
-            if (!fs::exists(exe)) exe = dir / "codex";
-            paths += ":" + dir.string();
+            if (!available(exe)) exe = dir / "codex";
+            if (dir.string().find(':') == string::npos) paths += ":" + dir.string();
         }
-        if (access(exe.c_str(), X_OK) != 0) {
-            missingCLI = true;
+        for (string base : {".nvm/versions/node", ".local/share/fnm/node-versions"}) {
+            if (available(exe)) break;
+            for (auto &path : nodeVersions(fs::path(home) / base)) {
+                auto bin = path / (base == ".nvm/versions/node" ? "bin" : "installation/bin");
+                if (!available(bin / "codex") || bin.string().find(':') != string::npos) continue;
+                exe = bin / "codex";
+                paths = bin.string() + ":" + paths;
+                break;
+            }
+        }
+        if (!available(exe)) {
+            issue = QuotaIssue::MissingCLI;
             return {};
         }
         cliEnv = {string("HOME=") + home, "NO_COLOR=1", "PATH=" + paths};
@@ -340,9 +429,10 @@ string run(int i, bool login, const Stop &cancel, bool &missingCLI) {
         kill(pid, SIGKILL);
         waitpid(pid, &status, 0);
     }
-    if (!codex && (!WIFEXITED(status) || WEXITSTATUS(status))) return {};
+    failed = !codex && (!WIFEXITED(status) || WEXITSTATUS(status));
 #endif
-    return active() ? (codex ? rpc.response : result) : string{};
+    if (steady_clock::now() >= deadline) issue = QuotaIssue::Timeout;
+    return !failed && active() ? (codex ? rpc.response : result) : string{};
 }
 } // namespace
 Sync::~Sync() {
@@ -350,27 +440,26 @@ Sync::~Sync() {
         if (j.stop) *j.stop = true;
 }
 bool Sync::ok(int i) const {
-    auto &r = jobs[i].data;
+    auto &r = jobs[i].history.data;
     auto now = std::time(nullptr);
-    if (now - r.report.recorded >= 3600) return false;
+    if (now - r.report.recorded >= 3600 || r.report.recorded > now + 60) return false;
     if (!r.balance.empty()) return true;
     for (auto w : r.report.windows)
         if (w.reset > now) return true;
     return false;
 }
 void Sync::merge(Limits &data) const {
-    constexpr int ids[] = {6, 9, 8, 3, 2, 10, 0, 1};
     for (int i = 0; i < SyncCount; i++) {
-        auto &dest = data[ids[i]];
+        auto &dest = data[syncBrand[i]];
         if (i == 2 || !ok(i)) continue;
         if (dest.windows[0].minutes && (i < ClaudeWeb || dest.recorded >= recorded(i))) continue;
         dest = {};
-        dest.shared = jobs[i].data.report.shared;
+        dest.shared = jobs[i].history.data.report.shared;
         dest.synced = recorded(i);
         // A scheduled refresh is not user activity. ok() checks the actual timestamp.
         dest.recorded = 0;
         int n = 0;
-        for (auto w : jobs[i].data.report.windows)
+        for (auto w : jobs[i].history.data.report.windows)
             if (w.reset > std::time(nullptr)) dest.windows[n++] = w;
     }
 }
@@ -381,9 +470,10 @@ void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
         if (toggle == (1 << i)) failed &= ~toggle;
         if (!enabled) {
             if (j.stop) *j.stop = true;
-            j.data = {};
+            j.history = {};
             j.next = {};
             j.login = false;
+            j.resumed = false;
             if (webSource(i) && toggle == (1 << i)) j.forget = true;
         } else if (toggle == (1 << i) && webSource(i))
             j.login = true;
@@ -391,10 +481,15 @@ void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
             if (j.task.wait_for(seconds(0)) != std::future_status::ready) continue;
             try {
                 auto result = j.task.get();
-                if (!*j.stop) j.data = result;
+                if (!*j.stop) j.history.receive(std::move(result));
             } catch (...) {
-                j.data = {};
+                j.history.receive({});
             }
+        }
+        if (j.resumed) {
+            // An ordinary check can finish while the network comes back.
+            if (!ok(i) || std::time(nullptr) - recorded(i) >= 30) j.next = {};
+            j.resumed = false;
         }
         if ((pending & (1 << i)) && !j.login) {
             pending &= ~(1 << i);
@@ -419,9 +514,10 @@ void Sync::poll(const fs::path &folder, int mask, bool force, int toggle) {
         j.stop = std::make_shared<std::atomic_bool>(false);
         try {
             j.task = std::async(std::launch::async, [i, login = j.login, stop = j.stop] {
-                bool missingCLI = false;
-                auto result = parseQuota(i, i == 2 ? deepBalance() : run(i, login, stop, missingCLI));
-                result.missingCLI = missingCLI;
+                QuotaIssue issue = QuotaIssue::None;
+                auto result = parseQuota(i, i == 2 ? deepBalance() : run(i, login, stop, issue));
+                if (i == 2 && !std::getenv("DEEPSEEK_API_KEY")) issue = QuotaIssue::MissingKey;
+                if (issue != QuotaIssue::None) result.issue = issue;
                 return result;
             });
         } catch (...) {

@@ -76,6 +76,7 @@ struct SchoolMove {
 // school bank through a turn without folding everyone onto one vertical line.
 struct GuideSwimmer {
   let id: Int
+  let slot: Int32
   private(set) var sprite: CGImage
   private(set) var frame = CGRect.zero
   private(set) var pitch = 0.0
@@ -113,6 +114,7 @@ struct GuideSwimmer {
 
   init(id: Int, at t: Double, pose: Swimming) {
     self.id = id
+    slot = Int32(Journey.discoveryOrder.firstIndex(of: id)!)
     yaw = pose.yaw
     lastHeading = pose.heading
     lastTime = t
@@ -136,9 +138,10 @@ struct GuideSwimmer {
     let angle = Double.pi * Swimming.sweep(yaw)
     let heading = -cos(angle)
     let bank = sin(angle)
-    let phase = t * gait.beat + Double(id)
+    let clock = t - whale.party.slowTime
+    let phase = clock * gait.beat + Double(id)
     let motion = whale.quietPod ? 0.0 : 1.0
-    let local = buddyPath(Int32(id), t + Double(id) * 2.3, phase)
+    let local = buddyPath(Int32(id), clock + Double(id) * 2.3, phase)
     let action = move.response(after: gait.lag * 0.48)
     let scale = limit(body.width * 0.25, 19, 32)
     let size = scale * gait.size
@@ -161,22 +164,17 @@ struct GuideSwimmer {
     wake += (surge - wake) * (reset ? 1 : 1 - exp(-dt / (gait.lag + 0.08)))
     bearing += 0.44 * heading + motion * (local.arc + action.arc * heading + 0.71 * lean)
     var reach = gait.radius + motion * (local.reach + action.spread)
-    // The clownfish cuts in underneath the ray, then falls back. The two
-    // arcs share a clock so they take different depths when they pass.
-    if !whale.quietPod && (id == 2 || id == 3) {
-      let pass = 0.5 + 0.5 * cos(t * 0.58)
-      bearing += (id == 3 ? -1.04 : 0.51) * pass
-      let opening = sin(.pi * pass)
-      reach += (id == 3 ? -0.14 : 0.38) * opening
-    }
-    bearing += motion * (0.24 * bank * outside + wake * 0.17 * sin(bearing) * heading)
-    reach += motion * (0.08 * bank * outside - 0.05 * wake)
+    let kick = move.motion == .slap ? pulseB(move.echo(after: gait.lag * 0.48), 0.46, 0.65, 0.97) : 0
+    let social = partyStroke(&whale.party, slot, clock, heading, bank * outside, kick,
+                             t - whale.bait.biteTime, whale.ambient.frame.play)
+    bearing += motion * (social.arc + wake * 0.17 * sin(bearing) * heading)
+    reach += motion * (social.reach - 0.05 * wake)
     let goal = CGPoint(
       x: rx * cos(bearing) * reach - 0.04 * body.width * heading,
       y: ry * sin(bearing) * reach + motion * bank * 0.12 * ry * sin(gait.bearing))
     let rise = reset ? 0 : tanh((goal.y - offset.y) / (0.22 * ry))
     localRise += (rise - localRise) * blend
-    let nod = (local.tilt + action.tilt + 0.24 * localRise) * heading + 0.83 * lean
+    let nod = (local.tilt + action.tilt + social.tilt + 0.24 * localRise) * heading + 0.83 * lean
     let tilt = id == 0 ? nod * 0.36 : nod
     pitch += (motion * (tilt + bank * pose.slip * 0.17) - pitch) * blend
     frame = CGRect(
@@ -185,7 +183,7 @@ struct GuideSwimmer {
 
     let turning = abs(heading - lastHeading) > 0.035
     if t >= nextBeat || turning || dt < 0 {
-      nextBeat = t + (whale.quietPod ? 0.20 : (abs(glide) > 0.08 || whale.game != 0 ? 0.015 : 0.032))
+      nextBeat = t + (whale.quietPod ? 0.20 : whale.resting ? 0.12 : (abs(glide) > 0.08 || whale.game != 0 ? 0.015 : 0.032))
       lastHeading = heading
       sprite = buddySprite(id, phase: phase + motion * (action.tilt + wake * 0.65), heading: heading)
     }

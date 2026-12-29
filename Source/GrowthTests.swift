@@ -96,10 +96,15 @@
       journey.select(0)
       partner = 1
       applyProfile()
-      inputIdle = true
-      keyAt = now()
-      last = keyAt - 0.033
-      frame(nil)
+      func idleFrame() {
+        inputIdle = true
+        keyAt = now()
+        lastInput = keyAt - 4
+        party.idle = 4
+        last = keyAt - 0.033
+        advance(at: keyAt, dt: 0.033, pointer: CGPoint(x: -10000, y: -10000))
+      }
+      idleFrame()
       precondition(companionImage != nil && partner == 1)
       let followerPhase = companionPhase
       updateBuddy(
@@ -111,10 +116,7 @@
       partner = -1
       journey.setCompanion(1)
       applyProfile()
-      inputIdle = true
-      keyAt = now()
-      last = keyAt - 0.033
-      frame(nil)
+      idleFrame()
       precondition(companionImage == nil && guideSwimmers.map(\.id) == [1])
       precondition(guideSwimmers[0].sprite.width == BuddyWidth)
       log.show(2)

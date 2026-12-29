@@ -293,6 +293,8 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
     double patchX = head - 2 * side;
     double patchWidth = 4 + 4 * side;
     double farWidth = patchWidth * betweenB(front, .82, 1);
+    static const double hinge[] = {28, 21, 30, 16};
+    static const double jawHeight[] = {8.5, 6.5, 6.0, 4.0};
     for (int col = 1; col < W - 1; col++) {
         WhaleColumn p = cols[col];
         if (p.half <= 0)
@@ -300,12 +302,25 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
         int top = round(p.cy - p.half), bottom = round(p.cy + p.half);
         if (top >= bottom)
             continue;
-        tops[col] = top;
-        bottoms[col] = bottom;
         double across = fmin(1, fabs(col - head) / radius);
         int x = round(p.rib * (1 - face) + (5 + across * 17) * face);
         int jaw = round((33 + .082 * (p.rib - 4) + p.flex) * (1 - face) +
                         (35 - 2 * across * across) * face);
+        // Use the section's original rib, not the screen column. The
+        // lower jaw follows the head through a bank and the beluga's nod.
+        int opening = 0, lip = 0;
+        if (swim.gape > 0 && p.rib < hinge[kind]) {
+            double u = (p.rib - 4) / (hinge[kind] - 4);
+            double lift = swim.gape * jawHeight[kind] * (1 - u * u);
+            if (kind == 2) lift *= easeB((p.rib - 6) / 5.);
+            opening = round(lift);
+            int upper = (opening + 2) / 4;
+            int edge = jaw - round(bank * p.half) - (kind == 3 ? 2 : 0);
+            lip = fmax(top + 1, fmin(bottom - 2, edge) - upper);
+            bottom += opening - upper;
+        }
+        tops[col] = top;
+        bottoms[col] = bottom;
         int sideShadow = round(3 * across * across * face);
         for (int y = top; y <= bottom; y++) {
             int d = y - top, h = bottom - y;
@@ -385,6 +400,15 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
                 c = art.ice;
             if (art.stage >= 4 && d == 2 && x < 38)
                 c = art.mark;
+            if (opening && y >= lip && y <= lip + opening) {
+                int rowInMouth = y - lip;
+                c = rowInMouth == 0 || rowInMouth == opening ? art.ink : 0x321f35;
+                if (opening >= 4 && rowInMouth == opening - 1) c = 0x9d5262;
+                if (!kind && rowInMouth > 0 && rowInMouth < opening / 2)
+                    c = x % 3 ? 0x907473 : 0xd9b99a;
+                if (kind == 1 && opening >= 4 && rowInMouth == 1 && x % 3 == 1)
+                    c = 0xf0eee0;
+            }
             if (!h || !d || !cols[col - 1].half || !cols[col + 1].half)
                 c = art.ink;
             if (art.route == 5 && d > 1 && h > 1 && y >= 0 && y < H)

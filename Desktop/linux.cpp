@@ -605,7 +605,8 @@ class Desktop {
             }
         }
         clock.sample.suspended = screenOff || mirrored;
-        clock.update(now, x, y, flags & GDK_BUTTON1_MASK, visible(),
+        clock.update(now, x, y, flags & (GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK),
+                     visible(),
                      idleTime < 0 ? -1 : idleTime + now - sampledInput);
         app.input(clock.sample);
     }

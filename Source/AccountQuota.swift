@@ -62,7 +62,7 @@ enum QuotaAccount: String, CaseIterable {
     let cookies = await (sessionStore ?? store).httpCookieStore.allCookies().filter {
       owns($0.domain)
     }
-    guard !cookies.isEmpty, !Task.isCancelled else { return .init() }
+    guard !cookies.isEmpty, !Task.isCancelled else { return .init(problem: .signIn) }
     return await AccountClient().read(self, cookies: cookies)
   }
 }
@@ -103,7 +103,7 @@ private final class AccountClient: NSObject, URLSessionTaskDelegate, @unchecked 
       }
       let (data, response) = try await session.data(for: signed)
       guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count <= 2_097_152
-      else { throw URLError(.badServerResponse) }
+      else { throw QuotaResult.Problem.http((response as? HTTPURLResponse)?.statusCode ?? 0) }
       return data
     }
     do {
@@ -115,8 +115,9 @@ private final class AccountClient: NSObject, URLSessionTaskDelegate, @unchecked 
         var id = current.flatMap { UUID(uuidString: $0.value) }
         if id == nil {
           let data = try await load(URLRequest(url: root))
-          if let orgs = try JSONSerialization.jsonObject(with: data) as? [QuotaResult.Row],
-            orgs.count == 1, let uuid = orgs[0]["uuid"] as? String {
+          if let orgs = try JSONSerialization.jsonObject(with: data) as? [QuotaResult.Row] {
+            guard orgs.count <= 1 else { return .init(problem: .workspace) }
+            guard let uuid = orgs.first?["uuid"] as? String else { return .init(problem: .signIn) }
             id = UUID(uuidString: uuid)
           }
         }
@@ -163,7 +164,12 @@ private final class AccountClient: NSObject, URLSessionTaskDelegate, @unchecked 
           anonymousID: field("cna"))
         return .qwen(try await load(request))
       }
-    } catch { return .init() }
+    } catch let issue as QuotaResult.Problem {
+      return .init(problem: issue)
+    } catch let error as URLError {
+      if error.code == .userAuthenticationRequired { return .init(problem: .signIn) }
+      return .init(problem: error.code == .timedOut ? .timeout : .network)
+    } catch { return .init(problem: .unreported) }
   }
 
   private static func geminiRequest() -> URLRequest {

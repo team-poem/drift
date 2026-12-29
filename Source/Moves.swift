@@ -175,7 +175,7 @@ extension SwiftWhale {
 
   func effects(_ t: Double) {
     let age = t - trickStart
-    if t < sparkUntil && deadline == 0 && inputIdle {
+    if t < sparkUntil && deadline == 0 && inputIdle && !resting {
       for i in 0..<10 {
         let a = Double(i) * 2.4
         let r = 13 + 24 * (1 - (sparkUntil - t) / 3)
@@ -207,27 +207,30 @@ extension SwiftWhale {
       for i in 0...4 { fish(pixels, Int32(9 + 18 * i), Int32(10 + 4 * sin(t * 5 + Double(i)))) }
     }
   }
-  func updateCompany(_ image: CGRect, _ t: Double, _ elapsed: Double, _ dt: Double) {
+  func updateCompany(_ image: CGRect, _ t: Double, _ elapsed: Double, _ dt: Double, clear: Bool = true) {
     let duet = growing && trick == 9
-    let family = growing && (partner >= 0 || duet)
-    var mask: Int32 = family ? 128 : 0
-    if growing && !family {
+    var invited: Int32 = growing && (partner >= 0 || duet) ? 128 : 0
+    if growing && invited == 0 {
       for (slot, id) in Journey.discoveryOrder.enumerated() where journey.equippedCompanions.contains(id) {
-        mask |= 1 << slot
+        invited |= 1 << slot
       }
     }
-    if duet && escort.slot != 7 { escort = Escort(slot: 7, opacity: 0, seconds: 0) }
-    let rotate = game == 0 && trick == 0 && !swimmingPose.turning
-    let visible = deadline == 0 && (duet || inputIdle)
-    escort = updateEscort(escort, mask, visible ? 1 : 0, rotate ? 1 : 0, dt)
-    let slot = Int(escort.slot)
-    guard growing, escort.opacity > 0, slot >= 0 else {
+    let available = clear && inputIdle && deadline == 0
+    partyGather(&party, invited, available ? 1 : 0, duet && deadline == 0 ? 1 : 0, dt)
+    guard growing, party.mask != 0 else {
       if companionImage != nil { companionImage = nil }
       if !guideSwimmers.isEmpty { guideSwimmers.removeAll() }
       return
     }
-    updateBuddy(image, t, elapsed, ids: slot < 7 ? [Journey.discoveryOrder[slot]] : [],
-                includePartner: slot == 7)
+    let visitors = party.mask & 127
+    // Reuse the list for every frame between arrivals.
+    if visitors != visibleSlots {
+      visibleSlots = visitors
+      visitingFriends = Journey.discoveryOrder.enumerated().compactMap {
+        visitors & (1 << $0.offset) != 0 ? $0.element : nil
+      }
+    }
+    updateBuddy(image, t, elapsed, ids: visitingFriends, includePartner: party.mask & invited & 128 != 0)
   }
 
   func updateBuddy(_ image: CGRect, _ t: Double, _ elapsed: Double, ids: [Int]? = nil,
@@ -283,7 +286,7 @@ extension SwiftWhale {
       aim += 0.4 * response.tilt * heading
     }
     companionPitch += (aim - companionPitch) * (first ? 1 : 1 - exp(-dt * 16))
-    let age = t - start + 1.7
+    let age = t - start + 1.7 - party.slowTime
     let active = leap || trick == 3 || swimmingPose.turning || companionPose.bank > 0.01
     let interval = quietPod ? 0.11 : active || game == 5 ? 0.015 : 0.032
     if first || t - companionAt >= interval || right != companionFacing {
@@ -295,7 +298,7 @@ extension SwiftWhale {
       let frequency =
         ageTempo(stage) * companionPose.cadence * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate)
       // Hold at least eight samples per cycle at the companion's lower refresh rate.
-      companionPhase += min(.pi / 4, dt * frequency)
+      companionPhase += min(.pi / 4, dt * frequency * (1 - 0.78 * waterEase(party.rest)))
       let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
       defer { buffer.deallocate() }
       let style = companionPose.style(companionPhase, echo)

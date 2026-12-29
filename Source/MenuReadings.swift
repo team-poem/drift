@@ -17,17 +17,19 @@ extension MenuSheet {
       "whale", tr("View profile", "프로필 보기"), 0, 0, width, 102, .profile,
       detail: name + " · " + app.levelSummary, symbol: "chevron.right"
     ) { $0.open(.whale) }
-    let readings = ["CPU  " + cpuText, tr("Memory", "메모리") + "  " + ramText, app.networkText]
-    for (i, value) in readings.enumerated() {
-      control("metric\(i)", value, 10, 106.5 + 37 * Double(i), 324, 37, .hit) { $0.open(.system) }
-    }
-    control("tokens", MenuPage.tokens.title, 10, 224, 324, 50, .hit, detail: app.tokenSummary) {
+    control("metric0", "CPU  " + cpuText, 10, 105, 160, 71, .hit) { $0.open(.system) }
+    control("metric1", "RAM  " + ramText, 174, 105, 160, 71, .hit) { $0.open(.system) }
+    let limits = app.tokenDisplay == 4 ? app.quotas : []
+    let details = limits.map { $0.0 + " " + String($0.1[0].left) + "%" }.joined(separator: ", ")
+    control("tokens", MenuPage.tokens.title, 10, 178, 324, 53, .hit,
+            detail: details.isEmpty ? app.tokenSummary : details) {
       $0.nav.showLimits =
         $0.app.tokenDisplay == 4 && (!$0.app.quotas.isEmpty || $0.app.quotaSync.balance != nil)
       $0.nav.limitPage = 0
       if !$0.app.growing && $0.app.monitoringAI { $0.nav.period = 2 }
       $0.open(.tokens)
     }
+    control("metric2", app.networkText, 10, 233, 324, 41, .hit) { $0.open(.system) }
     let show = app.paused ? tr("Show", "보이기") : tr("Hide", "숨기기")
     var items: [(String, String, MenuPage?)] = [
       ("gamecontroller", MenuPage.play.title, .play), ("map", MenuPage.map.title, .map),
@@ -100,30 +102,35 @@ extension MenuSheet {
     }
     drawIcon(whale, CGPoint(x: profileX, y: 34), 111)
     let limits = app.tokenDisplay == 4 ? app.quotas : []
-    for (i, name) in [
-      "CPU", tr("Memory", "메모리"), tr("Network", "네트워크"),
-      limits.isEmpty ? (!app.growing && app.monitoringAI ? tr("Session", "실행 후") : tr("Tokens today", "오늘 쓴 토큰")) : tr("AI left", "남은 한도"),
-    ].enumerated() {
-      let y = [125.0, 162, 199, 249][i]
-      line(name, lead, y, 13, .medium, ink)
-      glyph("chevron.right", 320, y, 10, sub, .bold)
+    for (i, label) in ["CPU", "RAM"].enumerated() {
+      let x = lead + 164 * Double(i)
+      line(label, x, 126, 13, .semibold, ink)
+      line(i == 0 ? cpuText : ramText, x + 119, 126, 18, .semibold, ink, 1)
+      glyph("chevron.right", x + 135, 126, 10, sub, .bold)
     }
-    plot(app.history.map(\.value), .init(x: 109, y: 114, width: 102, height: 21), 1, teal)
-    line(cpuText, 298, 125, 16, .semibold, ink, 1)
-    meterBar(.init(x: 109, y: 160, width: 102, height: 5), memory ?? 0, blue)
-    line(ramText, 298, 162, 16, .semibold, ink, 1)
+    tile(.init(x: 172, y: 115, width: 0.65, height: 50), 0, rule)
+    plot(app.history.map(\.value), .init(x: lead, y: 144, width: 138, height: 19), 1, teal)
+    meterBar(.init(x: 185, y: 151, width: 138, height: 6), memory ?? 0, blue)
+    divider(177)
+    let label = limits.isEmpty
+      ? (!app.growing && app.monitoringAI ? tr("Session", "실행 후") : tr("Tokens today", "오늘 쓴 토큰"))
+      : tr("AI left", "남은 한도")
+    line(label, lead, 204, 13, .semibold, ink)
+    glyph("chevron.right", 320, 204, 10, sub, .bold)
+    divider(232)
+    line(tr("Network", "네트워크"), lead, 253, 12, .medium, sub)
+    glyph("chevron.right", 320, 253, 10, sub, .bold)
     if let rates {
       for (i, rate) in [rates.0, rates.1].enumerated() {
         let x = 103 + 103.0 * Double(i)
         glyph(
-          i == 0 ? "arrow.down" : "arrow.up", x, 199, 11,
+          i == 0 ? "arrow.down" : "arrow.up", x, 253, 11,
           i == 0 ? blue : rgb(dark ? 0xb8a4f5 : 0x7952ad), .bold)
-        line(rateText(rate), x + 10, 199, 12, .semibold, ink, 0, 88)
+        line(rateText(rate), x + 10, 253, 12, .medium, sub, 0, 88)
       }
     } else {
-      line(app.networkText, 298, 199, 12, .medium, sub, 1, 190)
+      line(app.networkText, 298, 253, 12, .medium, sub, 1, 190)
     }
-    divider(223)
     if !limits.isEmpty {
       var end = limits.count > 2 ? 272.0 : 298.0
       let available = end - lead - measure(tr("AI left", "남은 한도"), 13) - 14
@@ -133,13 +140,13 @@ extension MenuSheet {
         let label = name + " " + value
         let text = measure(label, 12) + 22 <= slot ? label : value
         let width = ceil(measure(text, 12)) + 2
-        line(text, end, 249, 12, .semibold, teal, 1, width)
+        line(text, end, 204, 12, .semibold, teal, 1, width)
         AIIcon.draw(
           app.quotaDisplayName(name),
-          in: CGRect(x: end - width - 17, y: 242, width: 14, height: 14), tint: ink)
+          in: CGRect(x: end - width - 17, y: 197, width: 14, height: 14), tint: ink)
         end -= width + 26
       }
-      if limits.count > 2 { line("+\(limits.count-2)", 306, 249, 12, .bold, teal, 1, 27) }
+      if limits.count > 2 { line("+\(limits.count-2)", 306, 204, 12, .bold, teal, 1, 27) }
     } else if app.monitoringAI && (!app.sources.isEmpty || j.newToday > 0) {
       let raw = app.pulse.history
       let series = stride(from: 0, to: raw.count, by: 2).map {
@@ -149,18 +156,18 @@ extension MenuSheet {
       let amount = UsagePulse.compact(app.growing ? j.newToday : app.pulse.session)
       let span = max(0, min(100, 179 - measure(amount, 16)))
       if let latest = app.pulse.latest, latest.fresh > 0, latest.age < 3, span > 58 {
-        line("+" + UsagePulse.compact(latest.fresh), 115, 249, 12, .bold, teal, 0, span)
+        line("+" + UsagePulse.compact(latest.fresh), 115, 204, 12, .bold, teal, 0, span)
       } else if span > 58 {
         for (i, v) in series.enumerated() {
           let h = max(2, 18 * v / maxValue)
           tile(
-            .init(x: 112 + span * Double(i) / 30, y: 258 - h, width: span / 44, height: h), 1,
+            .init(x: 112 + span * Double(i) / 30, y: 213 - h, width: span / 44, height: h), 1,
             teal.withAlphaComponent(v == 0 ? 0.24 : 0.84))
         }
       }
-      line(amount, 298, 249, 16, .semibold, ink, 1, 182)
+      line(amount, 298, 204, 16, .semibold, ink, 1, 182)
     } else {
-      line(MenuPage.sources.title, 298, 249, 13, .semibold, teal, 1, 179)
+      line(MenuPage.sources.title, 298, 204, 13, .semibold, teal, 1, 179)
     }
     divider(275, 0)
   }
@@ -209,7 +216,7 @@ extension MenuSheet {
           ("prevLimit", tr("Previous", "이전"), 17.0, -1), ("nextLimit", tr("Next", "다음"), 231.0, 1),
         ] {
           control(
-            id, title, x, 206 + Double(extra), 96, 28, .button,
+            id, title, x, 217 + Double(extra), 96, 28, .button,
             enabled: (0..<pages).contains(nav.limitPage + delta)
           ) {
             $0.nav.limitPage += delta
@@ -272,21 +279,24 @@ extension MenuSheet {
     if rates == nil { hint(app.networkText, 251) }
   }
   var quotaRows: [(String, Allowance.Window?)] {
-    let values = Dictionary(uniqueKeysWithValues: app.quotas)
+    let reports = app.quotas
+    let values = Dictionary(uniqueKeysWithValues: reports)
     var rows = [(String, Allowance.Window?)]()
     let synced = app.quotaSync.reports
+    let extra = app.syncSelection.map(\.tool).filter { AIIcon.additional.contains($0) }.sorted()
     for key in AIUsage.providers
     where app.monitoringAI
       && (app.sources.contains(key) || synced[key] != nil || app.syncSelection.contains(where: { $0.tool == key })
-        || (key == "Other" && synced.keys.contains(where: { AIIcon.additional.contains($0) })))
+        || (key == "Other" && (!extra.isEmpty || synced.keys.contains(where: { AIIcon.additional.contains($0) }))))
     {
       let name = Allowance.key(key)
       if key == "Other" {
-        let named = app.quotas.filter { AIIcon.additional.contains($0.0) }
+        let named = reports.filter { AIIcon.additional.contains($0.0) }
         for (brand, windows) in named {
           for w in windows { rows.append((brand, w)) }
         }
-        if !named.isEmpty && values[name] == nil { continue }
+        for brand in extra where values[brand] == nil { rows.append((brand, nil)) }
+        if (!named.isEmpty || !extra.isEmpty) && values[name] == nil { continue }
       }
       if let windows = values[name] {
         for w in windows { rows.append((name, w)) }
@@ -299,30 +309,41 @@ extension MenuSheet {
   private func drawTokens() {
     tile(.init(x: 20, y: 57, width: 304, height: 32), 9, rule)
     if nav.showLimits {
-      line(tr("Remaining", "남은 한도"), 20, 110, 13, .semibold, ink)
+      line(tr("Tool / window", "도구 / 기간"), 20, 110, 12, .semibold, ink)
+      line(tr("Updated", "최근 갱신"), 163, 110, 11, .medium, sub, 0.5)
+      line(tr("Left", "잔여율"), 235, 110, 12, .medium, sub, 1)
       line(tr("Resets", "초기화"), 323, 110, 12, .medium, sub, 1)
       var y = 140.0
       let date = DateFormatter()
       date.dateFormat = "M/d HH:mm"
+      let clock = DateFormatter()
+      clock.dateFormat = "HH:mm"
+      let synced = app.quotaSync.reports
       let rows = quotaRows
       if rows.count > 8 {
         line(
-          "\(nav.limitPage + 1) / \((rows.count + 7) / 8)", 172, bounds.height - 112, 12, .medium,
+          "\(nav.limitPage + 1) / \((rows.count + 7) / 8)", 172, bounds.height - 101, 12, .medium,
           sub, 0.5)
       }
       for (name, window) in rows.dropFirst(nav.limitPage * 8).prefix(8) {
         AIIcon.draw(
           app.quotaDisplayName(name), in: CGRect(x: 20, y: y - 7, width: 14, height: 14), tint: ink)
+        let stamp = app.quotaTimestamp(name, synced: synced)
+        if let stamp {
+          let today = Calendar.current.isDateInToday(stamp)
+          line((today ? clock : date).string(from: stamp), 163, y, today ? 11 : 10, .medium, sub, 0.5, 64)
+        }
         if let w = window {
           let text =
             name == "Codex" && app.codexSharesPlan ? "GPT/Codex  " + w.label : name + "  " + w.label
-          line(text, 39, y, measure(text, 12) > 104 ? 10.5 : 12, .medium, ink, 0, 104)
-          meterBar(.init(x: 145, y: y - 2, width: 38, height: 5), Double(w.left) / 100, teal)
-          line("\(w.left)%", 230, y, 13, .semibold, teal, 1)
+          line(text, 39, y, measure(text, 12) > 92 ? 10 : 12, .medium, ink, 0, 92)
+          meterBar(.init(x: 201, y: y + 8, width: 34, height: 3), Double(w.left) / 100, teal)
+          line("\(w.left)%", 235, y - 2, 12, .semibold, teal, 1)
           line(date.string(from: w.reset), 323, y, 11, .medium, sub, 1)
         } else {
-          line(name, 39, y, 12, .medium, ink)
-          line(app.quotaNotice(name), 323, y, 12, .medium, sub, 1, 180)
+          line(name, 39, y, 12, .medium, ink, 0, 92)
+          let reason = app.quotaNotice(name)
+          line(reason, 323, y, stamp == nil ? 12 : 11, .medium, sub, 1, stamp == nil ? 188 : 126)
         }
         y += 30
       }
@@ -333,9 +354,11 @@ extension MenuSheet {
             "Choose AI tools → Auto limits.", "AI 도구 연결 → 한도 연동을 선택하세요."),
           196)
       }
+      let separateBalance = rows.contains { $0.0 == "DeepSeek" && $0.1 != nil }
       hint(
-        app.quotaSync.balance.map { tr("DeepSeek balance · ", "DeepSeek 잔액 · ") + $0 }
-          ?? tr("Only limits reported in the last hour appear.", "최근 1시간 안에 도구가 알려 준 한도만 표시해요."),
+        separateBalance && app.quotaSync.balance != nil
+          ? tr("DeepSeek balance · ", "DeepSeek 잔액 · ") + (app.quotaSync.balance ?? "")
+          : tr("Only limits reported in the last hour appear.", "최근 1시간 안에 도구가 알려 준 한도만 표시해요."),
         bounds.height - 68)
       return
     }

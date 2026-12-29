@@ -43,7 +43,7 @@ static void fish(Pixel *a, int x, int y) {
 #include "Breach.h"
 #include "LifeArt.h"
 typedef struct {
-    double front, slip, power, curl, fin, nod;
+    double front, slip, power, curl, fin, nod, gape;
 } SwimStyle;
 
 #include "Shark.h"

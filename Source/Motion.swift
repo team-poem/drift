@@ -10,19 +10,23 @@ extension SwiftWhale {
   }
 
   // Inspect idle intervals only. No event tap, keystrokes or extra timer.
-  func inputIsQuiet(keyIdle: Double) -> Bool {
-    guard keyIdle > 3, NSEvent.pressedMouseButtons == 0 else { return false }
+  func inputAge(keyIdle: Double) -> Double {
+    guard NSEvent.pressedMouseButtons == 0 else { return 0 }
     func idle(_ event: CGEventType) -> Double {
       CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: event)
     }
-    return idle(.mouseMoved) > 1.5 && idle(.scrollWheel) > 2
-      && idle(.leftMouseDown) > 2 && idle(.rightMouseDown) > 2 && idle(.otherMouseDown) > 2
+    return min(keyIdle, idle(.mouseMoved), idle(.scrollWheel), idle(.leftMouseDown),
+               idle(.rightMouseDown), idle(.otherMouseDown), idle(.flagsChanged))
+  }
+
+  func inputIsQuiet(keyIdle: Double) -> Bool {
+    inputAge(keyIdle: keyIdle) >= 3
   }
 
   func allowHabitatLife(near: Bool, active: Bool) -> Bool {
     growing && habitatEnabled && inputIdle && !near && !active
       && focus < 1 && deadline == 0 && !paused && !aligning && !bait.isChasing
-      && !locked && !sleeping && diving == 0 && journey.equippedCompanions.isEmpty && partner < 0 && escort.opacity == 0
+      && !locked && !sleeping && diving == 0 && journey.equippedCompanions.isEmpty && partner < 0 && party.mask == 0 && !resting
   }
 
   func updateActivity(at t: Double, keyIdle: Double, quiet: Bool) {
@@ -46,17 +50,29 @@ extension SwiftWhale {
       sample()
       readAt = t + 4
     }
-    if (watchKeys || growing || school) && t - keyAt >= 0.25 {
-      let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-      updateActivity(at: t, keyIdle: idle, quiet: (growing || school) && inputIsQuiet(keyIdle: idle))
+    let mouse = pointer()
+    if let previous = lastPointer, previous != mouse {
+      inputIdle = false
+      lastInput = t
     }
-    advance(at: t, dt: dt, pointer: pointer())
+    lastPointer = mouse
+    if t - keyAt >= (party.mask != 0 || ambient.active != 0 || ambient.automaticSignature != 0 ? 0.10 : 0.25) {
+      let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+      let since = inputAge(keyIdle: idle)
+      lastInput = max(lastInput, t - since)
+      updateActivity(at: t, keyIdle: idle, quiet: t - lastInput >= 3 && popover == nil)
+    }
+    advance(at: t, dt: dt, pointer: mouse)
   }
 
   func advance(at t: Double, dt: Double, pointer: CGPoint) {
     let age = t - start
     var mouse = pointer
-    var step = dt * gestures(mouse, time: t, delta: dt)
+    let busy = deadline != 0 || paused || aligning || sleeping || locked || holding
+      || popover != nil || dashboardPress != nil
+    partyClock(&party, max(0, t - lastInput), busy ? 1 : 0, dt)
+    let drift = waterEase(party.rest)
+    var step = dt * gestures(mouse, time: t, delta: dt) * (1 - 0.94 * drift)
     var elapsed = max(0, t - playStart)
     if game == 0 && trick == 0 && queued != 0 {
       let action = queued
@@ -80,12 +96,30 @@ extension SwiftWhale {
       let u = (t - trickStart) / trickDuration
       step *= 1 - 0.89 * actionBlend(u)
     }
+    if ambient.active != 0 {
+      if holding {
+        ambientStop(&ambient)
+      } else {
+        let uninterrupted = party.idle >= 3 && inputIdle && !quietPod && !swimmingPose.turning
+          && game == 0 && trick == 0 && gateStage != 2 && look < 0.05 && attenuation > 0.9
+        ambientStep(&ambient, Int32(kind), dt, uninterrupted ? 1 : 0)
+      }
+    }
+    let gesture = ambient.frame
+    step *= 1 + gesture.pace
     swimmingPose.beat(age: age, dt: dt, species: kind, load: react ? load : 0)
-    phase +=
-      dt * ageTempo(lookState.stage) * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2)
+    let cruiseRate =
+      ageTempo(lookState.stage) * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2)
       * sqrt(rate) * (game == 0 && trick == 0 ? seaCurrent(Int32(habitat), age) : 1)
-      * (1 - 0.62 * look)
-    if game == 5 { phase += dt * 3.7 * tanh(hypot(pursuit.x, pursuit.y) / 300) }
+      * (1 - 0.62 * look) * (1 - 0.78 * drift) * (1 + gesture.beat)
+    let feeding = (game == 5 && bait.isChasing) || game == 6
+    if feeding || chaseDrive > 0 || chaseReach > 0 {
+      let jaw = mouth(positionNow)
+      let gap = feeding ? hypot(bait.point.x - jaw.x, bait.point.y - jaw.y) : .infinity
+      chaseDrive = feedingEffort(chaseDrive, feeding ? hypot(pursuit.x, pursuit.y) : 0, Int32(kind), dt)
+      chaseReach = feedingReach(chaseReach, gap, scale, dt)
+    }
+    phase += dt * feedingRate(Int32(kind), phase, cruiseRate, chaseDrive, chaseReach, quietPod ? 1 : 0)
     let thrust = game == 0 && trick == 0 ? swimmingPose.propulsion(phase) : 1
     speed += (desired() * thrust - speed) * min(1, dt * 3)
     if game == 1 { step *= 1 - 0.78 * smooth(elapsed / 0.25) * smooth((3 - elapsed) / 0.35) }
@@ -109,7 +143,8 @@ extension SwiftWhale {
     }
     pitch = 0
     scale += (target - scale) * dt * 0.5
-    let bob = swimmingPose.heave(age, phase) * (1 - pose.weight)
+    let recover = waterEase((t - bait.biteTime - 0.43) / 0.48)
+    let bob = swimmingPose.heave(age - party.slowTime, phase) * (1 - pose.weight) * recover
     var p = CGPoint(
       x: right ? sea.minX + x : sea.maxX - x,
       y: laneY(displays[screenIndex], Int32(lane), depth) + bob + rise)
@@ -137,23 +172,27 @@ extension SwiftWhale {
       }
     #endif
     if chasing {
-      if game == 5 || game == 6 { preyStep(t, elapsed: elapsed) }
-      if game == 5 && bait.biteTime < 0 && elapsed < 1.65 {
-        // Anticipate the fall rather than swimming all the way to the top.
-        let intercept = 0.75 * (1 - smooth(elapsed / 1.65))
-        mouse = CGPoint(
-          x: bait.point.x + (bait.destination.x - bait.point.x) * intercept,
-          y: bait.point.y + (bait.destination.y - bait.point.y) * intercept)
-      } else if game == 5 {
-        mouse = bait.point
+      if feeding { preyStep(t, elapsed: elapsed, dt: dt) }
+      if game == 5 {
+        // Aim at the landing point, not the falling arc above it.
+        mouse = elapsed < 1.65 ? bait.destination : bait.point
       }
       #if DRIFT_TEST
         if game == 6 { mouse = bait.point }
       #endif
-      follow(mouse, age: elapsed, dt: dt)
+      if game == 5 && bait.biteTime > 0 {
+        let coast = exp(-dt * 10)
+        pursuit.x *= coast
+        pursuit.y *= coast
+        chaseX += pursuit.x * dt
+        chaseY += pursuit.y * dt
+      } else {
+        follow(mouse, age: elapsed, dt: dt)
+      }
       p = CGPoint(x: sea.minX + chaseX, y: sea.minY + chaseY)
-      let delta = p.y - positionNow.y
-      pitch = (right ? 1.0 : -1.0) * limit(delta / max(1, dt * 480), -0.54, 0.54)
+      let rise = game == 5 || game == 6 ? feedingPitch(pursuit.x, pursuit.y)
+        : limit((p.y - positionNow.y) / max(1, dt * 480), -0.54, 0.54)
+      pitch = (right ? 1.0 : -1.0) * rise
     }
     let direction: Double = right ? 1 : -1
     var angle = pitch * direction
@@ -213,6 +252,16 @@ extension SwiftWhale {
       }
       if (game == 3 || game == 6) && elapsed >= 20 { finishChase(p, time: t) }
     }
+    if ambient.active != 0 {
+      // Pursuit already starts from the lifted center. Still let the fins
+      // and body settle into the chase rather than snapping to level.
+      if !chasing {
+        let room = 40 * scale
+        p.y += limitLift(gesture.lift * scale, sea.maxY - p.y - room, p.y - sea.minY - room)
+      }
+      pitch = pitch * (1 - gesture.level) + swimmingPose.heading * gesture.pitch
+      pose.roll += gesture.roll
+    }
     if holding {
       p = grabbed
       if dragging {
@@ -234,8 +283,10 @@ extension SwiftWhale {
       trick != 0 || game != 0 || look > 0.05 || holding || touch.hover > 0
       || abs(touch.angleSum) > 0.5
     showHabitatLife = allowHabitatLife(near: near, active: active)
-    let fade = active ? 1.0 : near ? 0.22 : dim && focus > 7 ? 0.48 : 1
-    attenuation += (fade - attenuation) * min(1, dt * (near ? 8 : 4))
+    let muted = ambientMute(&ambient, game == 4 ? 1 : 0,
+                            inputIdle && party.idle >= 3 && !near && !quietPod ? 1 : 0) != 0
+    let fade = muted ? 0.18 : active ? 1.0 : near ? 0.22 : dim && focus > 7 ? 0.48 : 1
+    attenuation += (fade - attenuation) * min(1, dt * (near || muted ? 8 : 4))
     if game == 0 && trick == 0 && diving == 0 && !dim && watchKeys && focus > 12 { diving = t }
     let dive = diving == 0 ? 0 : smooth((t - diving) / 0.58)
     if dive >= 1
@@ -251,7 +302,11 @@ extension SwiftWhale {
     let box = CGRect(
       x: p.x - 56 * k, y: p.y - 30 * k - dive * 42, width: 112 * k,
       height: round(60 * k))
-    if growing || escort.slot >= 0 { updateCompany(box, t, elapsed, dt) }
+    if growing || party.mask != 0 {
+      let clear = abs(localMouse.x - p.x) > box.width * 0.87 + 22
+        || abs(localMouse.y - p.y) > box.height * 0.92 + 18
+      updateCompany(box, t, elapsed, dt, clear: clear && diving == 0)
+    }
     paint(pose, leap: leap, age: age, time: t, elapsed: elapsed, mouse: mouse, k: k)
     present(box, alpha: reveal * opacity * attenuation * smooth(age / 0.85) * (1 - dive))
     updatePointerCapture(at: mouse)

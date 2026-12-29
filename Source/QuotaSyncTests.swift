@@ -14,6 +14,14 @@
       let limits = CodexQuota.parse(["rateLimitsByLimitId": ["codex": codex]], now: now)
       precondition(limits.values["Codex"]?.windows.first?.left == 25)
       precondition(limits.values["Codex"]?.sharedPlan == true)
+      let history = QuotaSync()
+      history.receive(limits, from: .codex)
+      precondition(history.lastSuccess(.codex) == now)
+      history.receive(.init(problem: .timeout), from: .codex)
+      precondition(history.lastSuccess(.codex) == now && history.reports.isEmpty)
+      precondition(history.description(.codex) == QuotaResult.Problem.timeout.title)
+      precondition(Problem.http(401) == .signIn && Problem.http(403) == .denied)
+      precondition(Problem.http(429) == .throttled && Problem.http(503) == .network)
       precondition(CodexQuota.parse(["rateLimits": codex], now: now.addingTimeInterval(999)).values.isEmpty)
       precondition(CodexQuota.parse(["rateLimits": ["limitId": "other"]], now: now).values.isEmpty)
       let claudeWindow: Row = ["kind": "session", "percent": 21.2, "resets_at": reset]
@@ -179,6 +187,14 @@
       precondition(!app.monitoringAI && app.usage.isEmpty)
       print("Session-only tracking and resuming growth without replay passed.")
       let fixture = app.testHome.appendingPathComponent("mock-codex")
+      let versions = app.testHome.appendingPathComponent(".nvm/versions/node")
+      for version in ["v9.0.0", "v21.0.0", "v1.2", "other"] {
+        try! FileManager.default.createDirectory(
+          at: versions.appendingPathComponent(version), withIntermediateDirectories: true)
+      }
+      precondition(CodexQuota.nodeBins(in: app.testHome) == ["v21.0.0", "v9.0.0"].map {
+        versions.appendingPathComponent($0).appendingPathComponent("bin").path
+      })
       let reset = Int(Date().timeIntervalSince1970) + 300
       let script = #"""
         #!/bin/sh
@@ -196,11 +212,19 @@
       try! FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.path)
       let result = CodexQuota.request(fixture.path, home: app.testHome, env: [:])
       precondition(result.values["Codex"]?.windows.first?.left == 58)
+      let signedOut = script.components(separatedBy: "echo '{\"id\":2").first!
+        + #"echo '{"id":2,"error":{"message":"Not signed in"}}'"#
+      try! Data(signedOut.utf8).write(to: fixture)
+      precondition(CodexQuota.request(fixture.path, home: app.testHome, env: [:]).problem == .signIn)
+      var wakes = 0
+      for _ in 0..<3 { app.quotaSync.afterWake { wakes += 1 } }
+      for _ in 0..<50 where wakes == 0 { try? await Task.sleep(nanoseconds: 100_000_000) }
+      precondition(wakes == 1)
       print("Codex CLI initialization and read-only quota request passed.")
       for account in QuotaAccount.allCases {
         let store = WKWebsiteDataStore.nonPersistent()
         let empty = await account.check(in: store)
-        precondition(empty.values.isEmpty)
+        precondition(empty.values.isEmpty && empty.problem == .signIn)
         for (domain, name) in [("." + account.domain, "driftTest"), (".example.com", "unrelated")] {
           let cookie = HTTPCookie(properties: [
             .name: name, .value: "ok", .domain: domain, .path: "/", .secure: "TRUE",

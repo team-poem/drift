@@ -36,10 +36,7 @@ case Page::Sources: {
                             : sync.busy(i) ? t("Checking…", "확인 중")
                             : sync.ok(i)   ? (i == 2 ? sync.balance()
                                                      : t("Updated ", "갱신 ") + stamp(sync.recorded(i)))
-                            : i == CodexCLI && sync.missingCLI() ? t("CLI not found", "CLI 없음")
-                            : i == CodexCLI ? t("Check CLI login", "CLI 로그인 확인")
-                            : i == 2        ? t("Check API key", "API 키 확인")
-                                            : t("Check login or plan", "로그인·요금제 확인");
+                                           : quotaNotice(i);
             c.row(SyncID + i, names[i], detail, y, 29, active, 26, 169);
             y += 32;
         }
@@ -130,17 +127,19 @@ case Page::Tokens: {
     c.button(LimitTab, t("Limits", "한도"), 272, 56, 82, 35, showLimits, 13);
     if (showLimits) {
         auto data = this->limits();
-        c.text(t("Tool / window", "도구 / 기간"), 18, 96, 134, 26, 12, c.hint, true);
-        c.text(t("Available", "잔여율"), 154, 96, 86, 26, 12, c.hint, true, 2);
-        c.text(t("Resets", "초기화"), 244, 96, 104, 26, 12, c.hint, true, 2);
+        c.text(t("Tool / window", "도구 / 기간"), 18, 96, 126, 26, 12, c.hint, true);
+        c.text(t("Updated", "최근 갱신"), 144, 96, 74, 26, 11, c.hint, true, 1);
+        c.text(t("Left", "잔여율"), 218, 96, 42, 26, 12, c.hint, true, 2);
+        c.text(t("Resets", "초기화"), 262, 96, 86, 26, 12, c.hint, true, 2);
         std::vector<std::pair<int, LimitWindow>> rows;
         for (int i : ranked(data))
             for (auto w : data[i].windows)
                 if (w.minutes) rows.emplace_back(i, w);
-        if (s.monitoring() && sync.ok(2)) rows.emplace_back(8, LimitWindow{});
-        for (int i = 0; i < 7; i++) {
-            bool enabled = (s.sources & (1 << i)) || (i < 2 && (s.syncMask & (1 << (ClaudeWeb + i))));
-            if (s.monitoring() && enabled && !data[i].windows[0].minutes)
+        for (int i = 0; i < brandCount; i++) {
+            int remote = syncIndex(i);
+            bool enabled = (i < 7 && (s.sources & (1 << i))) ||
+                           (remote >= 0 && ((s.syncMask | sync.pending) & (1 << remote)));
+            if (s.monitoring() && enabled && (!data[i].windows[0].minutes || (i == 8 && sync.ok(2))))
                 rows.emplace_back(i, LimitWindow{});
         }
         int pages = std::max(1, (int(rows.size()) + 7) / 8);
@@ -148,43 +147,46 @@ case Page::Tokens: {
         if (rows.empty())
             c.foot(t("Connect a tool to see its limits.", "도구를 연결하면 한도가 표시돼요."), 201);
         int y = 123;
+        std::time_t now = std::time(nullptr);
+        auto today = *std::localtime(&now);
         for (int k = 8 * limitPage; k < std::min(int(rows.size()), 8 * limitPage + 8); k++, y += 29) {
             auto [i, w] = rows[k];
             drawLogo(c.im, logo(i, data), 18, y + 7, c.ink);
-            c.text((i == 1 && data[i].shared ? string("ChatGPT/Codex") : shortTool(i)) +
+            c.text((i == 1 && data[i].shared ? string("GPT/Codex") : shortTool(i)) +
                        (w.minutes ? " " + periodLabel(w.minutes) : ""),
-                   37, y, 123, 29, i == 1 && data[i].shared ? 10 : 12, c.ink, true);
-            if (!w.minutes) {
-                string reason = i == 8 ? sync.balance() : t("Not reported", "정보 없음");
-                if (i < 2) {
-                    int remote = ClaudeWeb + i;
-                    bool enabled = s.syncMask & (1 << remote);
-                    if (sync.busy(remote) || usage.status(i) == LinkState::Checking)
-                        reason = t("Checking…", "확인 중");
-                    else if (enabled && i == 1 && sync.missingCLI())
-                        reason = t("Codex CLI not found", "Codex CLI 없음");
-                    else if (enabled)
-                        reason = i == 1 ? t("Check CLI login", "CLI 로그인 확인")
-                                        : t("Check web login", "웹 로그인 확인");
-                    else if (usage.lastLimit(i))
-                        reason = t("Expired · refresh", "한도 만료 · 새로고침");
-                    else if (!i)
-                        reason = t("Link web or status line", "웹 또는 상태줄 연동 필요");
-                    else if (usage.status(i) == LinkState::Missing)
-                        reason = t("No local sessions", "로컬 세션 없음");
-                    else
-                        reason = t("No recent limit · link CLI", "최근 한도 없음 · CLI 연동");
+                   37, y, 107, 29, i == 1 && data[i].shared ? 10 : 12, c.ink, true);
+            int remote = syncIndex(i);
+            bool linked = remote >= 0 && ((s.syncMask | sync.pending) & (1 << remote));
+            std::time_t stamp = w.minutes ? std::max(data[i].synced, data[i].recorded)
+                                          : std::max(usage.lastLimit(i), linked ? sync.lastSuccess(remote) : 0);
+            if (stamp > 0) {
+                char text[24] = "—";
+                if (auto local = std::localtime(&stamp)) {
+                    bool same = local->tm_year == today.tm_year && local->tm_yday == today.tm_yday;
+                    std::strftime(text, sizeof text, same ? "%H:%M" : "%m/%d %H:%M", local);
+                    c.text(text, 144, y, 74, 29, same ? 12 : 10, c.hint, false, 1);
                 }
-                c.text(reason, 148, y, 200, 29, 12, c.hint, false, 2);
+            }
+            if (!w.minutes) {
+                string reason = t("Not reported", "정보 없음");
+                if (i == 8 && sync.ok(2)) reason = sync.balance();
+                else if (linked) reason = quotaNotice(remote);
+                else if (stamp) reason = t("Expired · refresh", "만료됨 · 새로고침");
+                else if (usage.status(i) == LinkState::Checking) reason = t("Checking…", "확인 중");
+                else if (usage.status(i) == LinkState::Unreadable) reason = t("Can't read", "읽기 불가");
+                else if (usage.status(i) == LinkState::Missing) reason = t("No local data", "로컬 기록 없음");
+                else if (!i) reason = t("Link Claude or status line", "Claude 또는 상태 표시줄 연결");
+                else if (i == 1) reason = t("Link CLI or use Codex", "CLI 연결 또는 Codex 사용");
+                c.text(reason, stamp ? 218 : 148, y, stamp ? 130 : 200, 29, stamp ? 11 : 12, c.hint, false, 2);
                 continue;
             }
-            c.meter(162, y + 12, 33, w.left / 100., c.accent);
-            c.text(to_string(w.left) + "%", 196, y, 44, 29, 13, c.accent, true, 2);
+            c.meter(226, y + 21, 34, w.left / 100., c.accent);
+            c.text(to_string(w.left) + "%", 218, y, 42, 23, 12, c.accent, true, 2);
             std::time_t reset = w.reset;
             char when[24] = "—";
             if (auto local = std::localtime(&reset))
                 std::strftime(when, sizeof when, "%m/%d %H:%M", local);
-            c.text(when, 244, y, 104, 29, 13, c.hint, false, 2);
+            c.text(when, 262, y, 86, 29, 12, c.hint, false, 2);
         }
         if (s.monitoring())
             c.button(SyncNow, t("Refresh now", "지금 새로고침"), 14, 360, pages > 1 ? 165 : 340, 34);

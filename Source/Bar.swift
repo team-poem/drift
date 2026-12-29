@@ -309,7 +309,7 @@ extension SwiftWhale {
     }
     m.addItem(.separator())
     choice(
-      tr("Occasional moves while idle", "쉬는 동안 가끔 고유 동작 보여주기"), 40,
+      tr("Idle actions", "쉴 때 일상·고유 동작"), 40,
       prefs.bool(forKey: "ambientPlay"))
     return m
   }
@@ -335,7 +335,7 @@ extension SwiftWhale {
     case 41: prefs.set(showGains, forKey: "hideXP")
     case 40:
       prefs.set(!prefs.bool(forKey: "ambientPlay"), forKey: "ambientPlay")
-      nextIdlePlay = now() + Double.random(in: 80...150)
+      nextIdlePlay = now() + 60
     default: return
     }
     configure()

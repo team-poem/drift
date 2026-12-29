@@ -207,7 +207,7 @@ struct Swimming {
     return SwimStyle(
       front: bank, slip: slip * bank * (facingRight ? -1 : 1),
       power: 1 + (min(1.32, stroke * depth.stroke) - 1) * free, curl: (curl + bend * heading * slip) * free, fin: fin * free,
-      nod: nod * free)
+      nod: nod * free, gape: 0)
   }
 }
 

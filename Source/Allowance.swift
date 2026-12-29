@@ -157,14 +157,26 @@ extension SwiftWhale {
     return local
   }
 
+  private func quotaKey(_ label: String) -> String {
+    AIUsage.providers.first(where: { Allowance.key($0) == label }) ?? label
+  }
+
+  func quotaTimestamp(_ name: String, synced: [String: Allowance]) -> Date? {
+    let key = quotaKey(name)
+    if let current = activeQuota(key, on: Date(), synced: synced) { return current.recorded }
+    let account = syncSelection.first(where: { $0.tool == key }).flatMap { quotaSync.lastSuccess($0) }
+    return [account, usage[key]?.lastLimit, usage[key]?.allowance?.recorded]
+      .compactMap { $0 }.max()
+  }
+
   func quotaNotice(_ name: String) -> String {
-    let key = name == "Claude" ? "Claude Code" : name
+    let key = quotaKey(name)
     if let source = QuotaSource.allCases.first(where: { $0.tool == key }),
       syncSelection.contains(source) {
       return quotaSync.description(source)
     }
     if usage[key]?.allowance != nil { return tr("Expired · refresh", "만료됨 · 새로고침") }
-    if let link = usage[key]?.link, link == .missing || link == .unreadable {
+    if let link = usage[key]?.link, link == .missing || link == .unreadable || link == .checking {
       return link.title
     }
     switch key {

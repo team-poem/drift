@@ -5,7 +5,7 @@ Once you’ve [installed Drift 0.5.0](#updates), click your swimmer on the deskt
 | On the dashboard | What opens |
 | --- | --- |
 | **View profile** or the swimmer at the top | **My whale** for feeding, appearance, growth, and the shop |
-| **CPU**, **Memory**, or **Network** | **System** for charts and current readings |
+| **CPU**, **RAM**, or **Network** | **System** for charts and current readings |
 | **Tokens today** or **AI left** | **AI usage** for token counts and remaining limits by tool |
 | **Settings** in the bottom row | [Display alignment](#line-up-your-displays), swimming, menu bar options, AI tools, language, and general settings |
 
@@ -25,9 +25,9 @@ Open **My whale → Edit → Species** and choose a humpback, orca, sperm whale,
 
 Each species has its own [swimming rhythm](../docs/images/Cruise.gif). The humpback sweeps its long flippers back, the orca accelerates in short bursts, and the sperm whale glides between strokes as it climbs. The beluga can tilt its head independently. The great white drives its tail with little motion up front. The whale shark bends farther along its back.
 
-Watch the pace over several strokes to judge how busy your Mac is. To see the percentage, choose **Settings → Menu bar → System reading → CPU usage**. Turn off **React to CPU and memory** in **Settings → Swimming** to keep the same rhythm and size as the load changes.
+Watch the pace over several strokes to judge how busy your Mac is. To see the percentage, choose **Settings → Menu bar → System reading → CPU usage**. Turn off **React to CPU and memory** in **Settings → Swimming → Advanced** to keep the same rhythm and size as the load changes.
 
-On first launch, your whale explores the entire desktop in **Free swim**. If you’re upgrading, Drift keeps your saved path. In **Settings → Swimming**, choose a **Swim path** and a **Base speed**. Switch to a fixed path to adjust **After crossing**. Drift remembers that rest period when you switch back to Free swim.
+On first launch, your whale explores the entire desktop in **Free swim**. If you’re upgrading, Drift keeps your saved path. In **Settings → Swimming**, choose a **Swim path** and a **Base speed**. Switch to a fixed path to adjust **Advanced → After crossing**. Drift remembers that rest period when you switch back to Free swim. **Advanced → Animate menu icon** controls the tail in the menu bar.
 
 **While typing** lets the whale keep swimming, fade, or dive out of sight. By default, it fades after about seven seconds of continuous typing. Use **Recall** to bring it back.
 
@@ -55,11 +55,13 @@ Try **My whale → Feed** after traveling. The food changes with the region, as 
 
 ### Control nearby wildlife
 
-Open **Settings → Swimming → Nearby life** and choose **While charging**, **Always**, or **Never**. New installs start with **Never**. With growth on, **While charging** includes desktop Macs and plugged-in laptops with a full battery.
+Your whale swims solo by default. Open [**Map → Guide**](../docs/images/Guide.png) or **Settings → Swimming → Field guide** to choose who swims along. Close the dashboard and pause typing and pointer activity. Friends join at 3, 10 and 20 seconds, with the rest of your selection arriving from 40 seconds onward. They fade out when you resume work or start a focus timer. A second whale takes priority. [More about companions](Growth.md#swim-with-your-companions)
+
+When you swim solo, you can let local wildlife visit. In the same guide, set **Nearby life** to **While charging**, **Always**, or **Never** (the default). With growth on, **While charging** includes desktop Macs and plugged-in laptops with a full battery.
 
 Even with **Always**, local wildlife hides while you type, click, scroll, or move the pointer. It also stays hidden when your pointer is near the swimmer, a focus timer is running, or macOS has Reduce Motion or Low Power Mode on.
 
-New discoveries stay in [**Map → Guide**](../docs/images/Guide.png). Pick one friend or select several to have them take turns while you’re idle. A second whale takes priority. See [how to choose who swims with you](Growth.md#swim-with-your-companions).
+After five minutes without input, the swimmers slow down, the frame rate drops and Drift pauses new automatic food drops. Using the keyboard or pointer ends the rest.
 
 ## If the whale ignores a gesture
 
@@ -76,22 +78,24 @@ Turn on **Settings → Swimming → Pointer gestures**. Wait until your swimmer 
 
 Trace a circle a little wider than your swimmer over one or two seconds. You can also open **Play** and click the name of your swimmer’s move below Fish Hunt.
 
-| Species | Move |
-| --- | --- |
-| Humpback | **Breach** twists the whale in midair before it splashes down. |
-| Orca | **Tail smash** sends a fan of spray up behind the flukes. |
-| Sperm whale | **Fluke dive** leaves a whirlpool above the tail. |
-| Beluga | **Bubble roll** spins the beluga through a ring of bubbles. |
-| Great white | **Ambush leap** scatters a small school of fish. |
-| Whale shark | **Filter sweep** draws plankton into the shark’s mouth as it glides by. |
+For quieter gestures and the occasional signature move while you’re away from the keyboard, turn on **Settings → Swimming → Advanced → Idle actions**. It’s off by default.
+
+| Species | Signature move | Idle action |
+| --- | --- | --- |
+| Humpback | **Breach** twists the whale in midair before it splashes down. | Surfaces for a breath and dives. |
+| Orca | **Tail smash** sends a fan of spray up behind the flukes. | Rolls to one side, then speeds up. |
+| Sperm whale | **Fluke dive** leaves a whirlpool above the tail. | Rests upright with its tail down. |
+| Beluga | **Bubble roll** spins the beluga through a ring of bubbles. | Nods twice, turning toward a friend if one is nearby. |
+| Great white | **Ambush leap** scatters a small school of fish. | Banks toward you in a wide arc. |
+| Whale shark | **Filter sweep** draws plankton into the shark’s mouth as it glides by. | Skims with its mouth open. |
 
 Open **Play → Bubble slalom** and guide your swimmer through as many rings as you can in 30 seconds. Move the pointer past the ring so the swimmer’s nose crosses the far side. A pass earns one point. Consecutive gold centers earn two, three, then four points per pass. After every fourth ring, the next one appears on a neighboring display if one is connected.
 
-For a game you can pause between turns, try **Deep dive** or **Shell pairs** in the panel. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
+Open **Play → More games** for two untimed games, **Deep dive** and **Shell pairs**. With growth on, the first win in each game earns six pearls a day. Find shields, magnets, clocks and shells in **Shop → Gear**.
 
 Open **Play → Fish Hunt**. Use the pointer to guide your swimmer to the food inside the glowing ring. The menu bar keeps score for 20 seconds. With growth on, catching five in a single round earns a daily bonus. For one chase without a timer, choose the food in **Play**, such as **Drop shrimp**.
 
-During **Hearts**, pause long enough for the whale’s head to reach the pointer. After scoring, move at least 80 points to earn another heart. The menu bar shows your score and the time left.
+In **Play → More games → Hearts**, pause long enough for the whale’s head to reach the pointer. After scoring, move at least 80 points to earn another heart. The menu bar shows your score and the time left.
 
 ## Line up your displays
 
@@ -135,9 +139,7 @@ Drift shows up to two tools, prioritizing recent activity. **Pin AI tools** give
 
 **Today with live updates** briefly shows the tool and the number of new tokens. With **Whale level** on, you’ll also see the XP you earned. **Last 60 seconds** rolls forward each second. **Since launch** resets when you quit the app.
 
-**Show XP above whale** displays a small progress bar when you earn XP. It turns gold for automatic catches. If you turn it off, you can still track XP in the menu bar and **My whale**. Reduce Motion also hides this bar.
-
-Turn on **Occasional moves while idle** for a species-specific move every few minutes when you’re away from the keyboard.
+**Show XP above whale** displays a thin progress bar when you earn XP while idle. Automatic catches turn it gold. Only a level change adds a label with your new level. Reduce Motion hides the bar. You can always check your progress in **My whale**.
 
 ### Track token use and automatic food drops
 
@@ -145,7 +147,7 @@ Choose [which tools to count](AIUsage.md) in **Settings → AI tools**. Click **
 
 By default, Drift drops food every 5,000 new tokens. Open **Settings → Menu bar → Auto feed** to switch to 1,000 or 20,000 tokens or turn drops off. Drift combines bursts and allows at most one automatic drop every 45 seconds.
 
-While you type, use the pointer, play, or run a focus timer, a new drop can wait up to 150 seconds. Once food starts falling, you can type, click, scroll, or move the pointer without interrupting the chase. Clicks pass through the food to the app underneath.
+While you type, use the pointer, play, run a focus timer or leave your whale resting, a new drop can wait up to 150 seconds. Once food starts falling, you can type, click, scroll, or move the pointer without interrupting the chase. Clicks pass through the food to the app underneath.
 
 Starting a focus timer during a chase puts the drop back on hold without extending its original 150-second limit. Hiding your whale or turning on Reduce Motion disables automatic drops.
 
@@ -153,7 +155,7 @@ Your swimmer earns 25 extra XP for each of the first five automatic catches of t
 
 ## Read the dashboard
 
-Click **CPU**, **Memory**, or **Network** to open **System**. Choose **Details** for the full charts and the breakdowns below.
+Click **CPU**, **RAM**, or **Network** to open **System**. Choose **Details** for the full charts and the breakdowns below.
 
 **CPU** shows the percentage of time all cores spent working over roughly the last second. At 100%, every core was busy for nearly the whole interval. The average and peak cover the samples shown on the chart.
 
@@ -165,7 +167,9 @@ Select **Focus**, choose 5, 15, 25, or 50 minutes, and click **Start focus**. Th
 
 ## Shop
 
-With growth on, click **Shop** at the bottom of the dashboard or open **My whale → Shop**. Your balance appears at the top. The bar at the bottom tracks progress toward your next pearl. You earn one pearl for every 20,000 new tokens. Use **Style** for additional outfits and companions, **Care** for food and boosts, **Gear** for game equipment, **Quests** for expeditions and **Deals** for daily discounts. Hover over a tile to preview it and click to hold the preview. Check the selected item and price before confirming a purchase.
+With growth on, click **Shop** at the bottom of the dashboard or open **My whale → Shop**. Your balance appears at the top. The bar at the bottom of **Basics** tracks progress toward your next pearl. You earn one pearl for every 20,000 new tokens.
+
+Choose **Style** for outfits and companions, **Care** for food and boosts, or **Gear** for game equipment. Under **Today**, open **Deals** for discounts or **Quests & trips** for daily goals and expeditions. A dot next to **Today** means you have a reward to claim.
 
 In **Basics**, choose **Hats** or **Colors** to browse five items in each category. Hover over an item to preview it. Click its tile to keep the preview on your swimmer. You spend pearls only when you click **Buy & wear** or **Buy & apply**. All swimmers in your pod can use the purchase.
 
@@ -219,7 +223,7 @@ Run these commands from the repository root in a macOS desktop session with Xcod
 
 ### Check the menu, map, and display alignment offscreen
 
-Run the test build with `--verify-map` to render the menus in English and Korean without showing windows. The test uses temporary preferences and synthetic usage data. It exercises navigation, shop previews, focus timers, language changes with an unsaved name, and travel to all 13 regions. It checks that locked stops stay locked, earlier progress carries over, and each region has its own food. It also checks automatic travel, swim path preferences, saved companion choices, and turns at the edge of the desktop. The animation tests check idle rotation, partner priority and the orca’s two tail strikes while climbing and descending. A separate rendering test exercises all seven friends together. Inspect `test-friends.png` for the desktop layers and `test-friends-card.png` for the exported card.
+Run the test build with `--verify-map` to render the menus in English and Korean without showing windows. The test uses temporary preferences and synthetic usage data. It exercises navigation, shop previews, focus timers, language changes with an unsaved name, and travel to all 13 regions. It checks that locked stops stay locked, earlier progress carries over, and each region has its own food. It also checks automatic travel, swim path preferences, saved companion choices, and turns at the edge of the desktop. The animation tests check when friends join, the five-minute rest, partner priority and the orca’s two tail strikes while climbing and descending. A separate rendering test exercises all seven friends together. Inspect `test-friends.png` for the desktop layers and `test-friends-card.png` for the exported card.
 
 The tests click each swimmer as it turns, check that surrounding pixels ignore clicks, and exercise the dashboard with both signed and manual update offers. They simulate typing and pointer movement to check that nearby wildlife hides while food that’s already falling stays visible. Each of the six swimmers chases food across five simulated displays in both directions. Each catch should award XP once.
 

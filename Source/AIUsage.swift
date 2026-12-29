@@ -26,6 +26,7 @@ final class AIUsage {
 
   typealias Receive = (String, Int, Int) -> Void
   var allowance: Allowance?
+  private(set) var lastLimit: Date?
   var reports = [String: Allowance]()
   var onLinkChange: (() -> Void)?
   private(set) var link: UsageLink = .checking
@@ -75,6 +76,7 @@ final class AIUsage {
     reader.onQuota = { [weak self] value in
       DispatchQueue.main.async { [weak self] in
         guard let self, self.generation == token, self.allowance != value else { return }
+        if let value, !value.live(at: Date()).isEmpty { self.lastLimit = value.recorded }
         self.allowance = value
         self.onLinkChange?()
       }
@@ -141,6 +143,7 @@ final class AIUsage {
     reader = nil
     generation += 1
     allowance = nil
+    lastLimit = nil
     reports.removeAll()
     fallback?.cancel()
     fallback = nil

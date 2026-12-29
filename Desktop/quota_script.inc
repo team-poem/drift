@@ -6,7 +6,7 @@ R"JS((function(){
  window.__driftBusy=true;
  async function read(url,opts={}){
     const r=await fetch(url,{...opts,credentials:'include',redirect:'error',cache:'no-store'});
-    if(!r.ok)throw Error();
+    if(!r.ok)throw r.status;
     return JSON.parse((await r.text()).replace(/^\)\]\}'/,''));
  }
  const rows=[];
@@ -76,6 +76,7 @@ R"JS((function(){
     if(!Array.isArray(orgs))return;
     const active=document.cookie.match(/(?:^|;\s*)lastActiveOrg=([^;]*)/)?.[1];
     const org=orgs.length===1?orgs[0]:orgs.find(o=>o.uuid===active);
+    if(!org && orgs.length>1)throw 409;
     if(!org || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(org.uuid))return;
     const usage=await read('https://claude.ai/api/organizations/'+org.uuid+'/usage');
     for(const [period,kind,minutes] of [['five_hour','session',300],['seven_day','weekly_all',10080]]){
@@ -85,6 +86,10 @@ R"JS((function(){
  }
  [cursor,gemini,qwen,claude][source-3]().then(()=>{
     if(rows.length)window.__driftReading=JSON.stringify(rows.sort((a,b)=>(a[0]<0?1e6:a[0])-(b[0]<0?1e6:b[0])));
- }).catch(()=>{}).finally(()=>setTimeout(()=>window.__driftBusy=false,12000));
+    else if(!interactive)window.__driftReading='[-204]';
+ }).catch(status=>{
+    const code=[401,403,409,429].includes(status)?status:502;
+    if(!interactive)window.__driftReading=JSON.stringify([-code]);
+ }).finally(()=>setTimeout(()=>window.__driftBusy=false,12000));
  return '';
 })())JS"

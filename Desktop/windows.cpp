@@ -895,7 +895,8 @@ struct Desktop {
             LASTINPUTINFO last{sizeof(last), 0};
             double idle = GetLastInputInfo(&last) ? (GetTickCount() - last.dwTime) / 1000. : -1;
             activity.update(GetTickCount64() / 1000., p.x, p.y,
-                            holding || (GetAsyncKeyState(VK_LBUTTON) & 0x8000),
+                            holding || ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) |
+                                         GetAsyncKeyState(VK_MBUTTON)) & 0x8000),
                             IsWindowVisible(dashboard), idle);
         }
         if (redrawBar) {
