@@ -18,7 +18,8 @@ struct QuotaStack {
   }
   static let slot = max(12 + size("100%", quota), size("RAM", label) + 2 + size("100%", number))
   var columns: Int { rows.isEmpty ? 1 : max(rows.count, readings.count) }
-  var width: CGFloat { 27 + Self.slot * CGFloat(columns) + (columns == 2 ? 5 : 0) }
+  var badgeOnly: Bool { rows.isEmpty && readings.isEmpty }
+  var width: CGFloat { badgeOnly ? 24 : 27 + Self.slot * CGFloat(columns) + (columns == 2 ? 5 : 0) }
 
   func frame(_ whale: NSImage) -> NSImage {
     let image = NSImage(size: .init(width: width, height: 20), flipped: true) { _ in
@@ -102,14 +103,16 @@ extension SwiftWhale {
     let label = barLabel(font: b.font ?? NSFont.systemFont(ofSize: 12))
     if abs(status.length - label.length) > 0.5 { status.length = label.length }
     if let stack = label.stack {
-      let key = label.title + String(describing: stack.signals) + String(stack.badge)
+      let key = stack.badgeOnly ? "badge-\(stack.badge)"
+        : label.title + String(describing: stack.signals) + String(stack.badge)
       if stackKey != key {
         stackedMarks = marks.map { stack.frame($0) }
         stackKey = key
-        b.title = ""
-        b.imagePosition = .imageOnly
+        b.imagePosition = stack.badgeOnly ? .imageLeft : .imageOnly
         b.image = stackedMarks.first
       }
+      let caption = stack.badgeOnly ? label.title : ""
+      if b.title != caption { b.title = caption }
     } else {
       if !stackedMarks.isEmpty {
         stackedMarks.removeAll()
@@ -293,7 +296,10 @@ extension SwiftWhale {
     let padding = title.split(separator: "%", omittingEmptySubsequences: false).dropLast().reduce(0)
     { $0 + max(0, 3 - $1.reversed().prefix(while: { $0.isNumber }).count) }
     let reserved = measured + ceil(Double(padding) * "0".size(withAttributes: [.font: font]).width)
-    return (title, parts.isEmpty ? 29 : max(hasTokens ? width : reserved, measured), hint, nil)
+    // A commit or a tool with no quota can arrive while only the whale or a text metric is visible.
+    let badge = glance.badge(excluding: [])
+    let icon = badge == 0 ? nil : QuotaStack(rows: [], readings: [], badge: badge)
+    return (title, parts.isEmpty ? 29 : max(hasTokens ? width : reserved, measured), hint, icon)
   }
   @objc func barOptions() {
     hoverCard?.hide()

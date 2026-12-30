@@ -144,6 +144,23 @@
       let bar = app.barLabel(font: font)
       precondition(bar.stack?.badge == 3 && bar.hint.contains(activityText(3)))
       precondition(app.glanceContent().rows.first?.left == nil && app.popover == nil)
+      app.showNumber = false
+      let approval = app.barLabel(font: font)
+      precondition(approval.stack?.badge == 3 && approval.length == 29)
+      let saved = app.glance
+      app.glance = GlanceState(gitEvent: 1)
+      let commit = app.barLabel(font: font)
+      precondition(commit.stack?.badge == 6 && commit.stack?.width == 24 && commit.length == 29)
+      app.showNumber = true
+      app.metric = 2
+      let withBadge = app.barLabel(font: font)
+      app.glance.gitEvent = 0
+      let withoutBadge = app.barLabel(font: font)
+      precondition(withBadge.stack?.badge == 6 && withoutBadge.stack == nil)
+      precondition(!withBadge.title.isEmpty && withBadge.title == withoutBadge.title
+        && withBadge.length == withoutBadge.length)
+      app.metric = 0
+      app.glance = saved
       let date = Date()
       let reset = date.addingTimeInterval(3600)
       func measure(_ age: Double, _ left: Int) {
