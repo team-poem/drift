@@ -238,6 +238,7 @@ extension SwiftWhale {
     return false
   }
   @objc func change(_ n: Notification) {
+    hoverCard?.hide()
     if n.name == NSWorkspace.activeSpaceDidChangeNotification {
       // Switching desktops is not a new swim. Never reset an in-flight meal,
       // the pending queue, or the sampling history just because focus moved.
@@ -267,6 +268,11 @@ extension SwiftWhale {
       NSWorkspace.sessionDidBecomeActiveNotification:
       locked = false
     default: break
+    }
+    if sleeping || locked {
+      glance = GlanceState()
+      reaction = DriftReaction()
+      reactionBubble = 0
     }
     if monitoringAI && !sleeping && !locked && [
       NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,

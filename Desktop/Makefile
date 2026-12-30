@@ -7,7 +7,7 @@ CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread
 CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
 VERIFY = monocypher monocypher-ed25519
 UPDATE = updates update_install $(VERIFY)
-COMMON = sync app state motion play play_art draw ui readings usage claude_status sqlite3 $(UPDATE) pixels
+COMMON = sync app state motion play play_art draw ui readings usage claude_status git_activity sqlite3 $(UPDATE) pixels
 ifeq ($(PLATFORM),windows)
 CPPFLAGS += -D_USE_MATH_DEFINES
 PREFIX ?= x86_64-w64-mingw32-
@@ -54,15 +54,18 @@ $(OUT)/test$(TEST_SUFFIX): $(OUT)/tests.o $(addprefix $(OUT)/,$(addsuffix .o,$(C
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
 $(OUT)/claude-status-test$(TEST_SUFFIX): $(OUT)/claude_status.o $(OUT)/claude_status_test.o
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
+$(OUT)/git-activity-test$(TEST_SUFFIX): $(OUT)/git_activity.o $(OUT)/git_activity_test.o
+	$(CXX) -pthread $^ $(TEST_LINK) -o $@
 $(OUT)/usage-test$(TEST_SUFFIX): $(OUT)/usage.o $(OUT)/claude_status.o $(OUT)/sqlite3.o $(OUT)/usage_test.o
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
 $(OUT)/update-test$(TEST_SUFFIX): $(OUT)/update_test.o $(addprefix $(OUT)/,$(addsuffix .o,$(UPDATE)))
 	$(CXX) -pthread $^ $(TEST_LINK) -o $@
-build-tests: $(OUT)/update-test$(TEST_SUFFIX) $(OUT)/test$(TEST_SUFFIX) $(OUT)/usage-test$(TEST_SUFFIX) $(OUT)/claude-status-test$(TEST_SUFFIX)
+build-tests: $(OUT)/update-test$(TEST_SUFFIX) $(OUT)/test$(TEST_SUFFIX) $(OUT)/usage-test$(TEST_SUFFIX) $(OUT)/claude-status-test$(TEST_SUFFIX) $(OUT)/git-activity-test$(TEST_SUFFIX)
 test: $(APP) build-tests
 	$(APP) --self-test
 	$(OUT)/test$(TEST_SUFFIX)
 	$(OUT)/usage-test$(TEST_SUFFIX)
 	$(OUT)/claude-status-test$(TEST_SUFFIX)
+	$(OUT)/git-activity-test$(TEST_SUFFIX)
 	$(OUT)/update-test$(TEST_SUFFIX)
 -include $(wildcard $(OUT)/*.d)

@@ -306,7 +306,7 @@ Response echo(const Swim &v, int kind, double delay) {
 }
 } // namespace
 
-void Swim::shoal(const State &s, double heading, double tilt, double dt, bool quiet) {
+void Swim::shoal(State &s, double heading, double tilt, double dt, bool quiet) {
     Image &im = body.image;
     int cx = im.w / 2, cy = im.h / 2;
     if (nearbyLife && s.region < SeaCoast) {
@@ -320,6 +320,12 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
     bool partner = s.grow && s.partner >= 0 && s.partner < int(s.pod.size()) && s.partner != s.index;
     bool duet = s.grow && trick == 8;
     partyGather(&party, partner || duet ? 128 : invited, quiet, duet && !focused, dt);
+    int arrivals = schoolArrivals(&party, quiet && !duet ? (partner ? 128 : invited) : 0);
+    if (arrivals) {
+        if (s.rememberSwim(arrivals)) dirty = true;
+        for (int slot = 0; slot < 8; ++slot)
+            if (arrivals & (1 << slot)) schoolVisit(&party, slot, s.visitDays(slot));
+    }
     bool cruise = quiet && !reduced && !game && !trick && move < 0 && foodTime < 0 &&
                   !ambient.active && !ocean.breathing && look < .05;
     schoolStep(&socialSwim, &party, oceanTemper(s.grow ? s.active().seed : 0), heading, dt, cruise);
@@ -354,6 +360,10 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
     if (family) {
         const auto &p = partner ? s.pod[s.partner] : s.active();
         int species = partner ? p.species : s.kind;
+        if (partner) {
+            bool leads = p.form == s.active().form ? s.partner < s.index : p.form > s.active().form;
+            schoolLesson(&socialSwim, &party, leads, cruise && std::abs(heading) > .96);
+        }
         double width = widths[7] = std::clamp(60.48 * scale, 42., 82.);
         auto response = echo(*this, s.kind, .09);
         double arc = reduced ? 0 : .16 * std::sin(clock * .83) + .30 * response.arc;
@@ -373,7 +383,7 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
             pose.sweep = std::sin(pi * u);
         }
         double pitch = .72 * std::clamp(tilt, -.6, .6) * (1 - pose.weight) -
-                       heading * (pose.pitch + .4 * response.tilt);
+                       heading * (pose.pitch + .4 * response.tilt + socialSwim.echoTilt);
         auto &f = follow(7,
                          {trail * std::cos(lean) - gap * std::sin(lean),
                           trail * std::sin(lean) + gap * std::cos(lean)},
@@ -381,7 +391,7 @@ void Swim::shoal(const State &s, double heading, double tilt, double dt, bool qu
         pose.front = std::sin(pi * movement::sweep(f.yaw));
         Color raw[112 * 60];
         uint8_t mask[112 * 60];
-        swimmer(raw, mask, &pose, phase * (partner ? 1.06 : 1.36) - 1.3, species, load,
+        swimmer(raw, mask, &pose, phase * (partner ? 1.06 : 1.36) - 1.3 + socialSwim.echoBeat, species, load,
                 partner ? p.stage() : 0, p.route, partner ? p.dye : 0, partner ? p.hat : 0, -1, p.seed,
                 0, s.skin, partner ? p.markingProgress().count : 0);
         fadeFriend(raw, 7);

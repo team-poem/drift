@@ -102,6 +102,33 @@ struct WindowsHost final : Host {
     }
     HWND parent = nullptr;
     bool modal = false;
+    fs::path pickGitFolder(bool ko) override {
+        if (smoke) return {};
+        HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        IFileOpenDialog *dialog = nullptr;
+        fs::path folder;
+        if (SUCCEEDED(init) && SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
+                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+            dialog->SetTitle(ko ? L"Git 저장소 폴더 선택" : L"Choose a Git repository");
+            modal = true;
+            IShellItem *item = nullptr;
+            if (SUCCEEDED(dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+                                            FOS_DONTADDTORECENT | FOS_NOCHANGEDIR |
+                                            FOS_PATHMUSTEXIST)) &&
+                SUCCEEDED(dialog->Show(parent)) && SUCCEEDED(dialog->GetResult(&item))) {
+                PWSTR value = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &value))) {
+                    folder = value;
+                    CoTaskMemFree(value);
+                }
+                item->Release();
+            }
+            modal = false;
+            dialog->Release();
+        }
+        if (SUCCEEDED(init)) CoUninitialize();
+        return folder;
+    }
     std::string promptName(const std::string &current, bool ko) override {
         if (smoke) return {};
         NamePrompt dialog{wide(current), ko};

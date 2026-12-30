@@ -13,6 +13,12 @@ To see how a calf grows before you start, choose **My whale → Preview growth s
 
 Right-click or Control-click the menu bar whale for the full menu, including **Play → How to Play**, **Display alignment…**, and **Quit Drift**.
 
+## Check Drift without clicking
+
+Use **Limits left** in the menu bar to see [a live preview](../docs/images/Menu-hover.png). [Activity marks](AIUsage.md#agent-activity) sit beside the two visible quotas. If a tool has no quota or its quota isn’t on the bar, look for a mark on the whale. Hover for a moment to see which tool it belongs to, how long until the next reset and how today’s token count compares with yesterday’s. The preview lets clicks through and closes when you move away.
+
+You can also [choose a Git repository](GitActivity.md). Commits and pushes show up briefly on the whale. During a break, look for bubbles after a commit or a faster stroke after a push.
+
 ## Switch between English and Korean
 
 Open **Settings → Language** (**설정 → 언어**) and choose **English** or **한국어**. The menu bar and open panels switch languages immediately. Your swimmer’s name, outfit, and saved progress stay the same. [See the Korean settings](../docs/images/Settings-ko.png) and [overview](../docs/images/Overview-ko.png).

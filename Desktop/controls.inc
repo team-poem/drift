@@ -67,8 +67,15 @@ case Page::Advanced: {
     c.row(AnimateIcon, t("Animate tray icon", "트레이 아이콘 움직임"), on(s.animateIcon), 213, 44,
           s.animateIcon, 26, 259);
     c.row(Power, t("Frame rate", "프레임 속도"), s.eco ? "24 FPS" : "60 FPS", 264, 44);
-    c.foot(t("Each species has its own idle actions", "쉴 때는 종마다 다른 동작을 보여주고"), 353);
-    c.foot(t("and sometimes performs its signature move.", "가끔 고유 동작도 선보여요."), 376);
+    c.row(GitFolder, t("Git reactions", "Git 활동에 반응"),
+          s.gitFolder.empty() ? t("Choose folder…", "폴더 선택…") : t("Disconnect", "연결 해제"),
+          315, 44, !s.gitFolder.empty());
+    if (!s.gitFolder.empty()) {
+        c.foot(gitActivity.state() < 0 ? t("Repository unavailable", "저장소를 찾을 수 없어요")
+                                       : fs::u8path(s.gitFolder).filename().u8string(), 365);
+    }
+    c.foot(t("Each species has its own idle actions", "쉴 때는 종마다 다른 동작을 보여주고"), 406);
+    c.foot(t("and sometimes performs its signature move.", "가끔 고유 동작도 선보여요."), 429);
     break;
 }
 case Page::Bar: {

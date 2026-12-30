@@ -62,6 +62,7 @@ struct Host {
     virtual bool setStartsAtLogin(bool on) = 0;
     virtual void openReleases() = 0;
     virtual std::string promptName(const std::string &, bool) { return {}; }
+    virtual fs::path pickGitFolder(bool) { return {}; }
     virtual int savePNG(const Panel &, bool) { return 0; } // 1 saved, 0 cancelled, -1 failed
     // Measure the 13 px bold strip font using the same renderer as the panel.
     virtual int readingWidth(const std::string &text, bool) { return int(text.size()) * 10; }

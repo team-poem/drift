@@ -25,6 +25,27 @@ final class AIUsage {
   }
 
   typealias Receive = (String, Int, Int) -> Void
+  private var observed = DriftActivity()
+  var activity: Int { Int(driftActivityAt(&observed, Date().timeIntervalSince1970)) }
+  private static let activityKeys = [
+    "Claude Code": "claude", "Codex": "codex", "Gemini CLI": "gemini", "Cursor": "cursor",
+    "OpenCode": "opencode", "Copilot": "copilot", "Other": "other",
+  ]
+  fileprivate static func activityFile(_ home: URL, provider: String) -> URL? {
+    guard let key = activityKeys[provider] else { return nil }
+    return home.appendingPathComponent("Library/Application Support/Drift/\(key)-activity.json")
+  }
+  static func recordActivity(_ args: [String], home: URL) throws {
+    guard args.count == 2, let provider = activityKeys.first(where: { $0.value == args[0] })?.key,
+      !args[1].utf8.contains(0), driftHookActivity(args[1]) >= 0,
+      let file = activityFile(home, provider: provider)
+    else { throw UsageBridge.BridgeError.invalidArguments }
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let data = try JSONSerialization.data(withJSONObject: [
+      "state": args[1], "timestamp": Date().timeIntervalSince1970,
+    ])
+    try data.write(to: file, options: .atomic)
+  }
   var allowance: Allowance?
   private(set) var lastLimit: Date?
   var reports = [String: Allowance]()
@@ -66,6 +87,13 @@ final class AIUsage {
       }
     }
     self.reader = reader
+    reader.onActivity = { [weak self] events, changed in
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == token else { return }
+        self.observed = events
+        if changed { self.onLinkChange?() }
+      }
+    }
     reader.onReports = { [weak self] values in
       DispatchQueue.main.async { [weak self] in
         guard let self, self.generation == token, self.reports != values else { return }
@@ -142,6 +170,7 @@ final class AIUsage {
     refreshing = false
     reader = nil
     generation += 1
+    observed = DriftActivity()
     allowance = nil
     lastLimit = nil
     reports.removeAll()
@@ -188,6 +217,66 @@ private struct CursorState {
 }
 
 private final class Reader {
+  var onActivity: ((DriftActivity, Bool) -> Void)?
+  private var events = DriftActivity()
+  private var activityFile: URL?
+  private var hookModified: Date?
+  private var activityChanged = false
+  private var lastActivity: Int32 = 0
+
+  private func publishActivity(at now: Date) {
+    let current = driftActivityAt(&events, now.timeIntervalSince1970)
+    guard activityChanged || current != lastActivity else { return }
+    onActivity?(events, current != lastActivity)
+    lastActivity = current
+    activityChanged = false
+  }
+
+  private func pollHook(at now: Date) {
+    guard let file = activityFile,
+      let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+      let modified = attrs[.modificationDate] as? Date, modified != hookModified,
+      attrs[.type] as? FileAttributeType == .typeRegular, let size = attrs[.size] as? Int,
+      (1...256).contains(size) else { return }
+    let fd = open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { return }
+    let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { try? input.close() }
+    guard let data = try? input.read(upToCount: 257), data.count == size else { return }
+    hookModified = modified
+    guard let row = try? JSONSerialization.jsonObject(with: data) as? Record,
+      let stamp = row["timestamp"] as? Double, let name = row["state"] as? String,
+      !name.utf8.contains(0) else { return }
+    driftRecordActivity(&events, 0, driftHookActivity(name), 1, stamp, start.timeIntervalSince1970,
+                        now.timeIntervalSince1970)
+    activityChanged = true
+  }
+
+  private func observe(_ row: Record, _ source: String, _ cursor: CursorState, _ value: Count) {
+    let type = row["type"] as? String ?? ""
+    var session = cursor.sessionHash.map { UInt64(truncatingIfNeeded: $0) } ?? cursor.inode
+    var event: Int32 = 0
+    if source == "Codex", type == "event_msg",
+      let payload = row["payload"] as? Record, let name = payload["type"] as? String {
+      event = driftCodexActivity(name)
+    } else if source == "Claude Code" {
+      guard row["isSidechain"] as? Bool != true else { return }
+      if let id = row["sessionId"] as? String, !id.isEmpty { session = UInt64(truncatingIfNeeded: id.hashValue) }
+      let message = row["message"] as? Record
+      if type == "assistant" && message == nil { return }
+      let progress = row["data"] as? Record
+      event = driftClaudeActivity(type, message?["stop_reason"] as? String ?? "",
+                                  progress?["type"] as? String ?? "", row["notification_type"] as? String ?? "",
+                                  row["isApiErrorMessage"] as? Bool == true ? 1 : 0)
+    }
+    if event == 0 && value.positive { event = 1 }
+    guard event != 0, let iso = row["timestamp"] as? String,
+      let date = withFraction.date(from: iso) ?? withoutFraction.date(from: iso), date >= start
+    else { return }
+    driftRecordActivity(&events, session, event, 0, date.timeIntervalSince1970, start.timeIntervalSince1970,
+                        Date().timeIntervalSince1970)
+    activityChanged = true
+  }
   var onQuota: ((Allowance?) -> Void)?
   var onReports: (([String: Allowance]) -> Void)?
   private var reportFolder: URL?
@@ -265,6 +354,9 @@ private final class Reader {
     home: URL, env: [String: String], enabled: Set<String>, start: Date = Date(),
     receive: @escaping AIUsage.Receive
   ) {
+    if enabled.count == 1, let provider = enabled.first {
+      activityFile = AIUsage.activityFile(home, provider: provider)
+    }
     if enabled.count == 1, let provider = enabled.first, provider != "Codex" {
       allowanceFile = Allowance.file(home, provider)
       if provider == "Claude Code" {
@@ -450,6 +542,8 @@ private final class Reader {
   // Check a small set of recent files frequently. Older threads can resume in any
   // date folder, so periodically discover changes by mtime, without reading history.
   func poll(now: Date = Date(), rescan: Bool = false) {
+    pollHook(at: now)
+    defer { publishActivity(at: now) }
     if let file = allowanceFile {
       let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
         .contentModificationDate
@@ -499,6 +593,8 @@ private final class Reader {
       status = link
       if fresh > 0 || cached > 0 {
         if provider == "Cursor" { cursorNative = true }
+        events.recent = now.timeIntervalSince1970
+        activityChanged = true
         receive(provider, fresh, cached)
       }
     }
@@ -625,6 +721,7 @@ private final class Reader {
       let provider = source == "Other" ? UsageBridge.sharedProvider(row["provider"]) : source
       if source == "Codex" { quota(row) }
       let value = decode(row, source: provider, cursor: &cursor)
+      if source == "Codex" || source == "Claude Code" { observe(row, source, cursor, value) }
       guard value.positive else { return }
       totals[provider] = (totals[provider] ?? Count()) + value
       if active.last != provider {
@@ -644,12 +741,8 @@ private final class Reader {
           continue
         }
         let line = data[startIndex..<i]
-        if source == "Codex" && line.range(of: Data("\"token_count\"".utf8)) == nil
-          && line.range(of: Data("\"session_meta\"".utf8)) == nil
-        {
-          continue
-        }
-        if source == "Claude Code" && line.range(of: Data("\"usage\"".utf8)) == nil { continue }
+        if source == "Codex" && !Self.codexEvents.contains(where: { line.range(of: $0) != nil }) { continue }
+        if source == "Claude Code" && !Self.claudeEvents.contains(where: { line.range(of: $0) != nil }) { continue }
         autoreleasepool {
           if let row = try? JSONSerialization.jsonObject(with: line) as? Record {
             accumulate(row)
@@ -666,6 +759,11 @@ private final class Reader {
     cursor.modified = attrs[.modificationDate] as? Date
     if let modified = cursor.modified { activePaths[path] = modified }
     files[path] = cursor
+    if source != "Claude Code" && source != "Codex" && !active.isEmpty {
+      events.recent = Date().timeIntervalSince1970
+      activityChanged = true
+    }
+    publishActivity(at: Date())
     for provider in active {
       if let total = totals[provider] {
         if source == "Cursor" { cursorBridge = true }
@@ -674,6 +772,9 @@ private final class Reader {
       }
     }
   }
+  private static let codexEvents = ["event_msg", "token_count", "session_meta"].map { Data("\"\($0)\"".utf8) }
+  private static let claudeEvents = ["assistant", "progress", "notification", "permission_request"]
+    .map { Data("\"\($0)\"".utf8) }
 }
 
 #if DRIFT_TEST
@@ -700,6 +801,62 @@ private final class Reader {
       let sample = home.appendingPathComponent("quota-test").resolvingSymlinksInPath()
       let limitFile = sample.appendingPathComponent(".codex/sessions/current.jsonl")
       let now = Date()
+      do {
+        let user = sample.appendingPathComponent("activity")
+        let file = user.appendingPathComponent(".codex/sessions/live.jsonl")
+        let reader = Reader(home: user, env: [:], enabled: ["Codex"], start: now.addingTimeInterval(-7)) {
+          _,_,_ in preconditionFailure("State must never award tokens")
+        }
+        var state: Int32 = 0
+        reader.onActivity = { events, _ in
+          var copy = events
+          state = driftActivityAt(&copy, now.timeIntervalSince1970)
+        }
+        func event(_ type: String, _ seconds: Double) {
+          let iso = ISO8601DateFormatter().string(from: now.addingTimeInterval(seconds))
+          let line = #"{"type":"event_msg","timestamp":"\#(iso)","payload":{"type":"\#(type)"}}"#
+          write(file, line + "\n", FileManager.default.fileExists(atPath: file.path))
+          reader.changed(file.path)
+        }
+        event("task_complete", -10)
+        precondition(state == 0)
+        event("task_started", -6)
+        precondition(state == 2)
+        event("exec_approval_request", -5)
+        event("turn_aborted", -6)
+        precondition(state == 3)
+        event("task_complete", -3)
+        precondition(state == 4)
+        event("turn_aborted", -2)
+        precondition(state == 5)
+        precondition((try? recordActivity(["../x", "approval"], home: user)) == nil)
+        precondition((try? recordActivity(["claude", "foo"], home: user)) == nil)
+        precondition(Set(activityKeys.keys) == Set(allProviders))
+        try! recordActivity(["codex", "approval"], home: user)
+        reader.poll()
+        precondition(state == 3)
+        try! recordActivity(["codex", "clear"], home: user)
+        reader.poll()
+        precondition(state == 0)
+        let claude = Reader(home: user, env: [:], enabled: ["Claude Code"], start: now.addingTimeInterval(-5)) {
+          _,_,_ in preconditionFailure("State must never award tokens")
+        }
+        claude.onActivity = reader.onActivity
+        let log = user.appendingPathComponent(".claude/projects/test/live.jsonl")
+        let iso = ISO8601DateFormatter().string(from: now)
+        let prompt = #"{"type":"assistant","timestamp":"\#(iso)","message":{"stop_reason":"tool_use"}}"#
+        write(log, prompt + "\n")
+        claude.changed(log.path)
+        precondition(state == 1)
+        write(log, prompt.replacingOccurrences(of: "tool_use", with: "end_turn") + "\n", true)
+        claude.changed(log.path)
+        precondition(state == 4)
+        var signals = DriftActivity()
+        driftRecordActivity(&signals, 1, 3, 0, 100, 95, 100)
+        driftRecordActivity(&signals, 2, 4, 0, 101, 95, 101)
+        precondition(driftActivityAt(&signals, 105) == 3 && driftActivityAt(&signals, 281) == 0)
+        print("Agent activity, hook validation, concurrent sessions and expiry passed.")
+      }
       let stamp = ISO8601DateFormatter().string(from: now.addingTimeInterval(-10))
       let resets = Int(now.timeIntervalSince1970) + 120
       let row: [String: Any] = [

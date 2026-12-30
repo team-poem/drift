@@ -28,6 +28,10 @@ struct Profile {
     int species = 0, born = 0, form = 0, route = 0, bond = 0;
     std::uint32_t seed = 0;
     std::uint64_t totalTokens = 0;
+    int firstEvolutionDay = 0, maxLevelDay = 0;
+    struct Visit { int lastDay = 0, count = 0; };
+    std::map<int, Visit> visits;
+    int ageInDays(int day) const { return born ? std::max(1, day - born + 1) : 1; }
     int level() const {
         int l = 1;
         while (l < 100 && xp >= threshold(l + 1))
@@ -77,6 +81,7 @@ struct State {
     int growthMode = 0, skin = 0, opacity = 3, lane = 0, nearby = 2, typing = 1, afterCross = 0;
     int syncMask = 0;
     bool sharedIcon = false, monitorPaused = false;
+    std::string gitFolder;
     bool monitoring() const { return grow || monitorPaused; }
     int reading = 6, counter = 5, corner = 0;
     int lastSlalom = 0, bestSlalom = 0;
@@ -127,6 +132,8 @@ struct State {
     bool select(int i);
     bool adopt(const std::string &name, int species);
     bool rename(const std::string &name);
+    int visitDays(int slot) const;
+    bool rememberSwim(int mask);
     void advance();
     bool evolve(int stage, int route);
     int earn(int xp);

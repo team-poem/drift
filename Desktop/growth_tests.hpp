@@ -1,6 +1,26 @@
 #pragma once
 // Included inside tests.cpp after Sandbox and checkPanel.
 void growthStateTests() {
+    assert(!schoolAnniversary(29) && schoolAnniversary(30) == 1 &&
+           schoolAnniversary(100) == 2 && schoolAnniversary(365) == 3);
+    assert(schoolAnniversaryBeat(3, 0) == 0 && schoolAnniversaryBeat(3, 17) == 0);
+    SwimParty party{};
+    SchoolCycle pair{};
+    party.idle = 4;
+    partyGather(&party, 128, true, false, .5);
+    assert(!schoolArrivals(&party, 128));
+    partyGather(&party, 128, true, false, .5);
+    assert(schoolArrivals(&party, 128) == 128 && !schoolArrivals(&party, 128));
+    party.idle = 6.96;
+    schoolVisit(&party, 7, 1);
+    schoolLesson(&pair, &party, false, true);
+    double early = pair.echoBeat;
+    schoolVisit(&party, 7, 7);
+    schoolLesson(&pair, &party, false, true);
+    assert(pair.echoBeat > early && pair.nod > .15);
+    schoolStep(&pair, &party, 0, 1, .033, false);
+    schoolLesson(&pair, &party, false, false);
+    assert(!pair.echoTilt && !pair.echoBeat && !pair.nod);
     Profile swimmer;
     for (int level = 2; level <= 100; ++level) {
         swimmer.xp = threshold(level) - 1;
@@ -41,6 +61,7 @@ void growthStateTests() {
     assert(s.evolve(2, 3) && s.active().route == 3);
     s.earn(threshold(100) - s.active().xp);
     assert(s.active().stage() == 5 && !s.active().pending() && s.canAdopt());
+    assert(s.active().firstEvolutionDay == 1 && s.active().maxLevelDay == 1);
     for (int n = 0; n < 3; n++) {
         const int goals[] = {300, 1200, 3000};
         int gap = threshold(100) + goals[n] - s.active().xp;
@@ -69,6 +90,7 @@ void growthStateTests() {
     s.quietEvolution = true;
     assert(s.play() == 15 && s.play() == 15 && !s.play());
     s.partner = 0;
+    assert(s.rememberSwim(128) && !s.rememberSwim(128) && s.visitDays(7) == 1);
     s.scales["0-1"] = 115;
     s.showMix = true;
     s.sources = 17;
@@ -88,10 +110,17 @@ void growthStateTests() {
     t.fresh[5] = 1000;
     assert(s.consume(t) == 65 && s.accent() == 0xacb98d && s.workDays == 2);
     assert(s.today.counts.fresh[5] == 1000 && s.active().totalTokens == 2000 && s.distance == 2000);
+    assert(s.rememberSwim(128) && s.visitDays(7) == 2);
     assert(s.save(h.dir));
     State loaded;
     assert(loaded.load(h.dir) && loaded.pod.size() == 2 && loaded.index == 1 && loaded.partner == 0);
     assert(loaded.pod[0].seed == seed && loaded.pod[0].route == 3 && loaded.active().name == "Pip");
+    assert(loaded.pod[0].firstEvolutionDay == 1 && loaded.pod[0].maxLevelDay == 1);
+    assert(loaded.visitDays(7) == 2 && loaded.visitDays(0) == 0);
+    State switched = loaded;
+    switched.index = 0;
+    switched.partner = 1;
+    assert(switched.visitDays(7) == 2);
     assert(loaded.pod[0].markingProgress().count == 3 && !loaded.active().markingProgress().count);
     assert(loaded.showMix && !loaded.showTotals && loaded.quietEvolution && !loaded.evolved);
     assert(loaded.scales["0-1"] == 115 && loaded.mix() == s.mix() && loaded.accent() == s.accent());
@@ -157,6 +186,7 @@ void legacyGrowthTests() {
     State s;
     assert(s.load(h.dir) && s.ko && s.grow && s.index == 1 && s.pod.size() == 2);
     assert(s.kind == 3 && s.active().xp == 60 && s.active().dye == 1);
+    assert(!s.pod[0].firstEvolutionDay && !s.pod[0].maxLevelDay && s.pod[0].visits.empty());
     assert(s.pod[0].hat == 1 && s.pod[0].xp == 8500 && s.pod[0].stage() == 3 && s.canAdopt());
     assert(s.pearls() == 111 && s.region == 2 && s.shifts["left"] == -90);
     assert(s.today.xp == 122 && s.today.counts.fresh[4] == 1000 && !s.today.counts.fresh[5]);

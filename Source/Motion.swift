@@ -82,6 +82,19 @@ extension SwiftWhale {
               dt, swimmingPose.inclination, swimmingPose.bank, react ? load : 0,
               cruise ? 1 : 0, free ? 1 : 0, canBreathe ? 1 : 0, quietPod ? 1 : 0,
               meal ? elapsed : -1, bait.destination.y - positionNow.y)
+    if growing && refresh { party.anniversary = schoolAnniversary(Int32(clamping: journey.ageInDays)) }
+    let subtle = free && !quietPod && !swimmingPose.turning && ocean.breathing == 0
+    let cue = driftGesture(&reaction, now(), subtle ? 1 : 0)
+    reactionBubble = cue.bubble
+    ocean.frame.pace += cue.pace
+    ocean.frame.beat += cue.beat
+    ocean.frame.fin += cue.fin
+    ocean.frame.roll += cue.roll
+    ocean.frame.nod += cue.nod
+    ocean.frame.curl += cue.curl
+    if growing && subtle && reaction.kind == 0 && party.mask == 0 {
+      ocean.frame.beat += schoolAnniversaryBeat(party.anniversary, party.idle)
+    }
     return ocean.frame
   }
 

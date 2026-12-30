@@ -65,6 +65,26 @@ class LinuxHost final : public Host {
 
     GtkWidget *parent = nullptr;
     bool modal = false;
+    fs::path pickGitFolder(bool ko) override {
+        if (testing) return {};
+        modal = true;
+        auto *dialog = gtk_file_chooser_dialog_new(
+            ko ? "Git 저장소 폴더 선택" : "Choose a Git repository", GTK_WINDOW(parent),
+            GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, ko ? "취소" : "Cancel", GTK_RESPONSE_CANCEL,
+            ko ? "선택" : "Choose", GTK_RESPONSE_ACCEPT, nullptr);
+        auto *chooser = GTK_FILE_CHOOSER(dialog);
+        gtk_file_chooser_set_local_only(chooser, TRUE);
+        gtk_file_chooser_set_create_folders(chooser, FALSE);
+        fs::path folder;
+        if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+            gchar *path = gtk_file_chooser_get_filename(chooser);
+            if (path && g_utf8_validate(path, -1, nullptr)) folder = path;
+            g_free(path);
+        }
+        gtk_widget_destroy(dialog);
+        modal = false;
+        return folder;
+    }
     std::string promptName(const std::string &current, bool ko) override {
         if (testing) return {};
         modal = true;

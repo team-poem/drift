@@ -224,6 +224,7 @@ typedef struct {
     double idle, rest, slowTime, alpha[8];
     unsigned seed;
     int mask, invited, first, order[7];
+    int observed, visits[8], anniversary;
 } SwimParty;
 
 static inline void partyClock(SwimParty *p, double inputAge, int blocked, double dt) {

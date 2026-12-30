@@ -66,6 +66,11 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var marks = [NSImage]()
   var stackedMarks = [NSImage]()
   var stackKey = ""
+  lazy var gitActivity = GitActivity(prefs: prefs)
+  var glance = GlanceState()
+  var reaction = DriftReaction()
+  var reactionBubble = 0.0
+  var hoverCard: BarHover?
   var marksShowUpdate = false
   var panel: NSPanel?
   var windows = [NSPanel?]()
@@ -255,7 +260,17 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     exit(0)
   }
 #endif
-if CommandLine.arguments.dropFirst().first == "--record-limit" {
+if CommandLine.arguments.dropFirst().first == "--agent-state" {
+  #if DRIFT_TEST
+    guard let path = ProcessInfo.processInfo.environment["DRIFT_TEST_STATUS_HOME"] else { exit(64) }
+    let home = URL(fileURLWithPath: path)
+  #else
+    let home = FileManager.default.homeDirectoryForCurrentUser
+  #endif
+  do { try AIUsage.recordActivity(Array(CommandLine.arguments.dropFirst(2)), home: home) }
+  catch { exit(64) }
+  exit(0)
+} else if CommandLine.arguments.dropFirst().first == "--record-limit" {
   do {try Allowance.record(Array(CommandLine.arguments.dropFirst(2)),home:FileManager.default.homeDirectoryForCurrentUser)} catch {exit(64)}
   exit(0)
 } else if let mode = CommandLine.arguments.dropFirst().first,

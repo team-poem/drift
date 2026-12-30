@@ -25,11 +25,63 @@ static inline double schoolShare(const SwimParty *p, int a, int b) {
 enum { SchoolPass = 1, SchoolCircle, SchoolDuet };
 typedef struct {
     double elapsed, duration, next, release, nod, turn;
+    double familiarity, echoTilt, echoBeat;
     int mode, slot, count, side, direction, temper, crowded;
 } SchoolCycle;
 
 static inline double schoolPulse(double u, double a, double b, double c) {
     return waterEase((u - a) / (b - a)) - waterEase((u - b) / (c - b));
+}
+
+// Signal each visitor once after fading in. A shared day is recorded
+// only on arrival, without polling the calendar on every frame.
+static inline int schoolArrivals(SwimParty *p, int invited) {
+    if (p->idle < 3) p->observed = 0;
+    p->observed &= p->mask;
+    int arrived = 0;
+    if (p->idle < 4 || p->idle >= 300) return 0;
+    int waiting = invited & p->mask & ~p->observed;
+    for (int i = 0; waiting && i < 8; ++i)
+        if ((waiting & (1 << i)) && p->alpha[i] >= 1) arrived |= 1 << i;
+    p->observed |= arrived;
+    return arrived;
+}
+static inline void schoolVisit(SwimParty *p, int slot, int days) {
+    if (slot >= 0 && slot < 8) p->visits[slot] = days;
+}
+static inline double schoolFamiliarity(const SwimParty *p, int slot) {
+    return waterEase((p->visits[slot] - 1.) / 6.);
+}
+
+// The older whale leads a small rise and dip. By their seventh shared
+// swimming day the younger one follows almost on the same beat.
+static inline void schoolLesson(SchoolCycle *s, const SwimParty *p, int partnerLeads, int quiet) {
+    if (!(p->mask & 128) || !quiet || p->idle < 6 || p->idle >= 300 || p->alpha[7] < 1) return;
+    double t = fmod(p->idle - 6, 53.);
+    if (t >= 5) return;
+    double familiarity = schoolFamiliarity(p, 7);
+    double delay = .84 - .67 * familiarity;
+    double follow = (schoolPulse(t - delay, 0, .96, 1.96) -
+                     .82 * schoolPulse(t - delay, 1.96, 2.8, 4.1)) * (.72 + .28 * familiarity);
+    double lead = schoolPulse(t, 0, .96, 1.96) - .82 * schoolPulse(t, 1.96, 2.8, 4.1);
+    s->nod = .16 * (partnerLeads ? follow : lead);
+    // The partner already inherits part of the active whale's pitch.
+    s->echoTilt = .20 * (partnerLeads ? lead : follow) - .65 * s->nod;
+    s->echoBeat = .24 * (partnerLeads ? lead : follow);
+}
+
+static inline int schoolAnniversary(int days) {
+    return days >= 365 ? 3 : days >= 100 ? 2 : days >= 30 ? 1 : 0;
+}
+// Once per break, shape the existing tail beat without moving the whale
+// across the desktop or adding an effect. Rest and input cancel it.
+static inline double schoolAnniversaryBeat(int stage, double idle) {
+    if (!stage || idle < 10 || idle >= 17) return 0;
+    double a = schoolPulse(idle, 10, 10.7, 11.6);
+    double b = schoolPulse(idle, 11.6, 12.2, 13.1);
+    if (stage == 1) return .32 * (a + b);
+    if (stage == 2) return .34 * a - .48 * schoolPulse(idle, 11.6, 13.2, 16.8);
+    return .38 * a - .40 * b + .33 * schoolPulse(idle, 13.1, 14, 15.6);
 }
 
 // Start one exchange at a time. Use arrival order so a selection of seven
@@ -62,7 +114,9 @@ static inline void schoolStep(SchoolCycle *s, const SwimParty *party, int temper
         s->crowded = n > 2;
         s->temper = temper;
         int turn = s->count++;
-        s->mode = turn % 3 == 2 ? SchoolCircle : turn && turn % 3 == 0 ? SchoolDuet : SchoolPass;
+        s->familiarity = schoolFamiliarity(party, slot);
+        int greet = turn || party->visits[slot] >= 3;
+        s->mode = turn % 3 == 2 ? SchoolCircle : greet && turn % 3 == 0 ? SchoolDuet : SchoolPass;
         double rate = temper == 1 ? 1.10 : temper == 2 ? .91 : 1;
         s->duration = rate * (s->mode == SchoolPass ? 4.3 : s->mode == SchoolDuet ? 5.8 : 9.2);
         s->elapsed = s->release = s->turn = 0;
@@ -132,7 +186,7 @@ static inline SchoolStroke schoolStroke(const SchoolCycle *s, int slot, int id, 
         f.glance = gain * .42 * crest;
         f.beat = gain * .65 * sin(angle);
     } else {
-        double reply = schoolPulse(u, .19, .33, .50);
+        double reply = schoolPulse(u + .11 * s->familiarity, .19, .33, .50);
         double dip = schoolPulse(u, .50 + .22 * g.lag, .69 + .22 * g.lag, .96);
         f.arc += gain * direction * (s->crowded ? .27 : .56) * crest;
         f.reach += gain * (.13 * dip - .13 * reply);

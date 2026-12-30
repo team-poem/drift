@@ -1,4 +1,7 @@
 #import <Cocoa/Cocoa.h>
+#include "../Desktop/git_activity.hpp"
+#import "AgentActivity.h"
+#import "Glance.h"
 int driftConfigureClaudeStatus(const char *config, const char *executable, int enabled);
 #import "AgentStore.h"
 #import "MarketArt.h"

@@ -18,7 +18,7 @@ RUN set -eux; if [ "$TARGETARCH" = amd64 ]; then \
     cd build/desktop/windows; \
     LC_ALL=C.UTF-8 WINEDEBUG=-all xvfb-run -a sh -ec 'win=/usr/lib/wine/wine64; \
       "$win" ./Drift.exe --self-test; "$win" ./test.exe; "$win" ./usage-test.exe; "$win" ./claude-status-test.exe; \
-      "$win" ./update-test.exe; "$win" ./Drift.exe --smoke-test'; \
+      "$win" ./git-activity-test.exe; "$win" ./update-test.exe; "$win" ./Drift.exe --smoke-test'; \
     cp Drift.exe /out/; fi
 
 FROM scratch

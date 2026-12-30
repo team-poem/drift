@@ -145,6 +145,9 @@ extension SwiftWhale {
     // Keep the offsets and pending events of any source that stays connected.
     for key in Set(usage.keys).subtracting(enabled) { usage.removeValue(forKey: key)?.stop() }
     if enabled.isEmpty { bait.pending = nil }
+    let names = Set(enabled.map(Allowance.key))
+    glance.activity = glance.activity.filter { names.contains($0.key) }
+    if !monitoringAI { glance.trends.removeAll() }
     for key in enabled where usage[key] == nil {
       #if DRIFT_TEST
         let reader = AIUsage(home: testHome, environment: [:])

@@ -2,6 +2,9 @@
 #include "state.hpp"
 #include "updates.hpp"
 #include "readings.hpp"
+#include "git_activity.hpp"
+#include "../Source/Glance.h"
+#include "../Source/AgentActivity.h"
 #include "sync.hpp"
 #include "pixels.h"
 #include "../Source/Steering.h"
@@ -197,6 +200,7 @@ enum {
     PinPrev,
     PinNext,
     MonitorPaused,
+    GitFolder,
     SyncID = 850,
     PinID = 900,
     Shelf = 800,
@@ -244,6 +248,8 @@ struct Swim {
     Surface body, food;
     Image icon;
     bool updateBadge = false;
+    int barSignal = 0;
+    DriftReaction reaction{};
     bool focused = false, charging = true, reduced = false, idle = true, typing = false;
     BubbleGate gate{};
     bool resultRing = false;
@@ -306,7 +312,7 @@ struct Swim {
     void project(const State &s, Point center);
     void poseMove(Pose &pose, Point &center, double &angle, double dt, int kind);
     void effects(const State &s, const Pose &pose, double angle, int sign, bool foreground);
-    void shoal(const State &s, double heading, double tilt, double dt, bool quiet);
+    void shoal(State &s, double heading, double tilt, double dt, bool quiet);
 };
 enum class CheckReason { Hourly, Dashboard };
 inline bool updateDue(CheckReason reason, double elapsed, bool automatic, bool busy, bool offered) {
@@ -320,6 +326,17 @@ struct App::Impl {
     fs::path folder;
     Host &host;
     Usage usage;
+    GitActivity gitActivity;
+    std::array<DriftTrend, brandCount> trends{};
+    std::array<int, 7> signals{};
+    int gitEvent = 0;
+    std::time_t gitUntil = 0;
+    int signalFor(int i) const {
+        return s.monitoring() && s.counter && i >= 0 && i < int(signals.size()) && (s.sources & (1u << i))
+                   ? signals[i] : 0;
+    }
+    void sampleGlance();
+    std::string glanceTip(const Limits &limits) const;
     Sync sync;
     void pollLimits(bool force = false, int bit = 0);
     bool syncMenu = false;

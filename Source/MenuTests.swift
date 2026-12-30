@@ -122,6 +122,58 @@
       )
     }
 
+    private func testGlance() {
+      let app = SwiftWhale()
+      let reader = AIUsage(home: app.testHome, environment: [:])
+      defer {
+        reader.stop()
+        try? FileManager.default.removeItem(at: app.testHome)
+        app.prefs.removePersistentDomain(forName: app.testDomain)
+      }
+      app.prefs.set(["Codex"], forKey: "sources")
+      app.prefs.set(true, forKey: "monitorWhilePaused")
+      app.usage["Codex"] = reader
+      reader.start(enabled: ["Codex"]) { _, _, _ in preconditionFailure("Activity is not usage") }
+      try! AIUsage.recordActivity(["codex", "approval"], home: app.testHome)
+      let deadline = now() + 5
+      while reader.activity == 0 && now() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+      }
+      app.sampleGlance()
+      let font = NSFont.systemFont(ofSize: 12)
+      let bar = app.barLabel(font: font)
+      precondition(bar.stack?.badge == 3 && bar.hint.contains(activityText(3)))
+      precondition(app.glanceContent().rows.first?.left == nil && app.popover == nil)
+      let date = Date()
+      let reset = date.addingTimeInterval(3600)
+      func measure(_ age: Double, _ left: Int) {
+        reader.allowance = Allowance(recorded: date.addingTimeInterval(-age),
+          windows: [.init(minutes: 300, left: left, reset: reset)])
+        app.sampleGlance()
+      }
+      measure(360, 60)
+      measure(180, 50)
+      precondition(app.glanceContent().rows[0].forecast.isEmpty)
+      measure(0, 40)
+      let live = app.barLabel(font: font)
+      precondition(live.stack?.signals == [3] && live.stack?.badge == 0)
+      precondition(live.stack?.readings.map { $0.0 } == ["RAM", "CPU"])
+      precondition(app.glanceContent().rows[0].forecast.contains("12"))
+      precondition(app.glanceContent().rows[0].signal == 3)
+      precondition(app.pulse.session == 0 && !app.journey.hasStarted)
+      app.tokenDisplay = 3
+      app.sampleGlance()
+      precondition(app.glance.trends.isEmpty && app.glance.activity.isEmpty)
+      var reaction = DriftReaction()
+      driftReact(&reaction, 1, 1, 0)
+      precondition(reaction.kind == 0)
+      driftReact(&reaction, 1, 2, 1)
+      precondition(driftGesture(&reaction, 2.4, 1).bubble > 0)
+      precondition(driftGesture(&reaction, 2.5, 0).bubble == 0 && reaction.kind == 0)
+      precondition(driftGesture(&reaction, 2.6, 1).bubble == 0)
+      print("Menu activity with and without limits, forecasts, opt-out and idle interruptions passed.")
+    }
+
     private func testSwimPathPreferences() {
       func check(current: Int? = nil, legacy: Int? = nil, imported: Bool = false, saved: Int?) {
         let app = SwiftWhale()
@@ -193,6 +245,7 @@
       testSwimPathPreferences()
       testCrossingRest()
       testProfileNavigation()
+      testGlance()
       let app = SwiftWhale()
       let old = DriftLanguage.korean
       defer {

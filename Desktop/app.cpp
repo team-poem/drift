@@ -119,6 +119,7 @@ void App::Impl::step(double dt) {
                 save();
             }
         }
+        sampleGlance();
         if (request.valid() && request.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
                 offer = request.get();
@@ -184,6 +185,16 @@ void App::Impl::show(Page dest) {
 void App::Impl::act(int id) {
     checkDay();
     msgTime = 0;
+    if (page == Page::Advanced && id == GitFolder) {
+        if (!s.gitFolder.empty()) s.gitFolder.clear();
+        else if (auto path = host.pickGitFolder(s.ko); !path.empty()) s.gitFolder = path.u8string();
+        else return;
+        gitActivity.reset();
+        gitUntil = gitEvent = 0;
+        sampleGlance();
+        save();
+        return;
+    }
     if (id == SyncNow && (page == Page::Sources || page == Page::Tokens) && s.monitoring()) {
         usage.refreshLimits();
         pollLimits(true);
@@ -750,21 +761,7 @@ const Image &App::icon() const {
     return p->swim.icon;
 }
 std::string App::tooltip() const {
-    auto &s = p->s;
-    auto line = "Drift   CPU " + std::to_string(int(p->stats.cpu * 100)) + "%   " +
-                p->t("Memory ", "메모리 ") + std::to_string(int(p->stats.memory * 100)) + "%";
-    if (s.monitoring()) {
-        auto limits = s.counter == 5 ? p->summary(p->limits()) : "";
-        line +=
-            (s.grow && s.barLevel ? "\nLv. " + std::to_string(s.active().level()) + "   " : "\n") +
-            (limits.empty() ? compactTokens(total(p->displayCounts().fresh)) + p->t(" tokens", " 토큰")
-                            : limits);
-    }
-    if (s.monitoring() && p->sync.ok(2)) line += "\nDeepSeek " + p->sync.balance();
-    if (p->timer > 0)
-        line += "   " + std::to_string(int(std::ceil(p->timer / 60))) + p->t(" min", "분");
-    if (!p->latest.empty() && p->latest != "error") line += "   ↑ " + p->latest;
-    return line;
+    return p->glanceTip(p->limits());
 }
 void App::feed() {
     if (p->hide) return;
@@ -804,6 +801,7 @@ bool App::korean() const {
 }
 int commandLine(const std::vector<std::string> &args, const fs::path &folder) {
     if (args.empty()) return -1;
+    if (args[0] == "--agent-state") return recordActivity({args.begin() + 1, args.end()}, folder);
     if (args[0] == "--show" || args[0] == "--smoke-test") return args.size() == 1 ? -1 : 64;
     if (args[0] == "--record-limit" || args[0] == "--claude-limits" || args[0] == "--claude-statusline")
         return recordLimit(args, folder);

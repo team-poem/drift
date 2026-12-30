@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Your desktop whale swims faster as CPU usage climbs.</strong><br>
-  Click your whale to check CPU and memory use, network speeds and how much of your AI quota is left.
+  Keep an eye on CPU, memory and your remaining AI quota while you work.
 </p>
 
 ## Download Drift 0.6.1
@@ -50,7 +50,8 @@ Try **Play → Drop shrimp** in Shallow Waters. You can feed your whale without 
 </details>
 
 - **AI limits.** Turn on Claude Code or Codex in **Settings → AI tools**. If your tool reports limits, Drift shows [how much you have left and when your limits reset](docs/images/Limits.png). No extra sign-in is needed.
-- **Friends.** Explore [13 regions](docs/images/Deep-seas.png) and invite friends from the map. They join during breaks and fade out when you resume work.
+- **Agent activity.** [Small marks](Source/AIUsage.md#agent-activity) show when a tool is working or needs approval. Hover over Drift for [reset times and usage estimates](docs/images/Menu-hover.png). You can also [connect a local Git repository](Source/GitActivity.md) to see commits and pushes.
+- **Friends.** Explore [13 regions](docs/images/Deep-seas.png) and invite friends from the map. They learn to match your whale’s movements as they swim together during breaks. They fade out when you resume work.
 
 **Privacy.** AI tracking is off by default. Drift counts tokens locally and discards the text of prompts and replies. While tracking Claude Code, Drift adds a command to your [status line](Source/AIUsage.md#claude-code-limits) and keeps your existing output. Optional account checks contact only the services you select. Drift checks idle time without reading what you type.
 

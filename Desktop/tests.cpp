@@ -306,6 +306,66 @@ void quotaTests() {
     app.choose(LimitPrev);
     assert(hasLabel(app.panel(), "10%"));
 }
+void glanceTests() {
+    DriftTrend trend{};
+    auto observe = [&](int stamp, int left) {
+        driftObserve(&trend, 300, 6000, left, stamp, stamp);
+    };
+    observe(1000, 50);
+    observe(1150, 45);
+    assert(!driftForecast(&trend, 300, 6000, 45, 1150));
+    observe(1300, 40);
+    assert(driftForecast(&trend, 300, 6000, 40, 1300) == 1200);
+    assert(!driftForecast(&trend, 300, 6000, 40, 1901));
+    assert(!driftForecast(&trend, 300, 7000, 40, 1300));
+    observe(1400, 80);
+    assert(!driftForecast(&trend, 300, 6000, 80, 1400));
+    DriftReaction reaction{};
+    driftReact(&reaction, 6, 1, false);
+    assert(!reaction.kind);
+    driftReact(&reaction, 6, 2, true);
+    driftReact(&reaction, 8, 3, true);
+    assert(reaction.kind == 6 && driftGesture(&reaction, 3, true).beat > 0);
+    driftGesture(&reaction, 3.1, false);
+    assert(!reaction.kind);
+
+    Sandbox host;
+    State state;
+    state.midnight();
+    state.monitorPaused = true;
+    state.sources = 16;
+    state.animateIcon = false;
+    assert(state.save(host.dir));
+    App app(host.dir, host.dir, false, host);
+    auto before = app.icon().pixels;
+    assert(!recordActivity({"other", "approval"}, host.dir));
+    auto waitFor = [&](const std::string &text) {
+        for (int k = 0; k < 250; ++k) {
+            app.tick(.2);
+            if (app.tooltip().find(text) != std::string::npos) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        return false;
+    };
+    assert(waitFor("Other needs approval")); // No quota and no dashboard click.
+    assert(app.icon().pixels != before);
+    auto reset = std::to_string(std::time(nullptr) + 3600);
+    assert(!recordLimit({"--record-limit", "other", "300", "10", reset}, host.dir));
+    assert(waitFor("Other resets in"));
+    auto &strip = app.readings();
+    assert(strip.background.w < 180);
+    assert(std::any_of(strip.texts.begin(), strip.texts.end(), [](const auto &item) {
+        return item.value == "10%" && item.rgb == 0xffce77;
+    }));
+    auto amber = std::count(strip.background.pixels.begin(), strip.background.pixels.end(), 0xffffce77u);
+    assert(amber > 0);
+    app.choose(Language);
+    assert(app.tooltip().find("승인 대기") != std::string::npos);
+    app.choose(Sources);
+    app.choose(SourceID + 4);
+    app.tick(1);
+    assert(app.tooltip().find("승인 대기") == std::string::npos);
+}
 void monitorOnlyTests() {
     Sandbox h;
     App app(h.dir, h.dir, false, h);
@@ -687,6 +747,7 @@ void updates() {
 int main() {
     readingTests();
     quotaTests();
+    glanceTests();
     monitorOnlyTests();
     limitRoutes();
     desktopRoutes();

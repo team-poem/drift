@@ -369,8 +369,9 @@ void App::Impl::paint(int hover) {
                                     "쉴 때 3초, 10초, 20초에 한 마리씩, 40초엔 모두 와요."), 50);
         for (int i = 0; i < 7; i++) {
             bool open = s.friends() & (1 << i), enabled = open && !(s.dismissed & (1 << i));
+            auto days = visitLabel(i);
             c.row(s.grow && open ? FriendID + i : 0, buddy(i),
-                  open ? on(enabled)
+                  open ? (days.empty() ? "" : days + " · ") + on(enabled)
                        : to_string(i ? seaStop(i).km : 1) + " km  ·  Lv." + to_string(seaStop(i).level),
                   82 + 37 * i, 34, enabled, 68, 201);
             Color fish[1120];

@@ -95,6 +95,12 @@ Your whale’s markings can pick up colors from the last 30 days of AI use acros
 
 Under **My whale → Edit → Growth size**, choose **Natural growth** for the full size range or **Compact growth** for a smaller whale. **Fixed size** keeps your chosen size as your whale ages. **Forever baby** keeps the calf’s appearance.
 
+### Days together
+
+About ten seconds into a break, watch your whale’s tail while it swims alone. On day 30 it starts beating twice in quick succession. On day 100 it switches to a long glide. From day 365 it alternates quick and slow strokes. Drift counts calendar days from the day you started raising each whale.
+
+**My whale** shows the current stroke. Drift also records the day of each whale’s first evolution and the day it reaches level 100. Open **Pod** on Mac or **Growth** on Windows and Linux to see those milestones. Earlier versions didn’t save the dates, so past milestones may be missing.
+
 ### After level 100
 
 Each whale keeps the XP it earns beyond level 100. Open **Growth → Evolution** to see the next marking. Foam appears at 300 extra XP, Current at 1,200 and Moonlight at 3,000. Each threshold uses the total since level 100, including XP from before you updated. The markings appear on the final form. If you use **Forever baby**, switch to **Natural growth** to see them.
@@ -152,9 +158,13 @@ Your whale swims solo by default. In **Map → Guide**, click **+** to invite a 
 
 Close the dashboard, then leave the keyboard and pointer still. Friends join in a different order each break. One arrives at 3 seconds, a second at 10 and a third at 20. At 40 seconds, any remaining friends start swimming in. They stay close through turns and dives. One friend at a time can swim ahead, circle back or respond when your whale nods.
 
+The guide counts days each friend has swum with the active whale. A visit counts once the friend is fully visible, at most once per local day. From their third day together, the first friend to arrive can greet the whale with a duet.
+
 Typing, using the pointer or starting a focus timer sends friends away. After five minutes of inactivity, the group rests. Drift slows the swim, lowers the frame rate and pauses new automatic food drops.
 
 Once any whale reaches level 50, open **My whale → Pod → Manage**, name a calf, choose its species and click **Adopt**. The calf becomes active. Use **Swim together** to choose a second whale. Field guide friends wait until you remove the second whale.
+
+Watch the pair rise and dip during a break. The whale further along in its evolution leads. The other follows a little sooner each day until they’re almost in sync on their seventh day together. Switching the active whale keeps the pair’s shared count.
 
 ## Save a card or pause growth
 

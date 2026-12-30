@@ -39,6 +39,12 @@ Click the whale or the tray icon to open the dashboard. Right-click the tray ico
 
 The small strip in the corner shows the readings you choose. It lets clicks through and hides when your pointer gets close. The tray icon still opens the dashboard. Drift estimates typing from input timing and pointer movement. It doesn’t read the keys you press. Screen locks and mirrored displays can pause the animation when the desktop reports them. Use **Hide** before sharing a screen.
 
+### Check Drift without clicking
+
+Look for a dot beside a quota for recent activity, three bars for work in progress, **!** for an approval request, a check mark for a completed reply or a cross for an interruption. Drift shows only the events your tool reports. A quota turns amber when it falls to 10% or less or when recent use suggests you may run out before the reset. Hover over the **tray icon** for details. On Windows, the tooltip has limited space, so approval requests and interruptions come first.
+
+To see commits and pushes, choose one local checkout under **Settings → Swimming → Advanced → Git reactions**. Drift checks local Git metadata without installing hooks. The tray icon changes for about eight seconds. Your whale can react during a break. Choose **Disconnect** to stop.
+
 ### Play with your swimmer
 
 Hover to get your whale’s attention, stroke its back to pet it or trace a circle to trigger its signature move. Alt-click to feed it, Alt-double-click to jump or Alt-drag to move it. Some Linux window managers reserve Alt-drag.

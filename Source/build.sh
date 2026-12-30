@@ -16,7 +16,8 @@ cp ../NOTICE "$app/Resources/Drift-NOTICE.txt"
 cp ../Desktop/JSON-LICENSE.txt "$app/Resources/"
 compile() {
   xcrun clang++ -std=c++17 -Os -target "$1-apple-macosx13.0" -I../build/include -c ../Desktop/claude_status.cpp -o "$stage/status-$1.o"
-  xcrun swiftc -module-cache-path "${TMPDIR:-/tmp}/DriftModules" -Osize -whole-module-optimization -target "$1-apple-macosx13.0" -import-objc-header Engine.h *.swift "$stage/status-$1.o" -lc++ -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$rpath" -framework ServiceManagement -framework IOKit -lsqlite3 -o "$stage/$1" ${flags:-}
+  xcrun clang++ -std=c++17 -Os -target "$1-apple-macosx13.0" -I../build/include -c ../Desktop/git_activity.cpp -o "$stage/git-$1.o"
+  xcrun swiftc -module-cache-path "${TMPDIR:-/tmp}/DriftModules" -Osize -whole-module-optimization -target "$1-apple-macosx13.0" -import-objc-header Engine.h *.swift "$stage/status-$1.o" "$stage/git-$1.o" -lc++ -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$rpath" -framework ServiceManagement -framework IOKit -lsqlite3 -o "$stage/$1" ${flags:-}
 }
 if [ "${1:-}" = "--test" ]; then
   rpath="$sparkle"

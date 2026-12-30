@@ -213,7 +213,33 @@
       print(String(format: "Friend pass, orbit and response on both sides, largest step %.2f pt", largest))
     }
 
+    private func verifySwimMemory() {
+      var visitors = SwimParty(), exchange = SchoolCycle()
+      visitors.idle = 5
+      partyGather(&visitors, 1, 1, 0, 1)
+      precondition(schoolArrivals(&visitors, 1) == 1 && schoolArrivals(&visitors, 1) == 0)
+      schoolVisit(&visitors, 0, 3)
+      schoolStep(&exchange, &visitors, 0, 1, 0.03, 1)
+      precondition(exchange.mode == SchoolDuet)
+      partyClock(&visitors, 0, 1, 0.03)
+      partyGather(&visitors, 1, 0, 0, 1)
+      schoolStep(&exchange, &visitors, 0, 1, 0.03, 0)
+      precondition(exchange.mode == 0 && exchange.nod == 0)
+      visitors.idle = 6.96
+      partyGather(&visitors, 128, 1, 0, 1)
+      schoolVisit(&visitors, 7, 1)
+      schoolLesson(&exchange, &visitors, 1, 1)
+      let first = exchange.nod
+      schoolVisit(&visitors, 7, 7)
+      schoolLesson(&exchange, &visitors, 1, 1)
+      precondition(exchange.nod > first && exchange.nod > 0.13)
+      precondition(schoolAnniversary(29) == 0 && schoolAnniversary(30) == 1)
+      precondition(schoolAnniversary(100) == 2 && schoolAnniversary(365) == 3)
+      precondition(schoolAnniversaryBeat(3, 0) == 0 && schoolAnniversaryBeat(3, 17) == 0)
+    }
+
     func verifyGuideSwimmers() {
+      verifySwimMemory()
       let swim = SwiftWhale()
       defer { swim.prefs.removePersistentDomain(forName: swim.testDomain) }
       var day = Date()

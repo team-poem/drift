@@ -9,7 +9,7 @@ Drift reads local usage records without signing in to your tools or requesting K
 | Source | What Drift watches |
 | --- | --- |
 | Claude Code | New records under `~/.claude/projects/` and [local limits](#claude-code-limits) |
-| Codex | Token count events in JSONL files under `~/.codex/sessions/` |
+| Codex | Token counts and activity events in JSONL files under `~/.codex/sessions/` |
 | Gemini CLI | Messages with token counts in `~/.gemini/tmp/*/chats/session-*.json` or `.jsonl` |
 | Cursor | `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` |
 | OpenCode | `~/.local/share/opencode/opencode.db` (v1 and v2 message tables) |
@@ -21,6 +21,25 @@ Drift reads local usage records without signing in to your tools or requesting K
 Cursor can save replies with zero counters. Copilot CLI needs the `assistant_usage_events` table. VS Code Chat needs local chat spans with token counts in `agent-traces.db`. Inline completions and cloud-only sessions may not appear. Drift doesn’t estimate tokens from conversation text.
 
 For custom directories, Drift uses `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `OPENCODE_DATA_DIR` and `XDG_DATA_HOME` when they contain absolute paths in the app’s environment. Apps started from Finder may have a different environment from your shell.
+
+## Agent activity
+
+Look beside a quota or on the whale icon. A dot marks recent activity, three bars mean work is in progress, and **!** means the tool is waiting for approval. A check mark means a reply finished. A cross means the turn stopped early. Hover over Drift in the menu bar or system tray for the tool name and status.
+
+A down arrow appears when 10% or less remains or when recent use suggests you may run out before the next reset. An activity mark takes priority over the arrow. Drift estimates time to zero from up to 30 minutes of readings held in memory. It needs at least five minutes of samples and two drops totaling three percentage points or more in the same window. The estimate disappears if the percentage stops changing for ten minutes. It assumes you keep using the tool at the same rate.
+
+With Claude Code or Codex tracking on, Drift checks new session records for signs of work. A reply or token update shows recent activity. Claude Code can also report tool progress, an end of turn or an API error. Codex can report a turn starting, finishing or stopping early. Drift only shows an approval request when it sees an explicit prompt. Some versions leave prompts out of local logs.
+
+If your tool has hooks, you can send missing states yourself. For example, run the first command when Claude asks for permission and the second when it resumes work. Drift doesn’t install activity hooks.
+
+```sh
+Drift --agent-state claude approval
+Drift --agent-state claude working
+```
+
+Use `/Applications/Drift.app/Contents/MacOS/Drift` on macOS, `Drift.exe` on Windows or `./drift` on Linux. Replace `claude` with `codex`, `gemini`, `cursor`, `opencode`, `copilot` or `other` as needed. Enable the matching tool before sending a state.
+
+Drift saves only the latest hook state and timestamp per tool. Use `done` for completion, `failed` for an interruption or error, and `clear` to dismiss the state for that tool. Without a new event, `approval` expires after three minutes, `working` after 90 seconds and other indicators after eight seconds. A timeout doesn’t count as completion. These commands don’t add tokens or XP.
 
 ## What counts
 

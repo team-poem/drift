@@ -347,6 +347,42 @@
               precondition(maximum.width + 10 == bar.length)
               button.image = maximum.frame(marks[0])
               capture(preview, "\(language)-\(mode)-bar-maximum")
+              let active = QuotaStack(rows: [("Claude", "42%"), ("Codex", "8%")],
+                                      readings: [("RAM", "68%"), ("CPU", "17%")], signals: [2, 3])
+              precondition(active.width == maximum.width)
+              button.image = active.frame(marks[0])
+              capture(preview, "\(language)-\(mode)-bar-activity")
+              var busy = maximum
+              busy.signals = [4, 5]
+              busy.badge = 7
+              button.image = busy.frame(marks[0])
+              capture(preview, "\(language)-\(mode)-bar-signals")
+              let hover = GlanceView()
+              hover.appearance = tabs.appearance
+              hover.content = GlanceContent(rows: [
+                .init(name: "Claude", signal: 2, left: 42,
+                      timing: tr("5h · Resets in 1h 24m", "5시간 · 1시간 24분 후 초기화"),
+                      forecast: tr("7d 66%", "7일 66%")),
+                .init(name: "Codex", signal: 3, left: 8,
+                      timing: tr("5h · Resets in 2h 10m", "5시간 · 2시간 10분 후 초기화"),
+                      forecast: tr("Runs out in ~18m", "약 18분 후 소진 예상"))
+              ], notes: [tr("Today 246K   ·   Yesterday 310K tokens", "오늘 246K   ·   어제 310K 토큰"),
+                         tr("Lv. 37   ·   26 days together", "Lv. 37   ·   함께한 지 26일"),
+                         "CPU  17%    ·    ↓ 1.2 MB/s    ↑ 48 KB/s"])
+              capture(hover, "\(language)-\(mode)-glance")
+              let view = TestBackdrop(frame: .init(x: 0, y: 0, width: 344, height: hover.frame.height + 48))
+              view.appearance = tabs.appearance
+              let icon = NSImageView(image: active.frame(marks[0]))
+              icon.contentTintColor = .labelColor
+              icon.frame = NSRect(x: floor((344 - active.width) / 2), y: view.bounds.height - 25,
+                                  width: active.width, height: 20)
+              view.addSubview(icon)
+              hover.setFrameOrigin(.init(x: 14, y: 13))
+              view.addSubview(hover)
+              capture(view, "\(language)-\(mode)-menu-hover")
+              hover.removeFromSuperview()
+              hover.content = glanceContent()
+              capture(hover, "\(language)-\(mode)-glance-data")
               if language == "ko" {
                 let names = ["Claude", "ChatGPT", "Gemini", "DeepSeek", "Grok", "Qwen"]
                 let all = names + AIIcon.files.keys.sorted().filter { !names.contains($0) }

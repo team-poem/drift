@@ -109,6 +109,7 @@ extension SwiftWhale {
       let amount = max(gesture.mouth, game == 1 ? pulseB(elapsed, 0.42, 0.89, 1.2) : 0)
       if amount > 0 && !swimmingPose.turning { sharkBite(pixels, Int32(kind), amount) }
     }
+    if reactionBubble > 0 { feedingBubbles(pixels, reactionBubble) }
     if resting && !quietPod && style.front < 0.45 {
       restingBubbles(pixels, party.idle)
     }

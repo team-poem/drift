@@ -217,9 +217,21 @@ extension SwiftWhale {
     }
     let available = clear && inputIdle && deadline == 0
     partyGather(&party, invited, available ? 1 : 0, duet && deadline == 0 ? 1 : 0, dt)
+    let arrivals = schoolArrivals(&party, available && !duet ? invited : 0)
+    if arrivals != 0 {
+      journey.rememberSwim(arrivals, partner: partner)
+      for slot in 0...7 where arrivals & (1 << slot) != 0 {
+        schoolVisit(&party, Int32(slot), Int32(clamping: journey.visitDays(slot, partner: partner)))
+      }
+    }
     let cruise = available && !quietPod && game == 0 && trick == 0 && !holding
       && ambient.active == 0 && ocean.breathing == 0 && look < 0.05
     schoolStep(&socialSwim, &party, oceanTemper(lookState.seed), swimmingPose.heading, dt, cruise ? 1 : 0)
+    if growing && partner >= 0 && party.mask & 128 != 0 {
+      let other = journey.pod[partner]
+      let leads = other.stage == journey.whale.stage ? partner < journey.active : other.stage > journey.whale.stage
+      schoolLesson(&socialSwim, &party, leads ? 1 : 0, cruise && !swimmingPose.turning ? 1 : 0)
+    }
     guard growing, party.mask != 0 else {
       if companionImage != nil { companionImage = nil }
       if !guideSwimmers.isEmpty { guideSwimmers.removeAll() }
@@ -286,7 +298,7 @@ extension SwiftWhale {
       let up = actionHeight(w.species, game == 4) >= 0 ? 1.0 : -1.0
       aim = aim * (1 - echo.weight) + heading * up * echo.pitch
     } else if !quietPod {
-      aim += 0.4 * response.tilt * heading
+      aim += (0.4 * response.tilt + socialSwim.echoTilt) * heading
     }
     companionPitch += (aim - companionPitch) * (first ? 1 : 1 - exp(-dt * 16))
     let age = t - start + 1.7 - party.slowTime
@@ -304,14 +316,15 @@ extension SwiftWhale {
       companionPhase += min(.pi / 4, dt * frequency * (1 - 0.78 * waterEase(party.rest)))
       let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
       defer { buffer.deallocate() }
-      let style = companionPose.style(companionPhase, echo)
+      let stroke = companionPhase + socialSwim.echoBeat
+      let style = companionPose.style(stroke, echo)
       drawLifeWhale(
-        buffer, companionPhase, 0, -1, Int32(skin), 0, Int32(w.species), echo,
+        buffer, stroke, 0, -1, Int32(skin), 0, Int32(w.species), echo,
         style, Int32(stage), Int32(w.route), w.seed, 0, w.markingProgress.count)
       if other >= 0 {
         dressSwimmer(
           buffer, kind: w.species, stage: stage, style: style, pose: echo,
-          hat: w.hat, dye: w.dye, phase: companionPhase)
+          hat: w.hat, dye: w.dye, phase: stroke)
       }
       if right {
         for y in 0..<60 {

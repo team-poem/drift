@@ -20,7 +20,7 @@ extension MenuSheet {
           "shop", MenuPage.shop.title, tr("\(number(j.pearls)) pearls", "진주 \(number(j.pearls))개"),
           263
         ) { $0.open(.shop) }
-        row("pod", MenuPage.pod.title, "", 304) { $0.open(.pod) }
+        row("pod", MenuPage.pod.title, j.memorySummary, 304) { $0.open(.pod) }
       } else {
         control("startGrowth", startTitle, 17, 213, 310, 37, .primary) { $0.startGrowth() }
         row("preview", tr("Preview growth stages", "성장 미리보기"), "", 278) { $0.app.showLog(1) }
@@ -148,8 +148,10 @@ extension MenuSheet {
       for (i, k) in Journey.discoveryOrder.enumerated() {
         let found = discovered.contains(k)
         let joined = j.equippedCompanions.contains(k)
+        let days = j.visitLabel(i)
+        let detail = regionName(i) + (days.isEmpty ? "" : " · " + days)
         let button = row(
-          "friend\(i)", creatureName(k), found ? regionName(i) : discoveryRequirement(i),
+          "friend\(i)", creatureName(k), found ? detail : discoveryRequirement(i),
           115 + Double(i) * 31, 30, icon: found ? "buddy:\(k)" : "lock.fill",
           arrow: found ? (joined ? "checkmark.circle" : "plus.circle") : "",
           highlight: joined, enabled: found && app.growing
@@ -160,7 +162,7 @@ extension MenuSheet {
         if found && app.growing {
           let action = joined ? tr("Dismiss", "동행 해제") : tr("Swim together", "함께 수영")
           button.toolTip = creatureName(k) + " · " + action
-          button.setAccessibilityLabel(creatureName(k) + ", " + regionName(i) + ", " + action)
+          button.setAccessibilityLabel(creatureName(k) + ", " + detail + ", " + action)
           button.setAccessibilityValue(joined ? 1 : 0)
         }
       }
@@ -215,6 +217,11 @@ extension MenuSheet {
       divider(223)
     case .pod:
       line(tr("Active whale", "키우는 고래"), 21, 72, 12, .medium, sub)
+      let days = j.visitLabel(7, partner: app.partner)
+      if !days.isEmpty {
+        let name = j.pod[app.partner].name
+        line(name + " · " + days, 323, 72, 12, .medium, teal, 1, 194)
+      }
       drawIcon(whale, .init(x: 68, y: 113), 98)
       drawSwimmerName(w.name, CGRect(x: 135, y: 84, width: 170, height: 35), 16, ink)
       line("Lv. \(w.level)  ·  " + speciesName(app.kind), 135, 127, 12, .medium, sub, 0, 182)
@@ -225,7 +232,8 @@ extension MenuSheet {
           ? tr("Choose your next calf in Manage.", "관리에서 새끼 고래의 이름과 종류를 골라 보세요.")
           : tr("Reach level 50 with any whale to adopt a calf.", "한 마리라도 레벨 50에 도달하면 입양할 수 있어요."),
         225)
-      hint(tr("Choose a friend in the field guide.", "도감에서 동행할 친구를 골라 보세요."), 252)
+      let moments = j.memoryMilestones
+      hint(moments.isEmpty ? tr("Choose a friend in the field guide.", "도감에서 동행할 친구를 골라 보세요.") : moments, 252)
     case .play:
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 48)

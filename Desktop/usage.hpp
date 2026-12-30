@@ -32,6 +32,7 @@ struct LimitReport {
 };
 using Limits = std::array<LimitReport, brandCount>;
 int recordLimit(const std::vector<std::string> &args, const std::filesystem::path &folder);
+int recordActivity(const std::vector<std::string> &args, const std::filesystem::path &folder);
 class Usage {
     struct Impl;
     Impl *p;
@@ -44,6 +45,7 @@ class Usage {
     Usage &operator=(const Usage &) = delete;
     void enable(unsigned mask); // start at EOF on each newly enabled source
     LinkState status(unsigned index) const;
+    int activity(unsigned index) const;
     ClaudeAttachment claudeStatus() const;
     Limits limits() const;
     std::int64_t lastLimit(unsigned index) const;

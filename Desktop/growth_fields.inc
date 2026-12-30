@@ -20,9 +20,36 @@ std::string themeLabel(int i) const {
     return t(en[i], ko[i]);
 }
 std::string daysTogether(const Profile &p) const {
-    int days = p.born ? std::max(1, s.today.date - p.born + 1) : 1;
+    int days = p.ageInDays(s.today.date);
     if (s.ko) return "함께한 지 " + std::to_string(days) + "일";
     return std::to_string(days) + (days == 1 ? " day together" : " days together");
+}
+std::string memorySummary(const Profile &p) const {
+    auto text = daysTogether(p);
+    switch (schoolAnniversary(p.ageInDays(s.today.date))) {
+        case 1: return text + t(" · Double beat", " · 두 번의 꼬리질");
+        case 2: return text + t(" · Long glide", " · 긴 활강");
+        case 3: return text + t(" · Ripple", " · 잔물결");
+        default: return text;
+    }
+}
+std::string memoryMilestones(const Profile &p) const {
+    std::string text;
+    if (p.firstEvolutionDay) {
+        auto day = std::to_string(p.firstEvolutionDay);
+        text = s.ko ? day + "일째 첫 진화" : "First evolution on day " + day;
+    }
+    if (p.maxLevelDay) {
+        if (!text.empty()) text += " · ";
+        auto day = std::to_string(p.maxLevelDay);
+        text += s.ko ? day + "일째 100레벨 달성" : "Lv. 100 on day " + day;
+    }
+    return text.empty() ? daysTogether(p) : text;
+}
+std::string visitLabel(int slot) const {
+    int n = s.visitDays(slot);
+    if (n <= 0) return "";
+    return std::to_string(n) + (s.ko ? "일" : n == 1 ? " day" : " days");
 }
 std::string profileColor(int color) const {
     const char *en[] = {"Natural", "Jade",   "Lilac",  "Coral", "Glacier",

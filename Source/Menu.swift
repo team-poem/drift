@@ -43,6 +43,7 @@ extension SwiftWhale {
     b.target = self
     b.action = #selector(openDashboard)
     b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    hoverCard = BarHover(self, b)
   }
   func buildMarks(refresh:Bool=true) {
     stackedMarks.removeAll()
@@ -175,6 +176,7 @@ extension SwiftWhale {
       reward(source: "Focus") { $0.focus() }
       if swimming && game == 0 { breath = t - start }
     }
+    sampleGlance()
     updateBar()
     ambientPlay(t)
     summaryItem?.title = summaryText
@@ -375,6 +377,7 @@ extension SwiftWhale {
   }
   @objc func connectFromMenu() { showLog(growing ? 4 : 0) }
   @objc func openDashboard() {
+    hoverCard?.hide()
     guard let button = status.button else { return }
     if let popover {
       popover.close()
@@ -390,6 +393,7 @@ extension SwiftWhale {
   }
   @objc func openShop() { presentDashboard(5) }
   func presentDashboard(_ page: Int) {
+    hoverCard?.hide()
     guard let button = status.button else { return }
     if page == 0 { updates.dashboardOpened() }
     let p = NSPopover()

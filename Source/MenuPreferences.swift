@@ -140,6 +140,16 @@ extension MenuSheet {
       row("tail", tr("Animate menu icon", "메뉴 막대 아이콘 움직이기"), onOff(app.animate), 206, 40, arrow: "") {
         $0.app.changeSetting("animate", $0.app.animate ? 0 : 1)
       }
+      let git = app.gitActivity
+      row("gitFolder", tr("Git reactions", "Git 활동에 반응"),
+          git.enabled ? tr("Disconnect", "연결 해제") : tr("Choose folder…", "폴더 선택…"),
+          249, 40, arrow: "", highlight: git.enabled) { sheet in
+        if !git.enabled {
+          sheet.app.popover?.close()
+          NSApp.activate(ignoringOtherApps: true)
+        }
+        git.selectFolder()
+      }
     case .bar:
       let pins = app.pins
       let names = pins.map(Allowance.key)
@@ -333,8 +343,14 @@ extension MenuSheet {
     case .motion: for y in [95.0, 135, 175, 217, 263] { divider(y) }
     case .advanced:
       for y in [98.0, 141, 184, 228] { divider(y) }
-      hint(tr("Each species has its own idle actions", "쉴 때는 종마다 다른 동작을 보여주고"), 261)
-      hint(tr("and sometimes performs its signature move.", "가끔 고유 동작도 선보여요."), 280)
+      let git = app.gitActivity
+      if git.enabled {
+        hint(git.available ? git.name : tr("Repository unavailable", "저장소를 찾을 수 없어요"), 287)
+      } else {
+        hint(tr("Pick a repository for commit and push reactions.",
+                "저장소를 고르면 커밋과 푸시에 고래가 반응해요."), 287)
+      }
+      hint(tr("Idle actions vary by species.", "쉴 때는 종마다 고유한 동작을 보여줘요."), 307)
     case .edit:
       if app.growing { line(tr("Name", "이름"), 21, 71, 13, .medium, ink) }
       for i in 0..<6 { divider(88 + 34 * Double(i)) }

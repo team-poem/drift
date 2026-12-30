@@ -390,6 +390,14 @@ void Swim::makeIcon(const State &s) {
     pose.power = 1;
     paint(s, raw, mask, pose, phase, 0, s.displayStage(), -1);
     blit(icon, raw, 112, 60, 16, 16, .305);
+    if (barSignal) {
+        block(icon, 0, 16, 14, 16, 0x102338, 4);
+        Color ink = barSignal == 3 || barSignal == 5 || barSignal == 10 ? 0xffce77 : 0x87efdf;
+        for (int y = 0; y < 7; ++y)
+            for (int x = 0; x < 5; ++x)
+                if (driftGlyph(barSignal, y) & (16 >> x))
+                    block(icon, 2 + x * 2, 17 + y * 2, 2, 2, ink);
+    }
     if (updateBadge) {
         block(icon, 21, 0, 11, 11, 0x102338, 5);
         block(icon, 23, 2, 7, 7, 0x72f2d9, 3);
@@ -563,7 +571,17 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
     int open = s.grow && refresh ? s.unlocked() : ocean.unlocked;
     oceanStep(&ocean, seed, k, stage, region, open, dt, depth.angle, bank, load, cruise, relaxed,
               breathe, reduced, foodTime, foodTime >= 0 ? pos.y - landing.y : 0);
-    const auto &rhythm = ocean.frame;
+    bool subtle = relaxed && !turning && !reduced && !ocean.breathing;
+    const auto cue = driftGesture(&reaction, age, subtle);
+    auto rhythm = ocean.frame;
+    rhythm.pace += cue.pace;
+    rhythm.beat += cue.beat;
+    rhythm.fin += cue.fin;
+    rhythm.roll += cue.roll;
+    rhythm.nod += cue.nod;
+    rhythm.curl += cue.curl;
+    if (s.grow && subtle && !reaction.kind && !party.mask)
+        rhythm.beat += schoolAnniversaryBeat(schoolAnniversary(s.active().ageInDays(s.today.date)), party.idle);
     stride *= 1 + rhythm.pace;
     double targetPitch = chasing ? std::clamp(-dy / 110, -.54, .54) : cruisePitch(dx, -dy);
     if (foodTime >= 0 || game == 6) targetPitch = feedingPitch(pursuit.x, -pursuit.y);
@@ -783,6 +801,7 @@ void Swim::animate(State &s, Stats stat, double elapsed) {
                  s.harbor[SeaWater] == 16 ? seaMonth() : 1, !reduced && big && move >= 0,
                  !reduced && bubbleUntil > age, !quiet, party.mask != 0 || nearbyLife);
     if (gesturePose.mouth > 0 && !turning && move < 0) bite(raw, k, gesturePose.mouth);
+    if (cue.bubble > 0) catch_bubbles(raw, cue.bubble);
     if (bitten && !reduced && !turning) catch_bubbles(raw, afterBite / .52);
     if (big && move >= 0) {
         if (k == 4) bite(raw, k, pulse(move, .36, .77, 1.04));

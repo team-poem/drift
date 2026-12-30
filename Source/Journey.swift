@@ -12,6 +12,10 @@ private func sumCounts(_ a: Int, _ b: Int) -> Int {
   return overflow ? Int.max : sum
 }
 
+private struct SwimVisit: Codable {
+  let lastDay, count: Int
+}
+
 struct WhaleProfile: Codable {
   fileprivate(set) var name: String
   fileprivate(set) var species: Int
@@ -21,6 +25,8 @@ struct WhaleProfile: Codable {
   fileprivate(set) var stage = 0
   fileprivate(set) var route = 0
   fileprivate(set) var bond = 0
+  fileprivate var firstEvolutionDay, maxLevelDay: Int?
+  fileprivate var visits: [Int: SwimVisit]?
   // Older builds display one companion per whale. Current choices live in Voyage.
   fileprivate(set) var companion = -1
   fileprivate(set) var totalTokens = 0
@@ -212,9 +218,60 @@ final class Journey {
 
   var active: Int { log.active }
   var hasStarted: Bool { prefs.data(forKey: Self.key) != nil }
+  var yesterdayTokens: Int? { log.recent[day - 1]?.fresh }
+  var ageInDays: Int { max(1, day - whale.born + 1) }
   var daysTogether: String {
-    let days = max(1, day - whale.born + 1)
+    let days = ageInDays
     return tr(days == 1 ? "1 day together" : "\(days) days together", "함께한 지 \(days)일")
+  }
+  var memorySummary: String {
+    let stroke: String
+    switch schoolAnniversary(Int32(clamping: ageInDays)) {
+    case 3: stroke = tr("Ripple", "잔물결")
+    case 2: stroke = tr("Long glide", "긴 활강")
+    case 1: stroke = tr("Double beat", "두 번의 꼬리질")
+    default: return daysTogether
+    }
+    return daysTogether + " · " + stroke
+  }
+  var memoryMilestones: String {
+    var moments = [String]()
+    if let d = whale.firstEvolutionDay {
+      moments.append(tr("First evolution on day \(d)", "\(d)일째 첫 진화"))
+    }
+    if let d = whale.maxLevelDay {
+      moments.append(tr("Lv. 100 on day \(d)", "\(d)일째 100레벨 달성"))
+    }
+    return moments.joined(separator: " · ")
+  }
+
+  // Slots 0–6 are guide entries. Pod members are appended, so one record
+  // on the earlier member represents a pair even after switching leaders.
+  private func visitKey(_ slot: Int, _ partner: Int) -> (owner: Int, key: Int)? {
+    if Self.discoveryOrder.indices.contains(slot) { return (active, slot) }
+    guard slot == 7 && pod.indices.contains(partner) && partner != active else { return nil }
+    return (min(active, partner), 7 + max(active, partner))
+  }
+  func visitDays(_ slot: Int, partner: Int = -1) -> Int {
+    guard let (owner, key) = visitKey(slot, partner) else { return 0 }
+    return pod[owner].visits?[key]?.count ?? 0
+  }
+  func visitLabel(_ slot: Int, partner: Int = -1) -> String {
+    let days = visitDays(slot, partner: partner)
+    return days > 0 ? tr(days == 1 ? "1 day" : "\(days) days", "\(days)일") : ""
+  }
+  func rememberSwim(_ mask: Int32, partner: Int) {
+    let today = day
+    var changed = false
+    for slot in 0...7 where mask & (1 << slot) != 0 {
+      guard let (owner, key) = visitKey(slot, partner) else { continue }
+      let last = pod[owner].visits?[key]
+      guard (last?.lastDay ?? 0) < today else { continue }
+      if pod[owner].visits == nil { log.pod[owner].visits = [:] }
+      log.pod[owner].visits?[key] = SwimVisit(lastDay: today, count: sumCounts(last?.count ?? 0, 1))
+      changed = true
+    }
+    if changed { save() }
   }
   var whale: WhaleProfile { log.pod[active] }
   var pod: [WhaleProfile] { log.pod }
@@ -463,14 +520,18 @@ final class Journey {
   func evolve(route: Int) {
     guard whale.pending, Self.routes.indices.contains(route) else { return }
     if whale.nextStage >= 2 { log.pod[active].route = route }
-    log.pod[active].stage += 1
+    advanceStage()
     advance()
     save()
+  }
+  private func advanceStage() {
+    if whale.stage == 0 { log.pod[active].firstEvolutionDay = ageInDays }
+    log.pod[active].stage += 1
   }
   private func advance() {
     // Even in automatic mode, pause at adulthood until the player chooses a sea.
     while autoEvolve && whale.pending && whale.nextStage != 2 {
-      log.pod[active].stage += 1
+      advanceStage()
     }
   }
 
@@ -555,6 +616,7 @@ final class Journey {
     unlock("Best friends", when: whale.bond == 100)
     unlock("A hundred days together", when: log.workDays >= 100)
     // A level reached by this very reward can complete the final crossing.
+    let belowMax = whale.xp < WhaleProfile.threshold(100)
     log.pod[active].xp += earned
     let baseEarned = earned
     let unlocked = furthestRegion
@@ -564,6 +626,9 @@ final class Journey {
     }
     unlock("Seven seas", when: unlocked >= Self.discoveryOrder.count - 1)
     log.pod[active].xp += earned - baseEarned
+    if belowMax && whale.xp >= WhaleProfile.threshold(100) {
+      log.pod[active].maxLevelDay = ageInDays
+    }
     updated.xp += earned
     if log.recent[key] == nil { prune(key) }
     log.recent[key] = updated
@@ -884,6 +949,9 @@ final class Journey {
       journey.setCompanion(4)
       precondition(journey.whale.companion == -1 && journey.equippedCompanions.isEmpty)
       journey.setCompanion(3)
+      journey.rememberSwim(1, partner: -1)
+      journey.rememberSwim(1, partner: -1)
+      precondition(journey.visitDays(0) == 1 && journey.visitDays(1) == 0)
       for _ in 0..<9 {
         journey.play()
         journey.focus()
@@ -892,10 +960,18 @@ final class Journey {
       precondition(journey.whale.stage == 1 && journey.whale.pending == false)
       // Before either type of catch, both optional fields are absent as in earlier saves.
       let oldSave = Journey(prefs: prefs, clock: { date })
+      precondition(oldSave.whale.firstEvolutionDay == 1 && oldSave.visitDays(0) == 1)
       precondition(oldSave.whale.seed == firstSeed && oldSave.dailyXP == 265 && !oldSave.huntWon)
       precondition(
         oldSave.catchesToday == 0 && oldSave.tokenXPToday == 100 && oldSave.tokensUntilXP == 404)
       precondition(oldSave.catchXPToday == 0 && oldSave.nextCatchXP == 25)
+      // Old profiles keep their age, stage and XP without guessing event dates.
+      oldSave.log.pod[0].visits = nil
+      oldSave.log.pod[0].firstEvolutionDay = nil
+      oldSave.save()
+      let prior = Journey(prefs: prefs, clock: { date })
+      precondition(prior.whale.stage == 1 && prior.whale.xp == 265 && prior.ageInDays == 1)
+      precondition(prior.memoryMilestones.isEmpty && prior.visitDays(0) == 0)
       precondition(journey.completeHunt(5) && !journey.completeHunt(6))
       precondition(journey.catchesToday == 0 && journey.dailyXP == 280)
       for count in 1...5 {
@@ -961,17 +1037,24 @@ final class Journey {
       restored.setRoute(2)
       restored.adopt("Dodo", species: 1)
       precondition(restored.pod.count == 2 && restored.active == 1 && restored.whale.level == 1)
+      restored.rememberSwim(128, partner: 0)
+      precondition(restored.visitDays(0) == 0 && restored.visitDays(7, partner: 0) == 1)
       restored.tokens("Codex", 2500, 0)
       precondition(restored.whale.xp == 0 && restored.whale.totalTokens == 2500)
       precondition(restored.tokenXPToday == 900 && restored.tokensUntilXP == nil)
       precondition(restored.catchTokenFish() && restored.whale.xp == 25)
       restored.select(0)
+      restored.rememberSwim(128, partner: 1)
+      precondition(restored.visitDays(7, partner: 1) == 1)
       precondition(restored.catchesToday == 1 && restored.tokensUntilXP == nil)
       precondition(restored.whale.route == 2 && restored.whale.seed == firstSeed)
       for _ in 0..<65 {
         passDays(1)
         restored.tokens("Other", 1_500_000, 0)
       }
+      restored.rememberSwim(128, partner: 1)
+      precondition(restored.visitDays(7, partner: 1) == 2 && restored.yesterdayTokens == 1_500_000)
+      precondition(restored.whale.firstEvolutionDay == 1 && restored.whale.maxLevelDay != nil)
       precondition(restored.whale.level == 100 && restored.whale.stage == 5)
       precondition(!restored.whale.pending && restored.whale.levelXP == restored.whale.nextXP)
       var elder = restored.whale

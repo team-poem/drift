@@ -33,7 +33,7 @@ case Page::Profile: {
         c.row(Shop, t("Shop", "상점"), (s.ko ? "진주 " + compact(s.pearls()) + "개" : coins) + "   ›",
               332, 42);
         c.row(Pod, t("Pod", "무리"), t("Manage   ›", "관리   ›"), 380, 42);
-        c.foot(daysTogether(a), 430);
+        c.foot(memorySummary(a), 430);
     } else {
         c.button(Feed, t("Feed", "먹이 주기"), 14, 194, 107, 40);
         c.button(Leap, t("Jump", "점프"), 130, 194, 108, 40);
@@ -84,7 +84,7 @@ case Page::GrowthDetails: {
     c.row(Achievements, t("Achievements", "업적"), t("View goals   ›", "목표 보기   ›"), 333, 43);
     c.button(Journey, t("Journey", "여정"), 14, 393, 166, 44);
     c.button(Play, t("Play", "놀이"), 188, 393, 166, 44);
-    c.foot(daysTogether(a), 441);
+    c.foot(memoryMilestones(a), 441);
     break;
 }
 case Page::XPDetails: {
@@ -297,9 +297,11 @@ case Page::Pod: {
     c.button(active ? 0 : SwimTogether,
              paired ? t("Swim apart", "동행 해제") : t("Swim together", "함께 수영"), 188, 240, 166, 41,
              paired);
-    if (s.partner >= 0)
-        c.foot(t("Swimming with   ", "동행 중   ") + s.pod[s.partner].name, 289);
-    else
+    if (s.partner >= 0) {
+        auto days = visitLabel(7);
+        c.foot(t("Swimming with ", "동행 중   ") + s.pod[s.partner].name +
+                   (days.empty() ? "" : " · " + days), 289);
+    } else
         c.foot(t("Only your active whale earns XP.", "키우는 고래만 XP를 받아요."), 289);
     c.row(s.canAdopt() ? Adopt : 0, t("Adopt a calf", "새끼 고래 입양"),
           s.canAdopt() ? t("Adopt   ›", "입양하기   ›") : "Lv. 50", 330, 42, s.canAdopt());

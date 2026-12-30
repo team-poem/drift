@@ -4,6 +4,8 @@ import AppKit
 struct QuotaStack {
   let rows: [(String, String)]
   let readings: [(String, String)]
+  var signals: [Int] = []
+  var badge = 0
   static func narrow(_ font: NSFont) -> NSFont {
     NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(.condensed), size: font.pointSize)
       ?? font
@@ -30,11 +32,34 @@ struct QuotaStack {
       func center(_ i: Int, _ count: Int) -> CGFloat {
         count == 1 ? (27 + width) / 2 : 27 + Self.slot / 2 + CGFloat(i) * (Self.slot + 5)
       }
+      func mark(_ value: Int, _ x: CGFloat, _ y: CGFloat) {
+        guard value > 0 else { return }
+        NSColor.black.setFill()
+        if value == 3 {
+          NSBezierPath(roundedRect: .init(x: x + 1.25, y: y - 0.5, width: 2.5, height: 5),
+                       xRadius: 0.8, yRadius: 0.8).fill()
+          NSBezierPath(ovalIn: .init(x: x + 1.25, y: y + 5.25, width: 2.5, height: 2.5)).fill()
+          return
+        }
+        for j in 0..<7 {
+          let bits = driftGlyph(Int32(value), Int32(j))
+          for i in 0..<5 where bits & (16 >> i) != 0 {
+            NSRect(x: x + CGFloat(i), y: y + CGFloat(j), width: 1, height: 1).fill()
+          }
+        }
+      }
+      if badge > 0 {
+        NSGraphicsContext.current?.cgContext.clear(CGRect(x: 17, y: 10, width: 9, height: 10))
+        mark(badge, 19, 12)
+      }
       for (i, row) in rows.enumerated() {
-        let x = floor(center(i, rows.count) - (12 + Self.size(row.1, Self.quota)) / 2)
+        let state = i < signals.count ? signals[i] : 0
+        let font = Self.size(row.1, Self.quota) + 19 > Self.slot ? Self.narrow(Self.quota) : Self.quota
+        let x = floor(center(i, rows.count) - (17 + Self.size(row.1, font)) / 2)
         let y: CGFloat = readings.isEmpty ? 5 : 0
         AIIcon.draw(row.0, in: CGRect(x: x - 0.5, y: y, width: 11, height: 11))
-        draw(row.1, x + 12, y - 1, Self.quota)
+        draw(row.1, x + 12, y - 1, font)
+        mark(state, x + 14 + Self.size(row.1, font), y + 2)
       }
       for (i, item) in readings.enumerated() {
         let stacked = rows.isEmpty && readings.count == 2
@@ -77,9 +102,10 @@ extension SwiftWhale {
     let label = barLabel(font: b.font ?? NSFont.systemFont(ofSize: 12))
     if abs(status.length - label.length) > 0.5 { status.length = label.length }
     if let stack = label.stack {
-      if stackKey != label.title {
+      let key = label.title + String(describing: stack.signals) + String(stack.badge)
+      if stackKey != key {
         stackedMarks = marks.map { stack.frame($0) }
-        stackKey = label.title
+        stackKey = key
         b.title = ""
         b.imagePosition = .imageOnly
         b.image = stackedMarks.first
@@ -93,10 +119,12 @@ extension SwiftWhale {
       }
       if b.title != label.title { b.title = label.title }
     }
-    if b.toolTip != label.hint {
-      b.toolTip = label.hint
-      b.setAccessibilityLabel("Drift. " + label.hint)
-    }
+    let hover = tokenDisplay == 4 && hoverCard != nil
+    let tip: String? = hover ? nil : label.hint
+    if b.toolTip != tip { b.toolTip = tip }
+    let description = "Drift. " + label.hint
+    if b.accessibilityLabel() != description { b.setAccessibilityLabel(description) }
+    hoverCard?.refresh()
   }
 
   func barLabel(font: NSFont) -> (title: String, length: Double, hint: String, stack: QuotaStack?) {
@@ -143,7 +171,8 @@ extension SwiftWhale {
         parts.append(deadline > 0 ? clockText : "✓")
         width += 48
       } else if compact && (!limits.isEmpty || (showNumber && metric <= 1)) {
-        let rows = limits.prefix(2).map { (quotaDisplayName($0.0), "\($0.1[0].left)%") }
+        let pair = orderedPair(limits)
+        let rows = pair.map { (quotaDisplayName($0.0), "\($0.1[0].left)%") }
         var readings = [(String, String)]()
         if showNumber && metric <= 1 {
           if pairedReadings || metric == 1 {
@@ -152,7 +181,12 @@ extension SwiftWhale {
           }
           if pairedReadings || metric == 0 { readings.append(("CPU", cpu)) }
         }
-        stack = QuotaStack(rows: rows, readings: readings)
+        let date = Date()
+        let signals = pair.map { name, windows in
+          glance.activity[name] ?? (windows[0].left <= 10 || glance.forecast(name, windows[0], date) > 0 ? 11 : 0)
+        }
+        stack = QuotaStack(rows: rows, readings: readings, signals: signals,
+                           badge: glance.badge(excluding: pair.map { $0.0 }))
         parts = (rows + readings).map { $0.0 + " " + $0.1 }
       } else if showNumber {
         switch metric {
@@ -225,6 +259,20 @@ extension SwiftWhale {
         hint += name + " · " + (stamp.map { tr("Updated ", "갱신 ") + $0 } ?? quotaNotice(name)) + "\n"
       }
     }
+    if monitoringAI && tokenDisplay != 3 {
+      for name in glance.activity.keys.sorted() {
+        hint += name + " · " + activityText(glance.activity[name] ?? 0) + "\n"
+      }
+      for (name, windows) in limits {
+        let seconds = glance.forecast(name, windows[0], Date())
+        if seconds > 0 {
+          let time = glanceTime(seconds)
+          hint += name + tr(" · May run out in \(time)\n", " · 약 \(time) 후 소진 예상\n")
+        }
+      }
+      if !tokenComparison.isEmpty { hint += tokenComparison + "\n" }
+    }
+    if glance.gitEvent > 0 { hint += gitEventText(glance.gitEvent) + "\n" }
     if let balance = quotaSync.balance { hint += "DeepSeek   " + balance + "\n" }
     if let version = updates.noticeVersion {
       if updates.manualVersion != nil {
@@ -248,6 +296,7 @@ extension SwiftWhale {
     return (title, parts.isEmpty ? 29 : max(hasTokens ? width : reserved, measured), hint, nil)
   }
   @objc func barOptions() {
+    hoverCard?.hide()
     let m = barMenu()
     popover?.close()
     m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
@@ -339,6 +388,7 @@ extension SwiftWhale {
       nextIdlePlay = now() + 60
     default: return
     }
+    if n == 23 { glance.activity.removeAll() }
     configure()
     settings?.updatePreview()
     refreshJourney()

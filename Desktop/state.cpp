@@ -179,10 +179,41 @@ bool State::rename(const std::string &name) {
     active().name = clean;
     return true;
 }
+// A pair shares one record on its earlier pod member, regardless of who leads.
+// Slots 0–6 belong to the active whale's guide entries.
+static std::pair<int, int> visitKey(const State &s, int slot) {
+    if (slot >= 0 && slot < 7) return {s.index, slot};
+    if (slot != 7 || s.partner < 0 || s.partner >= int(s.pod.size()) || s.partner == s.index)
+        return {-1, -1};
+    return {std::min(s.index, s.partner), 7 + std::max(s.index, s.partner)};
+}
+int State::visitDays(int slot) const {
+    auto [owner, key] = visitKey(*this, slot);
+    if (owner < 0) return 0;
+    const auto &visits = pod[owner].visits;
+    auto it = visits.find(key);
+    return it == visits.end() ? 0 : it->second.count;
+}
+bool State::rememberSwim(int mask) {
+    if (!grow || today.date <= 0) return false;
+    bool changed = false;
+    for (int slot = 0; slot < 8; ++slot) {
+        if (!(mask & (1 << slot))) continue;
+        auto [owner, key] = visitKey(*this, slot);
+        if (owner < 0) continue;
+        auto &visit = pod[owner].visits[key];
+        if (visit.lastDay >= today.date) continue;
+        visit.lastDay = today.date;
+        ++visit.count;
+        changed = true;
+    }
+    return changed;
+}
 void State::advance() {
     if (!grow || !autoEvolve) return;
     // Entering adulthood requires an explicit theme choice, even in automatic mode.
     while (active().pending() && active().nextStage() != 2) {
+        if (!active().form) active().firstEvolutionDay = active().ageInDays(today.date);
         ++active().form;
         if (!quietEvolution) evolved = true;
     }
@@ -191,6 +222,7 @@ bool State::evolve(int stage, int route) {
     if (!grow || route < 0 || route > 5) return false;
     auto &p = active();
     if (p.pending() && stage == p.nextStage()) {
+        if (!p.form) p.firstEvolutionDay = p.ageInDays(today.date);
         ++p.form;
         if (stage >= 2) p.route = route;
         if (!quietEvolution) evolved = true;
@@ -230,6 +262,7 @@ int State::earn(int amount) {
     add(p.xp, bonus);
     add(amount, bonus);
     add(today.xp, amount);
+    if (level < 100 && p.xp >= threshold(100)) p.maxLevelDay = p.ageInDays(today.date);
     if (p.level() > level && !quietEvolution) levelUp = true;
     advance();
     return amount;
@@ -519,6 +552,11 @@ bool State::load(const fs::path &folder) {
             if (j.contains("quotaSync")) s.syncMask = integer(j["quotaSync"], 255);
             s.monitorPaused = j.value("monitorPaused", false);
             if (j.contains("sharedIcon")) s.sharedIcon = j.at("sharedIcon").get<bool>();
+            if (j.contains("gitFolder") && j["gitFolder"].is_string()) {
+                const auto &folder = j["gitFolder"].get_ref<const std::string &>();
+                if (folder.size() <= 4096 && folder.find('\0') == std::string::npos)
+                    s.gitFolder = folder;
+            }
             s.counter = integer(j.at("counter"), 5);
             if (!j.contains("pins") && s.counter == 1) s.counter = 5;
             if (!j.contains("quotaSync") && s.counter == 5 && (s.reading == 1 || s.reading == 2))
@@ -597,6 +635,20 @@ bool State::load(const fs::path &folder) {
                 p.form = integer(a.at("stage"), 5);
                 p.route = integer(a.at("route"), 5);
                 p.bond = integer(a.at("bond"), 100);
+                if (a.contains("firstEvolutionDay"))
+                    p.firstEvolutionDay = integer(a.at("firstEvolutionDay"), 9999999);
+                if (a.contains("maxLevelDay"))
+                    p.maxLevelDay = integer(a.at("maxLevelDay"), 9999999);
+                if (a.contains("visits")) {
+                    const auto &visits = a.at("visits");
+                    if (!visits.is_array()) return false;
+                    for (const auto &v : visits) {
+                        int k = integer(v.at(0), 6 + members.size());
+                        int last = integer(v.at(1), 9999999), count = integer(v.at(2), last);
+                        if ((k >= 7 && k <= 7 + int(i)) || !count || p.visits.count(k)) return false;
+                        p.visits[k] = {last, count};
+                    }
+                }
                 p.totalTokens = integer(a.at("tokens"), s.distance - attributed);
                 attributed += p.totalTokens;
                 if (p.level() < milestones[p.form]) return false;
@@ -667,6 +719,7 @@ bool State::save(const fs::path &folder) {
                   {"quotaSync", syncMask},
                   {"monitorPaused", monitorPaused},
                   {"sharedIcon", sharedIcon},
+                  {"gitFolder", gitFolder},
                   {"counter", counter},
                   {"pins", pins},
                   {"corner", corner},
@@ -694,7 +747,10 @@ bool State::save(const fs::path &folder) {
                   {"recent", json::array()}};
         for (const auto &entry : recent)
             j["recent"].push_back(writeDay(entry.second));
-        for (const auto &a : pod)
+        for (const auto &a : pod) {
+            auto visits = json::array();
+            for (const auto &[key, visit] : a.visits)
+                visits.push_back({key, visit.lastDay, visit.count});
             j["pod"].push_back({{"xp", a.xp},
                                 {"hat", a.hat},
                                 {"dye", a.dye},
@@ -705,7 +761,11 @@ bool State::save(const fs::path &folder) {
                                 {"stage", a.form},
                                 {"route", a.route},
                                 {"bond", a.bond},
+                                {"firstEvolutionDay", a.firstEvolutionDay},
+                                {"maxLevelDay", a.maxLevelDay},
+                                {"visits", std::move(visits)},
                                 {"tokens", a.totalTokens}});
+        }
         auto data = j.dump(2);
         if (data.size() >= stateLimit) return false;
         data += '\n';

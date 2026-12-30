@@ -1,5 +1,6 @@
 #include "usage.hpp"
 #include "../Source/AgentStore.h"
+#include "../Source/AgentActivity.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <atomic>
@@ -274,7 +275,8 @@ Number count(const Json &row, const char *key) {
 }
 
 // Compare ISO 8601 timestamps in UTC, preserving fractional seconds and explicit offsets.
-bool recent(View iso, system_clock::time_point start, std::int64_t *stamp = nullptr) {
+bool recent(View iso, system_clock::time_point start, std::int64_t *stamp = nullptr,
+            double *precise = nullptr) {
     if (iso.size() < 20 || iso.size() > 40 || iso[4] != '-' || iso[7] != '-' || iso[10] != 'T' ||
         iso[13] != ':' || iso[16] != ':')
         return false;
@@ -323,6 +325,7 @@ bool recent(View iso, system_clock::time_point start, std::int64_t *stamp = null
 #endif
     if (epoch < 0 || day != t.tm_mday) return false;
     if (stamp) *stamp = epoch - offset;
+    if (precise) *precise = epoch - offset + fraction / 1e9;
     const auto at = start.time_since_epoch();
     const auto whole = duration_cast<seconds>(at);
     return epoch - offset > whole.count() ||
@@ -425,6 +428,12 @@ struct DatabaseReader {
 };
 
 constexpr const char *keys[] = {"claude", "codex", "gemini", "cursor", "other", "opencode", "copilot"};
+double epochSeconds(system_clock::time_point t = system_clock::now()) {
+    return duration<double>(t.time_since_epoch()).count();
+}
+fs::path activityPath(const fs::path &folder, int i) {
+    return folder / (std::string(keys[i]) + "-activity.json");
+}
 fs::path reportPath(const fs::path &folder, int i) {
     if (i >= SourceCount) return folder / "limits" / (std::string(brands[i]) + ".json");
     return folder / (std::string(keys[i]) + "-limits.json");
@@ -557,6 +566,29 @@ struct ReportFile {
 };
 
 class Reader {
+    fs::file_time_type hookModified{};
+    DriftActivity events{};
+    void observe(const Json &row, const Position &pos, Count tokens) {
+        const auto type = text(row, "type");
+        int event = DriftQuiet;
+        auto session = pos.session;
+        if (source == Claude) {
+            if (field(row, "isSidechain") == true) return;
+            if (type == "assistant" && !field(row, "message").is_object()) return;
+            const auto id = text(row, "sessionId");
+            session = id.empty() ? pos.file : std::hash<View>{}(id);
+            event = driftClaudeActivity(std::string(type).c_str(),
+                std::string(text(field(row, "message"), "stop_reason")).c_str(),
+                std::string(text(field(row, "data"), "type")).c_str(),
+                std::string(text(row, "notification_type")).c_str(), field(row, "isApiErrorMessage") == true);
+        } else if (type == "event_msg") {
+            event = driftCodexActivity(std::string(text(field(row, "payload"), "type")).c_str());
+        }
+        if (!event && (tokens.fresh || tokens.cached)) event = DriftRecent;
+        double stamp = 0;
+        if (event && recent(text(row, "timestamp"), start, nullptr, &stamp))
+            driftRecordActivity(&events, session, event, false, stamp, epochSeconds(start), epochSeconds());
+    }
     bool initial = true;
     fs::path claudeFile;
     ReportFile local, cached;
@@ -679,12 +711,19 @@ class Reader {
 
     Count decode(View line, Position &position) {
         if (source == Codex && line.find("\"token_count\"") == View::npos &&
+            line.find("\"event_msg\"") == View::npos &&
             line.find("\"session_meta\"") == View::npos)
             return {};
-        if (source == Claude && line.find("\"usage\"") == View::npos) return {};
+        if (source == Claude && line.find("\"assistant\"") == View::npos &&
+            line.find("\"progress\"") == View::npos && line.find("\"permission_request\"") == View::npos &&
+            line.find("\"notification\"") == View::npos) return {};
         const auto row = Json::parse(line.begin(), line.end(), nullptr, false);
         if (!row.is_object()) return {};
-        if (source == Codex) return codex(row, position);
+        if (source == Codex || source == Claude) {
+            auto delta = source == Codex ? codex(row, position) : message(row);
+            observe(row, position, delta);
+            return delta;
+        }
         const auto &messages = field(row, "messages");
         if (source != Gemini || !messages.is_array()) return message(row);
         // A growing Gemini snapshot can include thousands of previously counted rows.
@@ -779,6 +818,26 @@ class Reader {
 
   public:
     LimitReport report;
+    DriftActivity activity(const fs::path &folder, Count delta) {
+        if (source != Claude && source != Codex && (delta.fresh || delta.cached))
+            events.recent = epochSeconds();
+        const auto path = activityPath(folder, source);
+        std::error_code ec;
+        auto modified = fs::last_write_time(path, ec);
+        if (ec || modified == hookModified) return events;
+        File file(path);
+        if (!file.valid || !file.size || file.size > 256) return events;
+        std::string bytes(file.size, ' ');
+        if (!file.read(0, bytes.data(), file.size)) return events;
+        hookModified = modified;
+        auto row = Json::parse(bytes, nullptr, false);
+        auto &stamp = field(row, "timestamp");
+        auto state = text(row, "state");
+        if (stamp.is_number() && state.find('\0') == View::npos)
+            driftRecordActivity(&events, 0, driftHookActivity(std::string(state).c_str()), true,
+                                stamp.get<double>(), epochSeconds(start), epochSeconds());
+        return events;
+    }
     void refreshLimits() {
         local = {};
         cached = {};
@@ -915,6 +974,7 @@ struct Usage::Impl {
     std::array<std::int64_t, brandCount> lastRead{};
     fs::file_time_type lastDirectory{};
     std::array<LinkState, SourceCount> states{};
+    std::array<DriftActivity, SourceCount> activities{};
     std::thread worker;
 
     Impl(fs::path data, fs::path user, fs::path exe)
@@ -958,6 +1018,7 @@ struct Usage::Impl {
                 if (!current[i] || !current[i]->active) continue;
                 lock.unlock();
                 Count delta;
+                DriftActivity activity{};
                 try {
                     if (refresh) current[i]->refreshLimits();
                     current[i]->loadReport(folder);
@@ -992,6 +1053,7 @@ struct Usage::Impl {
                         }
                     }
                     delta = current[i]->scan();
+                    activity = current[i]->activity(folder, delta);
                 } catch (const fs::filesystem_error &) {
                 } // A tool can rotate files during enumeration.
                 lock.lock();
@@ -999,6 +1061,7 @@ struct Usage::Impl {
                     reports[i] = current[i]->report;
                     if (reports[i].recorded) lastRead[i] = reports[i].recorded;
                     states[i] = current[i]->state;
+                    activities[i] = activity;
                     pending.fresh[i] += delta.fresh;
                     pending.cached[i] += delta.cached;
                     if (i == Other) {
@@ -1037,6 +1100,7 @@ void Usage::enable(unsigned mask) {
         if (!((mask ^ p->mask) & (1u << i))) continue;
         p->reports[i] = {};
         p->lastRead[i] = 0;
+        p->activities[i] = {};
         if (i == Other) {
             p->lastDirectory = {};
             std::fill(p->reports.begin() + SourceCount, p->reports.end(), LimitReport{});
@@ -1062,6 +1126,10 @@ void Usage::enable(unsigned mask) {
 }
 
 ClaudeAttachment Usage::claudeStatus() const { return p->attachment; }
+int Usage::activity(unsigned index) const {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    return index < SourceCount ? driftActivityAt(&p->activities[index], epochSeconds()) : 0;
+}
 LinkState Usage::status(unsigned index) const {
     std::lock_guard<std::mutex> lock(p->mutex);
     return p->states.at(index);
@@ -1122,6 +1190,27 @@ static int readStatus(bool forward, LimitReport &report) {
     return 0;
 }
 
+static int saveReport(const fs::path &dest, const Json &out) {
+    std::error_code ec;
+    fs::create_directories(dest.parent_path(), ec);
+    if (ec) return 1;
+    auto temp = dest;
+    temp += "." + std::to_string(steady_clock::now().time_since_epoch().count()) + ".tmp";
+    // Use the same wide Windows paths as the reader, even with a non-ASCII profile.
+    bool written;
+    {
+        File output(temp, File::Create);
+        if (!output.valid) return 1;
+        written = output.appendLine(out.dump());
+    }
+    if (written) fs::rename(temp, dest, ec);
+    if (!written || ec) {
+        fs::remove(temp, ec);
+        return 1;
+    }
+    return 0;
+}
+
 int recordLimit(const std::vector<std::string> &args, const fs::path &folder) {
     int index = Claude;
     LimitReport report;
@@ -1167,27 +1256,16 @@ int recordLimit(const std::vector<std::string> &args, const fs::path &folder) {
             out[i ? "secondary" : "primary"] = {
                 {"window_minutes", w.minutes}, {"used_percent", 100 - w.left}, {"resets_at", w.reset}};
     }
-    std::error_code ec;
-    fs::create_directories(folder, ec);
-    if (ec) return forward ? 0 : 1;
-    auto dest = reportPath(folder, index);
-    fs::create_directories(dest.parent_path(), ec);
-    if (ec) return forward ? 0 : 1;
-    auto temp = dest;
-    temp += "." + std::to_string(steady_clock::now().time_since_epoch().count()) + ".tmp";
-    // Use the same wide Windows paths as the reader, even with a non-ASCII profile.
-    bool written;
-    {
-        File output(temp, File::Create);
-        if (!output.valid) return forward ? 0 : 1;
-        written = output.appendLine(out.dump());
-    }
-    if (written) fs::rename(temp, dest, ec);
-    if (!written || ec) {
-        fs::remove(temp, ec);
-        return forward ? 0 : 1;
-    }
-    return 0;
+    const auto dest = reportPath(folder, index);
+    auto code = saveReport(dest, out);
+    return forward ? 0 : code;
+}
+int recordActivity(const std::vector<std::string> &args, const fs::path &folder) {
+    if (args.size() != 2 || driftHookActivity(args[1].c_str()) < 0) return 64;
+    for (int i = 0; i < SourceCount; ++i)
+        if (args[0] == keys[i])
+            return saveReport(activityPath(folder, i), Json{{"state", args[1]}, {"timestamp", epochSeconds()}});
+    return 64;
 }
 Tokens Usage::poll() {
     std::unique_lock<std::mutex> lock(p->mutex, std::try_to_lock);

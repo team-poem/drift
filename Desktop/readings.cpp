@@ -56,6 +56,9 @@ std::vector<int> App::Impl::ranked(const Limits &limits) const {
             -(i < 7 && pulse.lastUse[i] ? pulse.lastUse[i] : double(limits[i].recorded)), shortTool(i));
     };
     std::sort(list.begin(), list.end(), [&](int a, int b) { return rank(a) < rank(b); });
+    // Let recency choose the visible pair, but don't swap their places on each response.
+    if (s.pins.empty() && list.size() >= 2 && list[0] > list[1])
+        std::swap(list[0], list[1]);
     return list;
 }
 string App::Impl::summary(const Limits &limits) const {
@@ -68,6 +71,129 @@ string App::Impl::summary(const Limits &limits) const {
         if (i != list.front()) break;
     }
     if (list.size() > 2) result += "  +" + to_string(list.size() - 2);
+    return result;
+}
+void App::Impl::sampleGlance() {
+    const auto now = std::time(nullptr);
+    const auto data = s.monitoring() && s.counter == 5 ? limits() : Limits{};
+    for (int i = 0; i < brandCount; ++i) {
+        auto w = data[i].windows[0];
+        driftObserve(&trends[i], w.minutes, w.reset, w.left, data[i].recorded, now);
+    }
+    const int git = host.testMode() ? 0 : gitActivity.poll(s.gitFolder);
+    if (git) {
+        gitUntil = now + 8;
+        gitEvent = git;
+    } else if (now >= gitUntil || gitUntil > now + 8 || s.gitFolder.empty()) {
+        gitEvent = 0;
+    }
+
+    int best = 0, edge = 0;
+    for (unsigned i = 0; i < signals.size(); ++i) {
+        int state = s.monitoring() && s.counter && (s.sources & (1u << i)) ? usage.activity(i) : 0;
+        if (driftSignalPriority(state) > driftSignalPriority(best)) best = state;
+        if (state != signals[i] && driftSignalPriority(state) > driftSignalPriority(edge))
+            edge = state;
+        signals[i] = state;
+    }
+    bool alert = best == DriftApproval || best == DriftInterrupted;
+    int mark = gitEvent && !alert ? gitEvent + 5 : best;
+    if (mark != swim.barSignal) {
+        swim.barSignal = mark;
+        swim.makeIcon(s);
+    }
+    int event = alert ? (edge == DriftApproval ? 8 : 0)
+                      : git ? git
+                      : edge == DriftWorking ? 6
+                      : edge == DriftCompleted ? 7 : 0;
+    bool quiet = !hide && !suspended && timer <= 0 && swim.idle && !swim.typing && !swim.pressed &&
+                 !swim.reduced && swim.alignEdge < 0 && swim.party.idle >= 3 && !swim.resting() &&
+                 !swim.game && !swim.trick && swim.move < 0 && swim.foodTime < 0 && swim.sleeping <= 0;
+    driftReact(&swim.reaction, event, swim.age, quiet);
+}
+string App::Impl::glanceTip(const Limits &data) const {
+    string result;
+    auto add = [&](const string &line) {
+        if (line.empty()) return;
+#ifdef _WIN32
+        // NOTIFYICONDATAW::szTip holds 127 UTF-16 units and a terminator. Keep lines intact.
+        auto units = [](const string &text) {
+            int count = 0;
+            for (unsigned char c : text)
+                if ((c & 0xc0) != 0x80) count += c >= 0xf0 ? 2 : 1;
+            return count;
+        };
+        if (units(result) + !result.empty() + units(line) > 127) return;
+#endif
+        if (!result.empty()) result += "\n";
+        result += line;
+    };
+    auto duration = [&](std::int64_t seconds) {
+        auto minutes = (seconds + 59) / 60;
+        if (minutes < 60) return to_string(minutes) + t("m", "분");
+        if (minutes >= 1440)
+            return to_string(minutes / 1440) + t("d ", "일 ") + to_string(minutes % 1440 / 60) +
+                   t("h", "시간");
+        return to_string(minutes / 60) + t("h", "시간") +
+               (minutes % 60 ? " " + to_string(minutes % 60) + t("m", "분") : "");
+    };
+    auto reading = [](double value) { return to_string(int(std::round(value * 100))) + "%"; };
+    string header = "Drift  CPU " + reading(stats.cpu) + "  RAM " + reading(stats.memory);
+    if (timer > 0) header += "  " + duration(std::int64_t(std::ceil(timer)));
+    if (!latest.empty() && latest != "error") header += "  ↑ " + latest;
+    add(header);
+    const auto now = std::time(nullptr);
+    auto list = s.counter == 5 ? ranked(data) : std::vector<int>{};
+    string level = s.grow && s.barLevel ? "Lv. " + to_string(s.active().level()) : "";
+    if (!list.empty()) add((level.empty() ? "" : level + "  ") + summary(data));
+    else add(level);
+
+    std::vector<int> active;
+    for (int i = 0; i < int(signals.size()); ++i)
+        if (signalFor(i)) active.push_back(i);
+    std::stable_sort(active.begin(), active.end(), [&](int a, int b) {
+        return driftSignalPriority(signals[a]) > driftSignalPriority(signals[b]);
+    });
+    auto show = [&](int i) {
+        const char *en[] = {"", "recent activity", "working", "needs approval", "reply complete",
+                            "interrupted"};
+        const char *ko[] = {"", "최근 활동", "작업 중", "승인 대기", "응답 완료", "작업 중단"};
+        int state = signals[i];
+        add(shortTool(i) + " " + t(en[state], ko[state]));
+    };
+    for (int i : active)
+        if (driftSignalPriority(signals[i]) >= 4) show(i);
+    if (gitEvent && now < gitUntil) {
+        const char *en[] = {"", "Git commit", "Git push", "PR merged", "Build passed", "Build failed"};
+        const char *ko[] = {"", "Git 커밋", "Git 푸시", "PR 병합", "빌드 성공", "빌드 실패"};
+        add(t(en[gitEvent], ko[gitEvent]));
+    }
+    for (int i : active)
+        if (driftSignalPriority(signals[i]) < 4) show(i);
+
+    for (int k = 0; k < std::min(2, int(list.size())); ++k) {
+        int i = list[k];
+        auto w = data[i].windows[0];
+        if (w.reset <= now) continue;
+        auto eta = driftForecast(&trends[i], w.minutes, w.reset, w.left, now);
+        string line = shortTool(i) + t(" resets in ", " 초기화까지 ") + duration(w.reset - now);
+        if (eta) line += t(" · empty in ~", " · 소진까지 약 ") + duration(eta);
+        add(line);
+    }
+    if (s.monitoring() && s.counter) {
+        if (sync.ok(2)) add("DeepSeek " + sync.balance());
+        auto count = compactTokens(total(displayCounts().fresh));
+        if (s.grow) {
+            string line = t("Today ", "오늘 ") + count + t(" tokens", " 토큰");
+            auto previous = s.recent.find(s.today.date - 1);
+            if (previous != s.recent.end())
+                line += t(" · Yesterday ", " · 어제 ") + compactTokens(previous->second.fresh());
+            add(line);
+        } else {
+            add(t("Session ", "이번 세션 ") + count + t(" tokens", " 토큰"));
+        }
+    }
+    if (s.grow) add(memorySummary(s.active()));
     return result;
 }
 string App::Impl::tool(int i) const {
@@ -184,7 +310,7 @@ const Panel &App::readings() {
     };
     auto limits = p->limits();
     auto list = p->ranked(limits);
-    std::vector<std::array<int, 3>> icons;
+    std::vector<std::array<int, 4>> icons;
     bool compact = s.counter == 5;
     if (!compact && s.barLevel && s.grow) add("Lv." + to_string(s.active().level()), 0x87efdf);
     if (compact && !p->swim.game && p->swim.result <= 0 && p->timer <= 0 && p->finished <= 0 &&
@@ -200,11 +326,16 @@ const Panel &App::readings() {
             width = std::max(width, p->host.readingWidth(metrics.front(), s.ko));
         int count = std::min(2, int(list.size()));
         for (int k = 0; k < count; k++) {
-            int x = left + (width / count) * k + (width / count - 52) / 2;
-            icons.push_back({p->logo(list[k], limits), x, metrics.empty() ? 6 : 0});
-            bar.texts.push_back({{x + 16, metrics.empty() ? 6 : 0, 37, 14},
-                                 to_string(limits[list[k]].windows[0].left) + "%",
-                                 0x87efdf,
+            int x = left + (width / count) * k + (width / count - 58) / 2;
+            int y = metrics.empty() ? 6 : 0, pct = limits[list[k]].windows[0].left;
+            auto id = list[k];
+            auto w = limits[id].windows[0];
+            bool low = pct <= 10 || driftForecast(&p->trends[id], w.minutes, w.reset, pct, std::time(nullptr)) > 0;
+            int state = p->signalFor(id);
+            icons.push_back({p->logo(id, limits), x, y, state ? state : low ? 11 : 0});
+            bar.texts.push_back({{x + 15, y, 36, 14},
+                                 to_string(pct) + "%",
+                                 low ? 0xffce77u : 0x87efdfu,
                                  11,
                                  true,
                                  1});
@@ -230,8 +361,15 @@ const Panel &App::readings() {
     } else {
         img.clear(left + 2, 26);
         block(img, 0, 0, img.w, img.h, 0x10273e, 9);
-        for (auto b : icons)
-            drawLogo(img, b[0], b[1], b[2], 0xf4f9ff);
+        for (auto [logo, x, y, state] : icons) {
+            drawLogo(img, logo, x, y, 0xf4f9ff);
+            if (!state) continue;
+            Color ink = state == DriftApproval || state == DriftInterrupted || state == 11 ? 0xffce77 : 0x87efdf;
+            for (int row = 0; row < 7; ++row)
+                for (int col = 0; col < 5; ++col)
+                    if (driftGlyph(state, row) & (16 >> col))
+                        block(img, x + 52 + col, y + 3 + row, 1, 1, ink);
+        }
         auto &fish = icon();
         if (fish.w) blit(img, fish.pixels.data(), fish.w, fish.h, 17, 13, .85);
     }

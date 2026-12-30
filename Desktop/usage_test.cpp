@@ -1,4 +1,5 @@
 #include "usage.hpp"
+#include "../Source/AgentActivity.h"
 #include <sqlite3.h>
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -305,7 +306,76 @@ void claudeLimits() {
     require(restored(), "did not restore on exit");
 }
 
+void agentActivity() {
+    // Observations from independent sessions should not clear each other.
+    DriftActivity a{};
+    auto update = [&](int session, int event, double time, bool hook = false) {
+        driftRecordActivity(&a, session, event, hook, time, 100, 110);
+    };
+    update(1, DriftApproval, 95);
+    update(1, DriftWorking, 5800);
+    require(!driftActivityAt(&a, 110), "stale or future events");
+    update(1, DriftWorking, 101);
+    update(2, DriftApproval, 102);
+    update(1, DriftCompleted, 103);
+    update(2, DriftRecent, 101);
+    require(driftActivityAt(&a, 110) == 3 && !driftActivityAt(&a, 283), "independent approvals");
+    update(2, DriftWorking, 104);
+    update(2, DriftRecent, 105);
+    require(driftActivityAt(&a, 110) == 2 && !driftActivityAt(&a, 196), "working expires");
+    update(2, DriftCompleted, 106);
+    update(2, DriftRecent, 107);
+    require(driftActivityAt(&a, 110) == 4 && !driftActivityAt(&a, 114), "trailing token event");
+    update(0, DriftApproval, 108, true);
+    update(1, DriftInterrupted, 109);
+    require(driftActivityAt(&a, 110) == 5, "followup clears external approval");
+    update(0, DriftQuiet, 110, true);
+    require(driftActivityAt(&a, 110) == 0, "clear");
+
+    Fixture home;
+    const auto folder = home.dir / "Drift", custom = home.dir / "custom";
+    isolate(custom);
+    Usage watcher(folder, home.dir);
+    require(drift::recordActivity({"../x", "done"}, folder) == 64 &&
+            drift::recordActivity({"claude", "unknown"}, folder) == 64, "invalid agent command");
+    require(!drift::recordActivity({"claude", "done"}, folder), "write disabled signal");
+    std::this_thread::sleep_for(20ms);
+    watcher.enable(3);
+    auto wait = [&](int claudeState, int codexState) {
+        watcher.refreshLimits();
+        for (int i = 0; i < 200; ++i) {
+            if (watcher.activity(0) == claudeState && watcher.activity(1) == codexState) return;
+            std::this_thread::sleep_for(20ms);
+        }
+        throw std::runtime_error("agent status " + std::to_string(watcher.activity(0)) + "/" +
+                                 std::to_string(watcher.activity(1)));
+    };
+    auto ts = std::time(nullptr) + 1;
+    char stamp[30];
+    std::strftime(stamp, sizeof stamp, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&ts));
+    const auto openai = custom / "sessions/live.jsonl";
+    const auto claudeFile = home.dir / ".claude/projects/live.jsonl";
+    const auto line = std::string("{\"timestamp\":\"") + stamp + "\",";
+    const auto event = line + R"("type":"event_msg","payload":{"type":")";
+    write(openai, event + "task_started\"}}\n");
+    wait(0, 2);
+    write(claudeFile, line + R"("type":"assistant","message":{"stop_reason":"tool_use"}})" "\n");
+    write(openai, event + "task_complete\"}}\n", true);
+    wait(1, 4);
+    write(claudeFile, line + R"("type":"assistant","message":{"stop_reason":"end_turn"}})" "\n", true);
+    wait(4, 4);
+    watcher.enable(0);
+    require(!watcher.activity(0) && !watcher.activity(1), "activity after disconnect");
+    watcher.enable(1 << 3);
+    require(!drift::recordActivity({"cursor", "approval"}, folder), "external approval");
+    watcher.refreshLimits();
+    for (int i = 0; i < 200 && watcher.activity(3) != 3; ++i) std::this_thread::sleep_for(20ms);
+    require(watcher.activity(3) == 3, "CLI state not detected");
+    expect(watcher, {}, "status generated usage");
+}
+
 void run() {
+    agentActivity();
     claudeLimits();
     Fixture home;
     const auto custom = home.dir / "custom settings";
