@@ -358,8 +358,16 @@ void App::Impl::paint(int hover) {
                    220, 439, 132, 20, 11, c.hint, true, 2);
             c.meter(16, 462, 186, s.distance / (1000. * stop.km), c.accent);
             c.meter(219, 462, 133, double(s.bestLevel()) / stop.level, 0x739ee9);
-        } else
-            c.foot((deep ? string() : buddy(selected) + "   ·   ") + t(stop.stroke, stop.koStroke), 438);
+        } else {
+            auto detail = (deep ? string() : buddy(selected) + "   ·   ") + t(stop.stroke, stop.koStroke);
+            if (s.sightings & (1 << selected)) {
+                auto scene = seaEncounter(selected);
+                c.text(t("Seen here", "여기서 발견") + "  ·  " + t(scene.name, scene.koName),
+                       10, 439, 348, 17, 12, c.accent, true, 1);
+                c.text(detail, 10, 456, 348, 17, 12, c.hint, false, 1);
+            } else
+                c.foot(detail, 438);
+        }
         break;
     }
     case Page::Friends: {
@@ -384,7 +392,10 @@ void App::Impl::paint(int hover) {
                  14, 345, 340, 37, true);
         string nearby[] = {t("While charging", "전원 연결 중"), t("Always", "항상"), t("Never", "끔")};
         c.row(Nearby, t("Nearby life", "주변 생물"), nearby[s.nearby], 393, 38);
-        c.foot(t("Nearby life only appears when you swim solo.", "동료를 선택하면 주변 생물은 나타나지 않아요."), 431);
+        auto scene = s.sightings & (1 << s.region) ? seaEncounter(s.region)
+            : encounterHint(s.grow, s.nearby != 2, !(s.friends() & ~s.dismissed) && s.partner < 0);
+        c.foot(t("Sightings ", "발견 ") + to_string(encounterCount(s.sightings)) + "/" +
+               to_string(SeaStops) + "  ·  " + t(scene.name, scene.koName), 431);
         break;
     }
     case Page::Shop: {

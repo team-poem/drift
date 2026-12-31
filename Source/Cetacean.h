@@ -72,7 +72,12 @@ static WhaleStroke whaleStroke(int kind, double t, double side, Breach pose, Swi
     middle = power * (middle + cruise * (back - middle));
     fluke += cruise * (tip - fluke);
     paddle += cruise * (arm * swim.power - paddle);
-    double shorten = cruise * fmin(3.3, .018 * stock * stock + .041 * middle * middle);
+    // As the stock passes through neutral, the back is already bending
+    // for the next half-stroke. Keep a short, stiff saddle on the orca.
+    static const double bow[] = {1.21, .56, .86, 1.48};
+    double pressure = swim.pressure * cruise;
+    middle += bow[kind] * pressure;
+    double shorten = cruise * fmin(4.6, .018 * stock * stock + .063 * middle * middle);
     if (kind == 1) {
         // Keep the tail attached through the bend and let the blade lag the stock.
         stock *= 1 - .9 * pose.weight;
@@ -97,7 +102,7 @@ static double belugaNeck(double x, double side, double nod) {
 // of one lobe while the other tip passes behind the tail stock.
 static void whaleFlukes(Pixel *a, LifeArt art, int kind, double tail, double y, double flex,
                         double side, double front, double bank, double tilt, double slip,
-                        double cruise) {
+                        double cruise, double pressure) {
     double scale = (1 - .25 * art.youth + .06 * art.age) * (kind == 2   ? 1.12
                                                             : kind == 3 ? .80
                                                                         : 1.);
@@ -106,7 +111,10 @@ static void whaleFlukes(Pixel *a, LifeArt art, int kind, double tail, double y, 
     double range = kind == 1 ? 4.5 : kind == 2 ? 3.1 : 3.9;
     double angle = -8.5 + 4 * flex + cruise * (2.5 + range * flex);
     double s = tilt * angle * side;
-    double span = (15 + 2 * side) * scale;
+    // A trailing edge bends behind the stiffer root. Hold the span
+    // nearly constant through the arc, even on a forceful downstroke.
+    double camber = pressure * (kind == 2 ? 3.3 : kind == 1 ? 2.1 : 2.7) * scale;
+    double span = (15 + 2 * side) * scale * (1 - .055 * pressure * pressure);
     double spread = (.90 * side + .65 * front) * (1 - .47 * bank * bank);
     double pivot = hinge + 3 * side + 2 * slip;
     for (int sign = -1; sign <= 1; sign += 2) {
@@ -126,7 +134,7 @@ static void whaleFlukes(Pixel *a, LifeArt art, int kind, double tail, double y, 
         for (int i = 0; i < count; i++) {                                                          \
             double u = pts[i].x, d = width * pts[i].y;                                             \
             pts[i].x = hinge + dx * u + nx * d;                                                    \
-            pts[i].y = y + dy * u + ny * d;                                                        \
+            pts[i].y = y + dy * u + ny * d + camber * 4 * u * (1 - u);                             \
         }                                                                                          \
         polygon(a, c, pts, count);                                                                 \
     } while (0)
@@ -176,6 +184,10 @@ static void whaleFlipper(Pixel *a, LifeArt art, int kind, int sign, double side,
     // across the instant the near and far flippers exchange places.
     double bend = (1.7 * beat + 1.5 * pose.sweep + 2.2 * sign * swim.slip) * tilt;
     double drag = swim.slip * (kind == 0 ? 4.5 : 2.5);
+    double wrist = swim.pressure * (kind == 0 ? 4.8 : kind == 3 ? 2.3 : 1.5) * scale;
+    // Keep the roots fixed while the outer half trails the moving shoulder.
+    bend -= .56 * wrist;
+    dy = fmax(4 - y, fmin(55 - y, dy + wrist));
 #define fin(c, ...)                                                                                \
     do {                                                                                           \
         Pt points[] = {__VA_ARGS__};                                                               \
@@ -218,12 +230,16 @@ static void whaleFlipper(Pixel *a, LifeArt art, int kind, int sign, double side,
 }
 
 typedef struct {
-    double half, cy, rib, flex;
+    double half, cy, rib, flex, upright;
 } WhaleColumn;
 
 // Rotate elliptical cross sections around the vertical axis. The outermost
 // surface wins per column, so the back passes behind the head in a turn.
 // No mesh, per-frame allocation or full-screen texture is needed.
+// Keep the roll axis between pixel rows. Adjacent ribs should not all
+// round to a different row at the instant the belly faces the viewer.
+static const double whaleAxis = 30.25;
+
 static void whaleSections(WhaleColumn *cols, LifeArt art, int kind, double radius,
                           WhaleStroke stroke, double side, double front, Breach pose,
                           SwimStyle swim) {
@@ -269,7 +285,8 @@ static void whaleSections(WhaleColumn *cols, LifeArt art, int kind, double radiu
                 cy -= 1.4 * melon;
             }
         }
-        cy = 30.5 + (cy - 30.5 - bend) * tilt + bend;
+        double upright = cy;
+        cy = whaleAxis + (cy - whaleAxis - bend) * tilt + bend;
         r *= 1 + (.19 * art.youth + .09 * art.age) * (1 - u);
         double yRadius = (kind == 0 ? 12 : kind == 3 ? 12.4 : 13) * r;
         double breadth = radius * r * front;
@@ -282,7 +299,7 @@ static void whaleSections(WhaleColumn *cols, LifeArt art, int kind, double radiu
             double d = fmax(0, fabs(col - cx) - .5) / fmax(.01, breadth);
             double h = yRadius * sqrt(fmax(0, 1 - d * d));
             if (h > cols[col].half)
-                cols[col] = (WhaleColumn){h, cy, x, bend};
+                cols[col] = (WhaleColumn){h, cy, x, bend, upright};
         }
     }
 }
@@ -334,18 +351,20 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
         for (int y = top; y <= bottom; y++) {
             int d = y - top, h = bottom - y;
             double f = d / (double)(bottom - top);
-            int z = (x * 97 + y * 41 + x * y * 13) % 71;
-            // Rotate the visible surface back into body coordinates for the
-            // ventral markings. The light source remains above the water.
+            // Undo the roll around this rib before placing the pigment.
+            // Only the lighting uses the screen-relative row.
             double height = y - p.cy;
             double depth = bank ? sqrt(fmax(0, p.half * p.half - height * height)) : 0;
-            int skinY = round(p.cy + height * tilt + depth * bank);
+            double skin = height * tilt + depth * bank;
+            int skinY = round(p.upright + skin);
+            int skinRow = round(24 * (p.cy + skin - top) / (bottom - top));
+            int z = (x * 97 + skinY * 41 + x * skinY * 13) % 71;
             int row = round(24 * f + sideShadow + 2 * bank);
             Pixel c = row < 4 ? art.mid : row < 9 ? art.blue : art.deep;
             if (kind == 0) {
-                if (row < 10 && z < 4)
+                if (skinRow < 10 && z < 4)
                     c = art.mid;
-                if (x < 22 && (x + 1) % 4 < 2 && y == round(26 - (x - 5) * .22))
+                if (x < 22 && (x + 1) % 4 < 2 && skinY == round(26 - (x - 5) * .22))
                     c = art.light;
                 if (skinY >= jaw && x < 69) {
                     c = skinY == jaw ? art.ink : h < 3 ? 0x889ca7 : 0xe1e6df;
@@ -366,8 +385,8 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
                     if (patch * patch + eye * eye < 1)
                         c = 0xfffef5;
                 }
-                if (x > saddle && x < 70 + 3 * art.age && row < 9 && row > 1 + .3 * (x - saddle))
-                    c = row < 5 ? art.opal ? art.ice : 0x9fa7ac : art.opal ? art.light : 0x647382;
+                if (x > saddle && x < 70 + 3 * art.age && skinRow < 9 && skinRow > 1 + .3 * (x - saddle))
+                    c = skinRow < 5 ? art.opal ? art.ice : 0x9fa7ac : art.opal ? art.light : 0x647382;
                 int bib = jaw + round((1 + 2 * sin(.15 * x) - 5 * pulseB(x, 44, 54, 62)) * side);
                 if (skinY > bib && x < 62)
                     c = h < 2 ? 0xbfcad0 : 0xfffef6;
@@ -376,10 +395,10 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
             } else if (kind == 2) {
                 if (x < 38 && row > 4)
                     c = row < 13 ? art.blue : art.deep;
-                if (row < 15 && z < 5)
+                if (skinRow < 15 && z < 5)
                     c = art.mid;
-                if (x >= 39 && x <= 73 && row > 4 && row < 19) {
-                    int fold = (x + abs(row - 10) / 3) % 5;
+                if (x >= 39 && x <= 73 && skinRow > 4 && skinRow < 19) {
+                    int fold = (x + abs(skinRow - 10) / 3) % 5;
                     c = fold == 0 ? art.deep : fold == 1 ? art.mid : art.blue;
                 }
                 if (x < 39 && skinY >= jaw) {
@@ -426,7 +445,7 @@ static void whaleBody(Pixel *a, LifeArt art, int kind, WhaleStroke stroke, doubl
                 dot(a, col, y, c);
         }
     }
-    lifeSpots(a, art, kind, side, bank, head, tail, tops, bottoms);
+    lifeSpots(a, art, kind, side, bank, tilt, head, tail, tops, bottoms);
     if (kind == 0 && tilt > .6) {
         for (int i = 0; i < 4; i++) {
             int x = round(head - (25 - 4 * i) * side);
@@ -448,7 +467,8 @@ static void whaleEyes(Pixel *a, LifeArt art, int kind, double side, double front
             (sign > 0 ? 1 : betweenB(front, .88, .996)) * betweenB(fabs(tilt), .06, .5);
         if (visible < .1)
             continue;
-        int ex = round(center + sign * (radius - 4 + art.youth) * front);
+        double eye = center + sign * (radius - 4 + art.youth) * front;
+        int ex = sign < 0 ? W - 1 - (int)round(W - 1 - eye) : (int)round(eye);
         double neck = kind == 3 ? belugaNeck(22, side, nod) : 0;
         int ey = round(30 + neck - 9 * roll * side * (tilt < 0 ? -1 : 1));
         if (visible < .93) {
@@ -458,7 +478,7 @@ static void whaleEyes(Pixel *a, LifeArt art, int kind, double side, double front
                     if (i * i + j * j <= span * span)
                         dot(a, ex + i, ey + j, 0x050c15);
             if (span > 0)
-                dot(a, ex - 1, ey - 1, art.ice);
+                dot(a, ex - sign, ey - 1, art.ice);
             continue;
         }
         if (art.stage < 2) {
@@ -469,7 +489,7 @@ static void whaleEyes(Pixel *a, LifeArt art, int kind, double side, double front
             for (int i = -2; i <= 2; i++)
                 if (i * i + j * j <= 4)
                     dot(a, ex + i, ey + j, 0x050c15);
-        dot(a, ex - 1, ey - 1, 0xecece3);
+        dot(a, ex - sign, ey - 1, 0xecece3);
         dot(a, ex, ey + 1, kind == 1 ? 0x63727a : 0x283748);
     }
 }

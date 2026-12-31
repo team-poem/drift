@@ -1,5 +1,19 @@
 import AppKit
 
+extension SwiftWhale {
+  func drawVisitors(_ pixels: UnsafeMutablePointer<Pixel>, time: Double, front: Double) {
+    guard showHabitatLife else { return }
+    let visit = encounterTime(party.idle, party.seed, Int32(habitat))
+    if visit < 0 {
+      let opacity = encounterVisitorOpacity(party.idle, party.seed, Int32(habitat))
+      drawHabitatLife(pixels, region: habitat, kind: kind, time: time, front: front, fade: opacity)
+    } else if ambient.active == 0 && !bait.isChasing {
+      let bit = paintEncounter(pixels, Int32(habitat), Int32(kind), visit, front)
+      if bit != 0 { journey.recordSighting(bit) }
+    }
+  }
+}
+
 // Use the same small pixel drawings for the map, falling food and hand feeding.
 // Visitors paint only empty pixels, behind the swimmer, clothing and spray.
 private struct MarineArt {
@@ -288,11 +302,12 @@ func drawHabitatTreat(_ pixels: UnsafeMutablePointer<Pixel>, region: Int, progre
 
 // Each visitor has its own stroke and path. Fade behind the swimmer during
 // turns, before the sprite flips. Age is independent of CPU-driven swim speed.
-func drawHabitatLife(
-  _ pixels: UnsafeMutablePointer<Pixel>, region: Int, kind: Int, time: Double, front: Double
+private func drawHabitatLife(
+  _ pixels: UnsafeMutablePointer<Pixel>, region: Int, kind: Int, time: Double, front: Double,
+  fade: Double
 ) {
   guard region < Int(SeaCoast) else { return }
-  let opacity = Pixel(215 * (1 - smooth((front - 0.25) / 0.55)))
+  let opacity = Pixel(215 * fade * (1 - smooth((front - 0.25) / 0.55)))
   guard opacity > 0 else { return }
   // Keep clear of long humpback flippers and vertical shark tails.
   func visitor(_ dx: Double, _ dy: Double) -> MarineArt {

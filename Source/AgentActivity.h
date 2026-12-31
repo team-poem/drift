@@ -59,7 +59,14 @@ typedef struct {
     DriftSessionActivity hook;
     // Tools without turn events can still report a new token count.
     double recent;
+    // An explicit completion outlives its badge, even if the next turn has started.
+    double completed;
 } DriftActivity;
+
+typedef struct {
+    int state, working, approvals;
+    double completed;
+} DriftActivitySummary;
 
 static inline int driftLiveActivity(DriftSessionActivity event, double now) {
     double keep = event.state == DriftApproval ? 180 : event.state == DriftWorking ? 90 : 8;
@@ -76,6 +83,8 @@ static inline void driftRecordActivity(DriftActivity *a, uint64_t session, int s
         if (stamp <= a->hook.stamp) return;
         a->hook.stamp = stamp;
         a->hook.state = state;
+        if (state == DriftQuiet && stamp >= a->completed) a->completed = 0;
+        if (state == DriftCompleted && stamp > a->completed) a->completed = stamp;
         return;
     }
     if (stamp <= a->hook.stamp) return;
@@ -87,31 +96,40 @@ static inline void driftRecordActivity(DriftActivity *a, uint64_t session, int s
     }
     if (stamp < slot->stamp) return;
     if (slot->session == session && state == DriftRecent && slot->stamp > a->hook.stamp) {
-        // Token summaries can arrive after the final response. They should not
-        // obscure that response, or downgrade an explicit in-progress event.
+        // Progress refreshes an active turn. A token summary alone cannot start
+        // one, resolve a prompt, or move the timestamp of a terminal event.
         int previous = driftLiveActivity(*slot, stamp);
-        if (previous == DriftCompleted || previous == DriftInterrupted) return;
         if (previous == DriftWorking) state = DriftWorking;
+        else if (previous != DriftQuiet && previous != DriftRecent) return;
     }
+    if (state == DriftCompleted && stamp > a->completed) a->completed = stamp;
     slot->stamp = stamp;
     slot->session = session;
     slot->state = state;
 }
 
-static inline int driftActivityAt(const DriftActivity *a, double now) {
+static inline DriftActivitySummary driftActivitySummary(const DriftActivity *a, double now) {
+    DriftActivitySummary summary = {0, 0, 0, 0};
+    if (a->completed > 0 && now >= a->completed - 2 && now - a->completed < 3600)
+        summary.completed = a->completed;
     DriftSessionActivity newest = a->hook;
-    int working = 0;
     for (int i = 0; i < 8; ++i) {
         DriftSessionActivity s = a->sessions[i];
         if (s.stamp <= a->hook.stamp) continue;
         if (s.stamp > newest.stamp) newest = s;
         int live = driftLiveActivity(s, now);
-        if (live == DriftApproval) return DriftApproval;
-        if (live == DriftWorking) working = 1;
+        if (live == DriftApproval) ++summary.approvals;
+        if (live == DriftWorking) ++summary.working;
     }
-    if (working) return DriftWorking;
-    int state = driftLiveActivity(newest, now);
-    if (!state && a->recent > newest.stamp && a->recent <= now && now - a->recent < 8)
-        return DriftRecent;
-    return state;
+    // A hook names the whole tool. It can set a badge but never adds a session.
+    if (summary.approvals) summary.state = DriftApproval;
+    else if (summary.working) summary.state = DriftWorking;
+    else summary.state = driftLiveActivity(newest, now);
+    if (!summary.state && a->recent > newest.stamp && a->recent <= now && now - a->recent < 8)
+        summary.state = DriftRecent;
+    return summary;
+}
+
+static inline int driftActivityAt(const DriftActivity *a, double now) {
+    return driftActivitySummary(a, now).state;
 }

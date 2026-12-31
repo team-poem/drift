@@ -4,11 +4,13 @@ import Foundation
 struct Swimming {
   var yaw = 0.0
   var inclination = 0.0
-  var slope = 0.0
-  var trailingSlope = 0.0
-  var stroke = 1.0
+  private var cycle = StrokeCycle()
+  private var interval = 0.0
+  private var intensity = 1.0
+  var slope: Double { cycle.slope }
+  var stroke: Double { cycle.amplitude }
+  var cadence: Double { cycle.cadence }
   var slip = 0.0
-  var cadence = 1.0
   private var kind = 0
   private var depth = DepthStroke()
   private var angularSpeed = 0.0
@@ -63,8 +65,9 @@ struct Swimming {
   init(right: Bool = false) { yaw = right ? 1 : 0 }
 
   // Use nose-relative inclination, so the pitch passes through level at a frontal view.
-  mutating func steer(right: Bool, angle: Double, dt: Double, chasing: Bool, leaping: Bool) {
-    let duration = chasing ? 0.87 + 0.12 * (turnTime - 1.6) : turnTime
+  mutating func steer(right: Bool, angle: Double, dt: Double, chasing: Bool, leaping: Bool,
+                      timing: Double = 1) {
+    let duration = chasing ? 0.87 + 0.12 * (turnTime - 1.6) : turnTime * timing
     let step = min(dt, 0.065)
     let target = (right ? 1.0 : -1.0) / duration
     if edgeDuration > 0 {
@@ -77,137 +80,56 @@ struct Swimming {
       yaw = limit(yaw + angularSpeed * step, 0, 1)
     }
     if !turning { angularSpeed = 0 }
-    let lag = 1 - exp(-dt * 5)
     let drive = limit(angularSpeed * duration, -1, 1)
     slip += (drive - slip) * (1 - exp(-dt * (chasing ? 7 : 4.5)))
     inclination += (angle - inclination) * (1 - exp(-dt * 6.5))
-    depth = depthStroke(depth, Int32(kind), inclination, dt)
-    slope += (limit(inclination * 1.85, -1, 1) - slope) * lag
-    trailingSlope += (slope - trailingSlope) * (1 - exp(-dt * 2.9))
+    follow(angle: inclination, dt: dt)
   }
 
-  // Changes in effort happen more slowly than a single tail beat. Keep the
-  // stroke clock running through glides, so the tail never restarts mid-kick.
-  private var coast = 0.0
-  private var surge = 0.0
-  private var nod = 0.0
+  mutating func follow(angle: Double, dt: Double) {
+    depth = depthStroke(depth, Int32(kind), angle, dt)
+    let frontal = bank
+    strokeFollow(&cycle, angle, frontal, dt)
+  }
 
-  mutating func beat(age: Double, dt: Double, species: Int, load: Double) {
+  mutating func beat(age: Double, dt: Double, species: Int, load: Double,
+                     stage: Int = 2, reduced: Bool = false) {
     kind = species
-    let climb = max(0, slope)
-    let descent = max(0, -slope)
-    let tempo: Double
-    let rest: Double
-    let reach: Double
-    var drive = 0.0
-    var head = 0.0
-    switch kind {
-    case 1:
-      // Short runs of quick strokes separated by a brief coast.
-      let run = 1.41 * age + 0.32 * sin(age * 0.58)
-      drive = smooth((sin(run) + 0.20) / 1.17)
-      rest = smooth((-sin(run - 0.46) - 0.28) / 0.71)
-      tempo = 1.09 + 0.25 * drive
-      reach = 0.91 + 0.17 * drive
-    case 2:
-      // Keep a steady beat on the descent. Let the body carry its momentum
-      // further between strokes on the way up.
-      let cycle = 0.78 * age + 0.21 * sin(age * 0.36)
-      rest = smooth((sin(cycle - 1.42) + 0.24 + 0.4 * climb) / 0.96) * (1 - descent)
-      tempo = 0.85 + 0.10 * descent
-      reach = 1.06
-    case 3:
-      let look = sin(age * 0.91 + 0.50 * sin(age * 0.47))
-      head = 0.97 * smooth((look - 0.05) / 0.94) + 0.38 * min(0, look) + 0.52 * slope
-      rest = smooth((sin(age * 1.16 + sin(age * 0.64)) - 0.50) / 0.50)
-      tempo = 1.08 + 0.11 * sin(age * 1.79)
-      reach = 0.94
-    case 4:
-      // Both sharks keep sweeping the tail. The white shark holds a
-      // narrower, quicker beat while the whale shark rolls through it.
-      rest = 0.13 * smooth(sin(age * 1.21))
-      tempo = 1.21 + 0.04 * sin(age * 1.47)
-      reach = 0.91
-    case 5:
-      rest = 0.17 * smooth(sin(age * 0.70))
-      tempo = 0.74 + 0.035 * sin(age * 0.89)
-      reach = 1.06
-    default:
-      rest = smooth((sin(age * 0.99 + 0.54 * sin(age * 0.47)) - 0.33) / 0.67)
-      tempo = 0.96
-      reach = 1.06
-    }
-    let blend = 1 - exp(-dt * 4.5)
-    let pause = rest * (1 - 0.72 * load) * (kind == 2 ? 1 : 1 - climb)
-    coast += (pause - coast) * blend
-    surge += (drive - surge) * blend
-    nod += (head - nod) * blend
-    let slowing = kind == 2 ? 0.58 : 0.34
-    let downhill = kind == 2 ? 0 : 0.20 * descent
-    cadence = tempo * (1 + 0.19 * climb - downhill - slowing * coast + 0.12 * bank)
-    let drift = kind == 2 ? 0.76 : 0.45
-    let fall = kind == 2 ? 0.08 : 0.37
-    let amplitude = reach + 0.17 * climb - fall * descent - drift * coast - 0.32 * bank
-    stroke += (limit(amplitude, 0.16, 1.25) - stroke) * blend
+    interval = dt
+    intensity = reduced ? 0 : 1
+    let frontal = bank
+    strokeBeat(&cycle, Int32(kind), Int32(stage), age, dt, load, frontal)
   }
 
-  // Both halves of a beat produce thrust. Motion smooths the resulting
-  // speed before advancing any route, including a display crossing.
-  func propulsion(_ phase: Double) -> Double {
-    let push = cos(2 * phase - 0.42) * stroke
-    switch kind {
-    case 1: return 0.99 + 0.13 * surge - 0.13 * coast + 0.075 * push
-    case 2: return 1.035 - 0.13 * coast + 0.05 * push
-    case 3: return 1.018 - 0.085 * coast + 0.055 * push
-    case 4: return 1.005 - 0.04 * coast + 0.026 * push
-    case 5: return 1.005 - 0.05 * coast + 0.042 * push
-    default: return 1.025 - 0.105 * coast + 0.06 * push
-    }
+  mutating func propulsion(_ phase: Double) -> Double {
+    strokeThrust(&cycle, phase, interval, intensity)
   }
 
   func heave(_ age: Double, _ phase: Double) -> Double {
-    switch kind {
-    case 1: return 5.2 * sin(age * 0.39) + 1.32 * stroke * sin(phase - 0.46)
-    case 2: return 5.7 * sin(age * 0.23) + 0.97 * stroke * sin(phase - 1.28)
-    case 3: return 8 * sin(age * 0.33) + 2.6 * sin(age * 0.91) + 2.05 * stroke * sin(phase - 0.2)
-    case 4: return 3.4 * sin(age * 0.32) + 0.31 * stroke * sin(2 * phase)
-    case 5: return 4.7 * sin(age * 0.24) + 0.67 * stroke * sin(phase - 0.3)
-    default: return 8.3 * sin(age * 0.32) + 2.45 * stroke * sin(phase - 0.80)
-    }
+    var state = cycle
+    return strokeHeave(&state, age, phase)
   }
 
-  // Nose angle follows the long arc. A smaller counter-rotation at the
-  // shoulders steadies the head as the tail moves.
   func trim(_ age: Double, _ phase: Double) -> Double {
-    switch kind {
-    case 1: return 0.047 * cos(age * 0.39) - 0.023 * stroke * sin(phase - 0.3)
-    case 2: return 0.033 * cos(age * 0.23) - 0.017 * stroke * sin(phase - 1.11)
-    case 3: return 0.063 * cos(age * 0.33) + 0.046 * cos(age * 0.91) - 0.029 * stroke * sin(phase)
-    case 4: return 0.024 * cos(age * 0.32) - 0.005 * sin(2 * phase)
-    case 5: return 0.031 * cos(age * 0.24) - 0.011 * sin(phase - 0.06)
-    default: return 0.070 * cos(age * 0.32) - 0.038 * stroke * sin(phase - 0.65)
-    }
+    var state = cycle
+    return strokeTrim(&state, age, phase)
+  }
+
+  func articulatedStyle(_ phase: Double, _ pose: inout Breach) -> SwimStyle {
+    var state = cycle
+    let f = strokePose(&state, depth, phase, bank, heading, slip, 1 - pose.weight, intensity)
+    pose.roll += f.roll
+    pose.flex += f.flex
+    pose.kick += f.kick
+    pose.sweep += f.sweep
+    return SwimStyle(
+      front: bank, slip: slip * bank * (facingRight ? -1 : 1),
+      power: f.power, curl: f.curl, fin: f.fin, nod: f.nod, gape: 0, pressure: f.pressure)
   }
 
   func style(_ phase: Double, _ pose: Breach) -> SwimStyle {
-    let free = 1 - pose.weight
-    let curl = depth.bend + 0.18 * (slope - trailingSlope)
-    let paddle: Double
-    switch kind {
-    case 1: paddle = 0.12 * stroke * sin(phase - 0.68) - 0.26 * surge + 0.15 * coast
-    case 2: paddle = 0.095 * stroke * sin(phase - 1.51) - 0.22 * coast
-    case 3: paddle = 0.29 * stroke * sin(phase - 0.74) + nod * 0.32
-    case 4: paddle = 0.045 * sin(phase - 1.28)
-    case 5: paddle = 0.125 * sin(phase - 0.90)
-    default: paddle = 0.43 * stroke * sin(phase - 1.92) - 0.27 * coast
-    }
-    // The inside fin catches water before the tail stock swings through.
-    let bend = bank * (kind >= 4 ? 0.43 : 0.31)
-    let fin = depth.fin + paddle + 0.62 * bank
-    return SwimStyle(
-      front: bank, slip: slip * bank * (facingRight ? -1 : 1),
-      power: 1 + (min(1.32, stroke * depth.stroke) - 1) * free, curl: (curl + bend * heading * slip) * free, fin: fin * free,
-      nod: nod * free, gape: 0)
+    var preview = pose
+    return articulatedStyle(phase, &preview)
   }
 }
 
@@ -225,6 +147,11 @@ extension SwiftWhale {
       let margin = min(62 * base, sea.width * 0.27)
       let space = max(0, sea.width - margin - x)
       let radius = min(sea.width * 0.19, speed * duration / .pi)
+      // Coast up to the boundary without starting a yaw mid-roll.
+      if trick == 3 {
+        x += min(space, speed * step * smooth(space / max(1, radius)))
+        return 0
+      }
       let approach = max(0, space - radius)
       guard approach < speed * step else {
         x += step * speed

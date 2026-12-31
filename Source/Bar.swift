@@ -133,7 +133,8 @@ extension SwiftWhale {
   func barLabel(font: NSFont) -> (title: String, length: Double, hint: String, stack: QuotaStack?) {
     var stack: QuotaStack?
     let t = now()
-    let limits = quotas
+    let date = Date(), synced = quotaSync.reports
+    let limits = quotas(synced: synced, on: date)
     let hasTokens = monitoringAI && tokenDisplay < 3 && !usage.isEmpty
     let compact = tokenDisplay == 4
     let cpu = lastCPUValid ? percent : "–"
@@ -184,9 +185,8 @@ extension SwiftWhale {
           }
           if pairedReadings || metric == 0 { readings.append(("CPU", cpu)) }
         }
-        let date = Date()
         let signals = pair.map { name, windows in
-          glance.activity[name] ?? (windows[0].left <= 10 || glance.forecast(name, windows[0], date) > 0 ? 11 : 0)
+          glance.activity[name] ?? (windows.contains { $0.left <= 10 || glance.forecast(name, $0, date) > 0 } ? 11 : 0)
         }
         stack = QuotaStack(rows: rows, readings: readings, signals: signals,
                            badge: glance.badge(excluding: pair.map { $0.0 }))
@@ -251,26 +251,31 @@ extension SwiftWhale {
           let time = DateFormatter.localizedString(
             from: w.reset, dateStyle: .short, timeStyle: .short)
           return w.label + " " + String(w.left) + tr("% · resets ", "% · 초기화 ") + time
-        }.joined(separator: "   ") + "\n"
+        }.joined(separator: "   ")
+      if let stamp = quotaTimestamp(name, synced: synced, on: date) {
+        hint += " · " + quotaTimeText(stamp, on: date).text
+      }
+      hint += "\n"
     }
     if compact && monitoringAI {
-      let synced = quotaSync.reports
       for (name, key) in [("Claude", "Claude Code"), ("Codex", "Codex")] {
         guard sources.contains(key) || syncSelection.contains(where: { $0.tool == key }) else { continue }
-        let updated = activeQuota(key, on: Date(), synced: synced)?.recorded
-        let stamp = updated.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
-        hint += name + " · " + (stamp.map { tr("Updated ", "갱신 ") + $0 } ?? quotaNotice(name)) + "\n"
+        if !limits.contains(where: { $0.0 == name }) { hint += name + " · " + quotaNotice(name) + "\n" }
       }
     }
     if monitoringAI && tokenDisplay != 3 {
-      for name in glance.activity.keys.sorted() {
-        hint += name + " · " + activityText(glance.activity[name] ?? 0) + "\n"
+      let details = activityDetails(at: date)
+      for name in Set(glance.activity.keys).union(details.keys).sorted() {
+        let status = activityText(glance.activity[name] ?? Int(details[name]?.state ?? 0), details[name])
+        let parts = [name, status, activityDetail(details[name])]
+        hint += parts.filter { !$0.isEmpty }.joined(separator: " · ") + "\n"
       }
       for (name, windows) in limits {
-        let seconds = glance.forecast(name, windows[0], Date())
-        if seconds > 0 {
+        for window in windows {
+          let seconds = glance.forecast(name, window, date)
+          guard seconds > 0 else { continue }
           let time = glanceTime(seconds)
-          hint += name + tr(" · May run out in \(time)\n", " · 약 \(time) 후 소진 예상\n")
+          hint += name + " " + window.label + tr(" · May run out in \(time)\n", " · 약 \(time) 후 소진 예상\n")
         }
       }
       if !tokenComparison.isEmpty { hint += tokenComparison + "\n" }

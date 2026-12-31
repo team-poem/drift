@@ -30,10 +30,10 @@ Choose **View profile → Start growing** to raise a calf. Turn on token trackin
 </p>
 <p align="center"><sub>The feeding demo uses an earlier menu bar layout. The dashboard shows sample data.</sub></p>
 
-Choose from four whales and two sharks. Watch the orca sprint and the sperm whale glide at the same CPU load. In **Free swim**, your whale follows the layout of your displays.
+Watch the orca make a tight turn while the whale shark takes a wider arc. In **Free swim**, your whale crosses between displays, steers around busy areas and, by default, heads for the edge as you type. During a break, it might roll onto its side or flick its tail.
 
 <p align="center">
-  <img src="docs/images/Cruise.gif" width="42%" alt="Four whales and two sharks swimming at the same simulated CPU load">
+  <img src="docs/images/Cruise.gif" width="42%" alt="Four whales and two sharks turning at the same simulated CPU load">
   <img src="docs/images/climb.gif" width="54%" alt="A whale climbs to cross from a lower display to a higher one">
 </p>
 
@@ -50,10 +50,10 @@ Try **Play → Drop shrimp** in Shallow Waters. You can feed your whale without 
 </details>
 
 - **AI limits.** Turn on Claude Code or Codex in **Settings → AI tools**. If your tool reports limits, Drift shows [how much you have left and when your limits reset](docs/images/Limits.png). No extra sign-in is needed.
-- **Agent activity.** [Small marks](Source/AIUsage.md#agent-activity) show when a tool is working or needs approval. Hover over Drift for [reset times and usage estimates](docs/images/Menu-hover.png). You can also [connect a local Git repository](Source/GitActivity.md) to see commits and pushes.
-- **Friends.** Explore [13 regions](docs/images/Deep-seas.png) and invite friends from the map. They learn to match your whale’s movements as they swim together during breaks. They fade out when you resume work.
+- **Agent activity.** [Approval requests](Source/AIUsage.md#agent-activity) take priority when several sessions are running. Hover for session counts, the last reply time and [quota forecasts](docs/images/Menu-hover.png). You can also [connect a local Git repository](Source/GitActivity.md) to see commits and pushes.
+- **Friends.** Explore [13 regions](docs/images/Deep-seas.png) and invite friends from the map. They join during breaks and fade out when you resume work. Swim solo with **Nearby life** on to spot [rare sights](Source/README.md#control-nearby-wildlife) in each region.
 
-**Privacy.** AI tracking is off by default. Drift counts tokens locally and discards the text of prompts and replies. While tracking Claude Code, Drift adds a command to your [status line](Source/AIUsage.md#claude-code-limits) and keeps your existing output. Optional account checks contact only the services you select. Drift checks idle time without reading what you type.
+**Privacy.** AI tracking is off by default. Drift counts tokens locally and discards the text of prompts and replies. While tracking Claude Code, Drift adds a command to your [status line](Source/AIUsage.md#claude-code-limits) and keeps your existing output. Optional account checks contact only the services you select. Drift checks idle time without reading what you type. In free swim it keeps recent pointer activity in memory for up to 20 seconds.
 
 ## Guides
 

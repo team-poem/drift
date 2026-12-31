@@ -101,7 +101,7 @@ static Pt sharkOffset(const SharkStroke *stroke, double u) {
 // The tail bends away from the torso. Its vertical lobes shorten in depth,
 // following the last stroke after the nose has already changed direction.
 static void sharkTail(Pixel *a, LifeArt art, int spotted, double x, double y, double span,
-                      double beat, double bank, double front, double lift, double cruise) {
+                      double beat, double bank, double front, double lift, double cruise, double pressure) {
     double height = (1 - .26 * art.youth + .1 * art.age) * (1 - .32 * bank * bank) *
                     (1 + (.13 - .072 * cruise) * beat) * (1 - .26 * front * front);
     double top = fmax(1.5, y + lift - (spotted ? 21.5 : 19) * height);
@@ -109,6 +109,11 @@ static void sharkTail(Pixel *a, LifeArt art, int spotted, double x, double y, do
     span *= 1 - .20 * art.youth;
     double dx = span / hypot(span, 3);
     double upper = x + span, lower = x + span * (spotted ? .69 : .84);
+    // The longer upper lobe trails the lower one through a sculling
+    // stroke. Project that twist along the tail, keeping the root fixed.
+    double twist = (spotted ? 4.1 : 2.8) * pressure * beat * dx;
+    upper = fmin(109, upper + twist);
+    lower -= .65 * twist;
     double heel = x + span * .5;
     double recede = front * front;
     Pixel face =
@@ -221,7 +226,7 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
     double ty = 29 + bend + stroke.joint[4].y;
     double tip = fmin(109, fmax(2, tail + span));
     double beat = lobeBeat + (stroke.sweep - lobeBeat) * cruise;
-    sharkTail(a, art, spotted, tail, ty, tip - tail, beat, bank, front, stroke.lift, cruise);
+    sharkTail(a, art, spotted, tail, ty, tip - tail, beat, bank, front, stroke.lift, cruise, swim.pressure);
     Pt rearOffset = sharkOffset(&stroke, 43. / 56);
     double rear = head + 43 * side + .59 * lag + rearOffset.x;
     double rearY = 29 + .59 * bend + rearOffset.y;
@@ -356,7 +361,7 @@ static void drawShark(Pixel *a, int kind, double t, LifeArt art, Breach pose, Sw
                 dot(a, col, y, c);
         }
     }
-    lifeSpots(a, art, kind, side, bank * side, head, tail, tops, bottoms);
+    lifeSpots(a, art, kind, side, bank * side, 1, head, tail, tops, bottoms);
     // Each slit opens slightly later than the one in front of it.
     if (side > .08)
         for (int i = 0; i < 5; i++) {

@@ -6,6 +6,7 @@ extern "C" {
 typedef struct {
     double front, slip, power, curl, fin, nod, gape;
     double lift, pitch, roll, flex, sweep, kick, weight, impact, drive, entry;
+    double pressure;
 } Pose;
 const char *growth_title(int kind, int stage, int korean);
 void leap_pose(Pose *p, int kind, double time, int high, int sign);

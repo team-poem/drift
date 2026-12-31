@@ -177,10 +177,47 @@
       precondition(live.stack?.readings.map { $0.0 } == ["RAM", "CPU"])
       precondition(app.glanceContent().rows[0].forecast.contains("12"))
       precondition(app.glanceContent().rows[0].signal == 3)
+      let weeklyReset = date.addingTimeInterval(3 * 86400)
+      for (age, left) in [(360.0, 60), (180.0, 50), (0.0, 40)] {
+        reader.allowance = Allowance(recorded: date.addingTimeInterval(-age), windows: [
+          .init(minutes: 300, left: 75, reset: reset),
+          .init(minutes: 10080, left: left, reset: weeklyReset)
+        ])
+        app.sampleGlance()
+      }
+      let weekly = app.glanceContent().rows[0]
+      precondition(weekly.forecast.isEmpty && weekly.secondary.first?.forecast.contains("12") == true)
+      precondition(!weekly.updated.isEmpty && !weekly.stale)
+      let fullCard = GlanceContent(rows: Array(repeating: weekly, count: 4), notes: ["Git", "CPU"])
+      let smallCard = fullCard.fitting(height: 262)
+      precondition(smallCard.rows.count == 2 && smallCard.size.height <= 262)
+      precondition(smallCard.rows[0].secondary.count == 1 && smallCard.rows[0].signal == 3)
+      precondition(app.barLabel(font: font).stack?.signals == [3])
+      app.glance.activity.removeAll()
+      let warning = app.barLabel(font: font)
+      precondition(warning.stack?.signals == [11] && warning.length == live.length)
+      reader.allowance = Allowance(recorded: date, windows: [
+        .init(minutes: 300, left: 75, reset: date.addingTimeInterval(-1)),
+        .init(minutes: 10080, left: 40, reset: weeklyReset)
+      ])
+      app.sampleGlance()
+      precondition(app.glanceContent().rows[0].forecast.contains("12"))
+      measure(610, 90)
+      let stale = app.glanceContent().rows[0]
+      precondition(stale.stale && stale.forecast.isEmpty && stale.secondary.isEmpty)
+      measure(3601, 90)
+      precondition(app.glanceContent().rows[0].left == nil)
       precondition(app.pulse.session == 0 && !app.journey.hasStarted)
+      try! AIUsage.recordActivity(["codex", "working"], home: app.testHome)
+      let workingDeadline = now() + 5
+      while reader.activity != 2 && now() < workingDeadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+      }
+      app.sampleGlance()
+      precondition(app.reaction.working == 1 && app.glance.activity["Codex"] == 2)
       app.tokenDisplay = 3
       app.sampleGlance()
-      precondition(app.glance.trends.isEmpty && app.glance.activity.isEmpty)
+      precondition(app.glance.trends.isEmpty && app.glance.activity.isEmpty && app.reaction.working == 0)
       var reaction = DriftReaction()
       driftReact(&reaction, 1, 1, 0)
       precondition(reaction.kind == 0)

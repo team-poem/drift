@@ -111,10 +111,12 @@ static inline void lifePigment(Pixel *a, int x, int row, Pixel color, int covera
 // Three keepsakes follow the swimmer's actual ribs, including on turns.
 // Foam sits behind the fin. Current follows the spine. Moonlight reaches
 // forward and catches the upper edge of the shoulder.
-static void lifeKeepsakes(Pixel *a, LifeArt art, int kind, double side, double bank,
+static void lifeKeepsakes(Pixel *a, LifeArt art, int kind, double side, double bank, double tilt,
                           double head, double span, const int *tops, const int *bottoms) {
     if (!art.marks || side < .24) return;
-    int coverage = round(100 * betweenB(side, .24, .54));
+    int coverage = round(100 * betweenB(side, .24, .54) * betweenB(fabs(tilt), .09, .48));
+    if (!coverage) return;
+    int down = tilt < 0 ? -1 : 1;
     const Pixel currents[] = {0x42f5ff, 0xffb244, 0xff835c, 0x8684ff, 0x95faff, 0xffce57};
     Pixel flow = whaleMix(currents[kind], art.mark, art.opal ? 62 : 26);
     Pixel foam = whaleMix(flow, 0xffffff, 69);
@@ -125,20 +127,20 @@ static void lifeKeepsakes(Pixel *a, LifeArt art, int kind, double side, double b
         double rib = 57 * (x - head) / span;
         int h = bottoms[x] - tops[x];
         if (h < 6 || rib < 5 || rib > 51) continue;
-        double base = tops[x] + (.45 - bank * .18) * h;
+        double base = tops[x] + (.5 - .05 * tilt - bank * (kind < 4 ? .44 * down : .18)) * h;
         double q = rib - origin;
         if (q >= 24 && q <= 47) {
             int bead = (int)((q - 24) / 6);
             double u = q - 27 - 6 * bead;
-            int y = round(base + h * ((bead & 1) ? .04 : -.11));
+            int y = round(base + h * tilt * ((bead & 1) ? .04 : -.11));
             if (fabs(u) < 1.65) {
                 int radius = fabs(u) < .72 ? 1 : 0;
                 lifePigment(a, x, y - radius - 1, edge, coverage);
                 lifePigment(a, x, y + radius + 1, edge, coverage);
                 lifePigment(a, x, y, radius ? foam : flow, coverage);
                 if (radius) {
-                    lifePigment(a, x, y - 1, foam, coverage);
-                    lifePigment(a, x, y + 1, flow, coverage);
+                    lifePigment(a, x, y - down, foam, coverage);
+                    lifePigment(a, x, y + down, flow, coverage);
                 }
             }
         }
@@ -149,30 +151,35 @@ static void lifeKeepsakes(Pixel *a, LifeArt art, int kind, double side, double b
                         : kind == 3 ? .17 * cos(.24 * q)
                         : kind == 4 ? .13 - .032 * fmod(q, 8)
                                     : -.09 + .18 * ((int)(q / 4) % 2);
-            int y = round(base + (.07 + wave) * h);
+            int y = round(base + (.07 + wave) * h * tilt);
             lifePigment(a, x, y, flow, coverage);
-            if (rib > 14 && rib < 28 && kind != 5) lifePigment(a, x, y + 1, shade, coverage);
+            if (rib > 14 && rib < 28 && kind != 5) lifePigment(a, x, y + down, shade, coverage);
         }
         if (art.marks >= 3) {
             double u = (q - 17) / 12;
             if (fabs(u) >= 1) continue;
-            int y = round(tops[x] + h * (.12 + .16 * u * u - .07 * bank));
+            double shift = kind < 4 ? .30 * down : .07;
+            int y = round(tops[x] + h * (.5 + (.16 * u * u - .38) * tilt - shift * bank));
             lifePigment(a, x, y, foam, coverage);
-            if (fabs(u) < .73) lifePigment(a, x, y + 1, flow, coverage);
-            if (fabs(u) < .37) lifePigment(a, x, y + 2, edge, coverage);
+            if (fabs(u) < .73) lifePigment(a, x, y + down, flow, coverage);
+            if (fabs(u) < .37) lifePigment(a, x, y + 2 * down, edge, coverage);
         }
     }
 }
 
 // Project each species' markings onto the current body columns. The sea and
 // adoption seed affect the colors and spacing, not the animal's identity.
-static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank, double head,
+static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank, double tilt, double head,
                       double end, const int *tops, const int *bottoms) {
     if (art.stage == 2 && !art.seed && !art.route) return;
     if (side < .14 || end <= head) return;
     const Pixel tones[] = {0x82ecff, 0xffd17c, 0xff966c, 0x7892ff, 0xc8edff, 0xffce60};
     int stage = art.stage;
-    int coverage = round(100 * betweenB(side, .14, .43));
+    // Project the nearer flank. Fade it along the contour before the
+    // opposite side comes into view, so no marking jumps across the body.
+    int coverage = round(100 * betweenB(side, .14, .43) * betweenB(fabs(tilt), .09, .48));
+    if (!coverage) return;
+    int down = tilt < 0 ? -1 : 1;
     Pixel bright = whaleMix(tones[kind], art.mark, art.route ? 60 : 22);
     // Vary position, spacing, line weight and undertone independently.
     const Pixel glints[] = {0x83e7ea, 0xe2acff, 0xffd892, 0xbdd4ff};
@@ -190,7 +197,7 @@ static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank,
         double u = (x - head) / span;
         if (u < -.07 || u > .14 + stage * .135 || bottoms[x] - tops[x] < 6) continue;
         double h = bottoms[x] - tops[x];
-        double v = .32 - bank * .18 + drift;
+        double v = .32 + drift;
         double rib = 57 * u * spacing;
         int count = 1 + (stage >= 3) + (stage == 5);
         if (stage == 2 && art.seed && (kind == 2 || (kind == 4 && thick))) ++count;
@@ -233,14 +240,15 @@ static void lifeSpots(Pixel *a, LifeArt art, int kind, double side, double bank,
                 y += .146 * j - .11;
                 c = j == 1 ? art.ice : bright;
             }
-            int row = tops[x] + round(y * h);
-            if (row <= tops[x] || row >= bottoms[x] - 1) continue;
+            double depth = kind < 4 ? down * sqrt(fmax(0, y * (1 - y))) : .18;
+            int row = tops[x] + round((.5 + (y - .5) * tilt - depth * bank) * h);
+            if (row <= tops[x] || row >= bottoms[x] || row + down <= tops[x] || row + down >= bottoms[x]) continue;
             lifePigment(a, x, row, c, coverage);
             if (thick && !j && h > 12 && kind != 2)
-                lifePigment(a, x, row + 1, kind == 5 ? c : dim, coverage);
+                lifePigment(a, x, row + down, kind == 5 ? c : dim, coverage);
         }
     }
-    lifeKeepsakes(a, art, kind, side, bank, head, span, tops, bottoms);
+    lifeKeepsakes(a, art, kind, side, bank, tilt, head, span, tops, bottoms);
 }
 
 // Project attachments with the dorsal plane. Roots stay under the body and

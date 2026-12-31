@@ -53,7 +53,7 @@ extension SwiftWhale {
     }
   }
   private func startMove(_ number: Int) {
-    guard trick != 8 && !holding else { return }
+    guard trick != 8 && trick != 3 && !holding else { return }
     if chasing { cancelPlay() }
     if game != 0 { return }
     trick = number == 8 ? 9 : number
@@ -68,7 +68,7 @@ extension SwiftWhale {
   }
   var trickDuration: Double {
     [
-      0.0, 2.7, 1.8, 2.4, 4.2, max(3, signatureDuration(kind)), 6.0, 3.0,
+      0.0, 2.7, 1.8, bellyRollDuration(Int32(kind)), 4.2, max(3, signatureDuration(kind)), 6.0, 3.0,
       max(4.2, 0.8 + signatureDuration(kind)), max(4.2, signatureDuration(kind) + 0.38),
     ][trick]
   }
@@ -97,10 +97,7 @@ extension SwiftWhale {
       p.y += limitLift(-chestPivot(beat.pitch, scale, u),
                        area.maxY - p.y - 36 * scale, p.y - area.minY - 30 * scale)
     case 3:
-      let turn = 2 * Double.pi * Swimming.sweep(u)
-      pose.roll = kind < 4 ? turn : sin(turn) * 0.83
-      pose.sweep = q
-      pitch += sign * 0.15 * sin(2 * .pi * u)
+      pitch += sign * bellyRoll(Int32(kind), u, quietPod ? 1 : 0).pitch
     case 4:
       if area.contains(mouse) {
         let dx = mouse.x - orbitTarget.x
@@ -276,8 +273,6 @@ extension SwiftWhale {
     let blend = 1 - exp(-dt * 7)
     companionPose.yaw += (swimmingPose.yaw - companionPose.yaw) * blend
     companionPose.slip = swimmingPose.slip
-    companionPose.slope = swimmingPose.slope
-    companionPose.trailingSlope = swimmingPose.trailingSlope
     let right = companionPose.facingRight
     let leap = !quietPod && (game == 4 || game == 2)
     var echo = Breach()
@@ -285,11 +280,6 @@ extension SwiftWhale {
       let progress = move.echo(after: 0.065)
       echo = actionPose(
         w.species, progress * actionDuration(w.species, game == 4), turnSign, game == 4)
-    } else if trick == 3 && !quietPod {
-      let u = move.echo(after: 0.08)
-      let turn = 2 * Double.pi * Swimming.sweep(u)
-      echo.roll = w.species < 4 ? turn : sin(turn) * 0.83
-      echo.sweep = sin(.pi * u)
     }
     let response = move.response(after: 0.09)
     let heading = companionPose.heading
@@ -309,15 +299,22 @@ extension SwiftWhale {
       companionAt = t
       companionFacing = right
       let stage = other < 0 ? 0 : w.stage
-      companionPose.beat(age: age, dt: dt, species: w.species, load: react ? load : 0)
+      companionPose.beat(age: age, dt: dt, species: w.species, load: react ? load : 0,
+                         stage: stage, reduced: quietPod)
+      companionPose.follow(angle: swimmingPose.inclination, dt: dt)
       let frequency =
         ageTempo(stage) * companionPose.cadence * (react ? 1.2 + 7.8 * load : 2) * sqrt(rate)
       // Hold at least eight samples per cycle at the companion's lower refresh rate.
       companionPhase += min(.pi / 4, dt * frequency * (1 - 0.78 * waterEase(party.rest)))
       let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
       defer { buffer.deallocate() }
-      let stroke = companionPhase + socialSwim.echoBeat
-      let style = companionPose.style(stroke, echo)
+      let stroke = strokePhase(Int32(w.species), companionPhase + socialSwim.echoBeat,
+                               quietPod ? 0 : 1 - echo.weight)
+      var style = companionPose.articulatedStyle(stroke, &echo)
+      if !leap && trick == 3 && !quietPod {
+        let roll = bellyRoll(Int32(w.species), move.echo(after: 0.08), 0)
+        applyBellyRoll(roll, &echo.roll, &echo.sweep, &style.pressure, &style.power, &style.fin)
+      }
       drawLifeWhale(
         buffer, stroke, 0, -1, Int32(skin), 0, Int32(w.species), echo,
         style, Int32(stage), Int32(w.route), w.seed, 0, w.markingProgress.count)

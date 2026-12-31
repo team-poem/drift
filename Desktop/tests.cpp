@@ -2,6 +2,7 @@
 #include "drift_version.h"
 #include "internal.hpp"
 #include "play_tests.hpp"
+#include "work_area_tests.hpp"
 #include "native.hpp"
 #include <fstream>
 #include <thread>
@@ -51,6 +52,7 @@ void checkPanel(const Panel &panel) {
     }
 }
 #include "growth_tests.hpp"
+#include "encounter_tests.hpp"
 void dashboard() {
     for (bool left : {false, true}) {
         Sandbox env;
@@ -306,7 +308,119 @@ void quotaTests() {
     app.choose(LimitPrev);
     assert(hasLabel(app.panel(), "10%"));
 }
+void workingReactionTests() {
+    DriftActivity a{};
+    driftRecordActivity(&a, 1, DriftWorking, false, 100, 90, 100);
+    driftRecordActivity(&a, 2, DriftApproval, false, 101, 90, 101);
+    assert(driftHasWork(driftActivitySummary(&a, 102)));
+    driftRecordActivity(&a, 2, DriftCompleted, false, 188, 90, 188);
+    auto parallel = driftActivitySummary(&a, 189);
+    auto expired = driftActivitySummary(&a, 190);
+    assert(driftHasWork(parallel) && !driftHasWork(expired));
+    assert(expired.state == DriftCompleted && !driftNewSignal(expired, parallel.state, parallel.completed));
+    driftRecordActivity(&a, 0, DriftWorking, true, 192, 90, 192);
+    assert(driftHasWork(driftActivitySummary(&a, 193)));
+
+    for (int fps : {15, 30, 60}) {
+        DriftReaction r{};
+        for (int i = 0; i <= 37 * fps; ++i) {
+            double t = double(i) / fps;
+            if (i % fps == 0) driftSampleWork(&r, true, t);
+            if (t == 35) driftReact(&r, 6, t, true); // A different provider joined.
+            if (t == 36) driftReact(&r, 7, t, true); // A different provider finished.
+            double rise = driftGesture(&r, t, true).rise;
+            if (t <= 30) assert(!rise);
+            if (t == 32) assert(rise < -.9 && rise > -1.2);
+            if (t >= 35) assert(rise < -2.99 && rise >= -3 && !r.kind);
+        }
+        auto lost = r, busy = r;
+        driftSampleWork(&lost, false, 37);
+        driftSampleWork(&r, false, 37);
+        driftReact(&r, 7, 37, true);
+        assert(!driftGesture(&busy, 37, false).rise);
+        assert(driftGesture(&busy, 37 + 1. / fps, true).rise > -.01);
+        double peak = 0;
+        for (int i = 1; i <= 5 * fps; ++i) {
+            double t = 37 + double(i) / fps;
+            double rise = driftGesture(&r, t, true).rise;
+            peak = std::max(peak, rise);
+            assert(driftGesture(&lost, t, true).rise <= 0);
+            if (i == fps) assert(rise < -1);
+            if (i == 5 * fps) assert(!rise && !lost.depth);
+        }
+        assert(peak > .99);
+        driftSampleWork(&busy, true, 60);
+        assert(busy.workSince == 60 && !driftGesture(&busy, 60, true).rise);
+    }
+}
+void agentDetailTests() {
+    workingReactionTests();
+    DriftActivity a{};
+    auto event = [&](int session, int state, int stamp) {
+        driftRecordActivity(&a, session, state, false, stamp, 90, stamp);
+    };
+    event(1, DriftWorking, 100);
+    event(1, DriftWorking, 101);
+    event(2, DriftApproval, 102);
+    event(3, DriftApproval, 103);
+    event(3, DriftRecent, 104);
+    auto summary = driftActivitySummary(&a, 105);
+    assert(summary.state == DriftApproval && summary.approvals == 2 && summary.working == 1);
+    assert(!summary.completed);
+    event(2, DriftCompleted, 106);
+    event(2, DriftWorking, 107);
+    summary = driftActivitySummary(&a, 120);
+    assert(summary.completed == 106 && summary.approvals == 1 && summary.working == 2);
+    assert(driftActivitySummary(&a, 285).state == DriftQuiet);
+    assert(driftActivitySummary(&a, 285).completed == 106);
+    assert(!driftActivitySummary(&a, 3706).completed);
+    driftRecordActivity(&a, 0, DriftQuiet, true, 290, 90, 290);
+    assert(!driftActivitySummary(&a, 290).completed);
+
+    DriftTrends windows{};
+    for (int stamp : {1000, 1150, 1300}) {
+        driftObserveWindow(&windows, 0, 300, 1500, 75, stamp, stamp);
+        driftObserveWindow(&windows, 1, 10080, 60000, 50 - (stamp - 1000) / 30, stamp, stamp);
+    }
+    assert(!driftWindowForecast(&windows, 300, 1500, 75, 1300));
+    assert(driftWindowForecast(&windows, 10080, 60000, 40, 1300) == 1200);
+    driftObserveWindow(&windows, 0, 10080, 60000, 40, 1300, 1500);
+    driftTrimWindows(&windows, 1);
+    assert(driftWindowForecast(&windows, 10080, 60000, 40, 1500) == 1000);
+    driftObserveWindow(&windows, 0, 300, 9000, 100, 1501, 1501);
+    driftObserveWindow(&windows, 1, 10080, 60000, 39, 1501, 1501);
+    assert(driftWindowForecast(&windows, 10080, 60000, 39, 1501) > 0);
+    assert(!driftWindowForecast(&windows, 10080, 60100, 39, 1501));
+    assert(driftQuotaStale(1501, 2101));
+    assert(!driftWindowForecast(&windows, 10080, 60000, 39, 2101));
+    driftTrimWindows(&windows, 0);
+    assert(!driftWindowForecast(&windows, 10080, 60000, 39, 1501));
+
+    Sandbox host;
+    State state;
+    state.midnight();
+    state.monitorPaused = true;
+    state.sources = 16;
+    assert(state.save(host.dir));
+    auto now = std::time(nullptr);
+    nlohmann::json report = {
+        {"recorded", now - 610},
+        {"primary", {{"window_minutes", 300}, {"used_percent", 12}, {"resets_at", now + 3600}}},
+        {"secondary", {{"window_minutes", 10080}, {"used_percent", 91}, {"resets_at", now + 86400}}}};
+    std::ofstream(host.dir / "other-limits.json") << report;
+    App app(host.dir, host.dir, false, host);
+    for (int i = 0; i < 250 && app.tooltip().find("7d 9%") == std::string::npos; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    auto tip = app.tooltip();
+    assert(tip.find("stale") != std::string::npos);
+    assert(tip.find("7d 9%") < tip.find("stale"));
+    auto &bar = app.readings();
+    assert(std::any_of(bar.texts.begin(), bar.texts.end(), [](const auto &item) {
+        return item.value == "88%" && item.rgb == 0xffce77;
+    }));
+}
 void glanceTests() {
+    agentDetailTests();
     DriftTrend trend{};
     auto observe = [&](int stamp, int left) {
         driftObserve(&trend, 300, 6000, left, stamp, stamp);
@@ -755,6 +869,8 @@ int main() {
     distantSeas();
     updates();
     growthTests();
+    workAreaTests();
+    testEncounters();
     drift::playTests();
     dashboard();
     swim();

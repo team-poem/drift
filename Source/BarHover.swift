@@ -6,7 +6,15 @@ struct GlanceRow {
   let left: Int?
   let timing: String
   let forecast: String
-  var height: CGFloat { left == nil ? 34 : 64 }
+  var status: String?
+  var detail = ""
+  var updated = ""
+  var stale = false
+  var secondary: [(timing: String, forecast: String, warning: Bool)] = []
+  var hasDetail: Bool { !updated.isEmpty || !detail.isEmpty }
+  var height: CGFloat {
+    (left == nil ? 34 : 64) + CGFloat(secondary.count + (hasDetail ? 1 : 0)) * 17
+  }
 }
 
 struct GlanceContent {
@@ -16,34 +24,70 @@ struct GlanceContent {
     CGSize(width: 316, height: 18 + rows.reduce(0) { $0 + $1.height }
       + CGFloat(notes.count) * 18 + (notes.isEmpty || rows.isEmpty ? 0 : 12))
   }
+
+  // Drop footer lines first on a short display. Keep each tool's limits
+  // together and preserve the approval-first order.
+  func fitting(height: CGFloat) -> Self {
+    var card = self
+    while card.size.height > height && !card.notes.isEmpty { card.notes.removeLast() }
+    if card.size.height > height {
+      while card.rows.count > 1 && card.size.height + 30 > height { card.rows.removeLast() }
+      if card.rows.count < rows.count && card.size.height + 30 <= height {
+        card.notes.append(tr("Open Drift to see all tools", "모든 도구는 대시보드에서 볼 수 있어요."))
+      }
+    }
+    return card
+  }
 }
 
 extension SwiftWhale {
   func glanceContent() -> GlanceContent {
-    let date = Date(), limits = quotas
+    let date = Date(), synced = quotaSync.reports
+    let limits = quotas(synced: synced, on: date)
+    let details = activityDetails(at: date)
     let pair = orderedPair(limits)
-    var names = pair.map { $0.0 }
+    // Surface an approval even if several pinned tools are already visible.
+    var names = glance.activity.keys.filter { glance.activity[$0] == 3 }.sorted()
+    names += pair.map { $0.0 }.filter { !names.contains($0) }
     let extra = glance.activity.keys.filter { !names.contains($0) }.sorted {
       let a = driftSignalPriority(Int32(glance.activity[$0] ?? 0))
       let b = driftSignalPriority(Int32(glance.activity[$1] ?? 0))
       return a == b ? $0 < $1 : a > b
     }
     names += extra
+    names += details.keys.filter { !names.contains($0) }.sorted {
+      (details[$0]?.completed ?? 0) > (details[$1]?.completed ?? 0)
+    }
     names += limits.dropFirst(2).map { $0.0 }.filter { !names.contains($0) }
     var content = GlanceContent()
     for name in names.prefix(4) {
-      let state = glance.activity[name] ?? 0
+      let state = glance.activity[name] ?? Int(details[name]?.state ?? 0)
       let display = name == "Codex" && codexSharesPlan ? "ChatGPT / Codex" : name
+      let status = activityText(state, details[name])
+      let detail = activityDetail(details[name])
       guard let windows = limits.first(where: { $0.0 == name })?.1, let w = windows.first else {
-        content.rows.append(.init(name: display, signal: state, left: nil, timing: "", forecast: ""))
+        content.rows.append(.init(name: display, signal: state, left: nil, timing: "", forecast: "",
+                                  status: status, detail: detail))
         continue
       }
-      let eta = glance.forecast(name, w, date)
-      let time = glanceTime(Int(w.reset.timeIntervalSince(date)))
-      let timing = w.label + tr(" · Resets in \(time)", " · \(time) 후 초기화")
-      let note = eta > 0 ? tr("Runs out in ~\(glanceTime(eta))", "약 \(glanceTime(eta)) 후 소진 예상")
-        : windows.dropFirst().prefix(2).map { "\($0.label) \($0.left)%" }.joined(separator: "  ")
-      content.rows.append(.init(name: display, signal: state, left: w.left, timing: timing, forecast: note))
+      let reading = quotaTimestamp(name, synced: synced, on: date).map { quotaTimeText($0, on: date) }
+      func reset(_ window: Allowance.Window) -> String {
+        let time = glanceTime(Int(window.reset.timeIntervalSince(date)))
+        return tr("Resets in \(time)", "\(time) 후 초기화")
+      }
+      func estimate(_ window: Allowance.Window) -> String {
+        let eta = glance.forecast(name, window, date)
+        return eta > 0 ? tr("Empty in ~\(glanceTime(eta))", "약 \(glanceTime(eta)) 후 소진") : ""
+      }
+      var row = GlanceRow(name: display, signal: state, left: w.left,
+                          timing: w.label + " · " + reset(w), forecast: estimate(w), status: status,
+                          detail: detail, updated: reading?.text ?? "", stale: reading?.stale ?? false)
+      for other in windows.dropFirst() {
+        let eta = estimate(other)
+        row.secondary.append(("\(other.label) \(other.left)% · " + reset(other), eta,
+                              other.left <= 10 || !eta.isEmpty))
+      }
+      content.rows.append(row)
     }
     if names.count > 4 { content.notes.append(tr("+\(names.count - 4) more tools", "외 \(names.count - 4)개 도구")) }
     if glance.gitEvent > 0 { content.notes.append("Git   ·   " + gitEventText(glance.gitEvent)) }
@@ -106,17 +150,20 @@ final class GlanceView: NSView {
       let color = row.left.map { $0 <= 10 } == true ? amber : ocean
       let logo = row.name == "ChatGPT / Codex" ? "ChatGPT" : row.name
       AIIcon.draw(logo, in: NSRect(x: 15, y: y + 7, width: 16, height: 16), tint: text)
-      label(row.name, 38, y + 6, 115, .systemFont(ofSize: 13, weight: .semibold), text)
-      let state = activityText(row.signal)
+      let state = row.status ?? activityText(row.signal)
+      var nameEnd: CGFloat = row.left == nil ? 300 : 246
       if !state.isEmpty {
         let hue = warning ? amber : row.signal == 1 ? muted : ocean
         let width = ceil(state.size(withAttributes: [.font: detail]).width) + 14
         let x = (row.left == nil ? 300 : 246) - width
+        nameEnd = x - 4
         hue.withAlphaComponent(0.12).setFill()
         NSBezierPath(roundedRect: .init(x: x, y: y + 5, width: width, height: 19),
                      xRadius: 6, yRadius: 6).fill()
         label(state, x + 7, y + 7, width - 12, detail, hue)
       }
+      label(row.name, 38, y + 6, nameEnd - 38, .systemFont(ofSize: 13, weight: .semibold), text)
+      var lineY = y + 26
       if let left = row.left {
         label("\(left)%", 249, y + 4, 52, .monospacedDigitSystemFont(ofSize: 15, weight: .bold),
               left <= 10 ? amber : text, right: true)
@@ -129,8 +176,21 @@ final class GlanceView: NSView {
           color.setFill()
           NSBezierPath(roundedRect: fill, xRadius: 2, yRadius: 2).fill()
         }
-        label(row.timing, 15, y + 41, 159, detail, muted)
-        label(row.forecast, 175, y + 41, 126, detail, row.forecast.contains("%") ? muted : amber, right: true)
+        lineY = y + 41
+        func window(_ timing: String, _ forecast: String, _ warning: Bool) {
+          let width = ceil(forecast.size(withAttributes: [.font: detail]).width)
+          label(timing, 15, lineY, 282 - width, detail, warning ? amber : muted)
+          label(forecast, 299 - width, lineY, width + 2, detail,
+                forecast.contains("%") ? muted : amber, right: true)
+          lineY += 17
+        }
+        window(row.timing, row.forecast, false)
+        for other in row.secondary { window(other.timing, other.forecast, other.warning) }
+      }
+      if row.hasDetail {
+        let width = ceil(row.updated.size(withAttributes: [.font: detail]).width)
+        label(row.detail, 15, lineY, 282 - width, detail, muted)
+        label(row.updated, 299 - width, lineY, width + 2, detail, row.stale ? amber : muted, right: true)
       }
       y += row.height
     }
@@ -190,8 +250,10 @@ final class BarHover: NSObject {
     }
     let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
     guard anchor.contains(NSEvent.mouseLocation) else { hide(); return }
-    let content = app.glanceContent()
+    let available = anchor.minY - screen.visibleFrame.minY - 10
+    let content = app.glanceContent().fitting(height: available)
     let size = content.size
+    guard size.height <= available else { hide(); return }
     let x = min(screen.frame.maxX - size.width - 6, max(screen.frame.minX + 6, anchor.midX - size.width / 2))
     let rect = NSRect(x: round(x), y: anchor.minY - size.height - 5, width: size.width, height: size.height)
     if panel == nil {

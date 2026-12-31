@@ -55,7 +55,11 @@ Open **Play → More games** for two untimed games, **Deep dive** and **Shell pa
 
 In **Play → Fish Hunt**, guide the whale to the glowing ring. Catch five meals in 20 seconds to earn the daily bonus. In **Play → More games → Hearts**, wait for the whale’s head to reach the pointer, then move at least 80 pixels away to score again. **Play → Moves** lists the eight moves and their unlock levels. Only **Whale song** plays audio.
 
-Turn on **Settings → Swimming → Advanced → Idle actions** for a glimpse of each species’ habits between tasks. The humpback surfaces for air, the orca rolls onto its side and the sperm whale rests upright. The beluga nods, the great white banks toward you and the whale shark skims with its mouth open. Your swimmer occasionally performs its signature move too. Idle actions are off by default.
+In **Free swim**, your swimmer occasionally tilts onto its side, stretches its fins, glances toward you or flicks its tail twice. These small movements happen during pauses in your work, even with **Idle actions** off. They fade when you type or move the pointer.
+
+Turn on **Settings → Swimming → Advanced → Idle actions** for a glimpse of each species’ habits between tasks. The humpback surfaces for air, the orca rolls onto its side and the sperm whale rests upright. The beluga nods, the great white banks toward you and the whale shark skims with its mouth open. Your swimmer occasionally performs its signature move too. It may greet you in the morning or when you come back after five minutes away. If you keep typing or moving the pointer, it skips the greeting. Idle actions are off by default.
+
+With **Idle actions** on, a swimmer you’ve raised to a bond of 15 or more can come over for a look in **Free swim**. Leave the pointer still somewhere ahead of it on the same display. It may swim closer, lift its head and spread its fins. It stops short of the pointer and breaks off the visit as soon as you move it. From 10 p.m. to 6 a.m. local time, whales take longer, shallower breaths. Sharks stay underwater.
 
 ### Raise a calf
 
@@ -69,7 +73,11 @@ In **Shop → Today**, open **Deals** for daily discounts or **Quests & trips** 
 
 **View profile → Edit → More → Save PNG** saves a 960 × 1000 card. Token totals and the last 30 days of usage by tool are separate options. Both start off.
 
-**View profile** shows your swimmer’s personality once you start growing. A curious swimmer studies a meal before chasing it. An easygoing one glides longer and a playful one often kicks twice. In free swim your swimmer can steer around the pointer. You can still point directly at the swimmer to click it.
+**View profile** shows your swimmer’s personality once you start growing. A curious swimmer studies a meal before chasing it. An easygoing one glides longer and a playful one often kicks twice. Watch a pair climb together. Each swimmer keeps its own rhythm, and the head levels out before the tail.
+
+If you’ve set **While typing** to fade or dive, your swimmer starts heading toward the top or bottom edge after about three seconds of typing in **Free swim**. It resumes exploring when you pause.
+
+In **Free swim**, your swimmer favors quieter displays and tries to avoid areas where you’ve been moving the pointer or dragging a selection. You can still point directly at the swimmer to click it. Drift keeps up to 12 patches of recent activity in memory. They fade within 20 seconds of the last movement or drag.
 
 At level 100, extra XP unlocks [three new markings](../Source/Growth.md#after-level-100). You keep the XP you earned before updating.
 
@@ -79,7 +87,7 @@ Open **Map** to explore [13 regions](../Source/Growth.md#explore-with-your-pod).
 
 Your whale swims solo by default. Choose companions in **Map → Friends** or **Settings → Swimming → Field guide**. Close the dashboard and leave the keyboard and pointer still. One friend joins at 3 seconds, a second at 10 and a third at 20. At 40 seconds, the rest of your selection starts to join. One friend at a time can pull ahead, circle back or answer a nod. Friends stay close to your whale and fade out when you type, use the pointer or start a focus timer. A second whale takes priority over friends.
 
-To see local wildlife while swimming solo, set **Nearby life** in the same guide to **While charging** or **Always**. The default is **Never**.
+To see local wildlife while swimming solo, set **Nearby life** in the same guide to **While charging** or **Always**. The default is **Never**. With growth on, long breaks can reveal a rare sighting in each of the 13 regions. The scene starts after 100 to 219 seconds without input and lasts up to 14 seconds. The field guide counts your sightings. Select a region on the map to see what you spotted there.
 
 After five minutes of inactivity, the swimmers slow down. Drift lowers its frame rate and holds off on new automatic food drops. Using the keyboard or pointer ends the rest.
 

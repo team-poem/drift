@@ -20,6 +20,8 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
     return group
   }()
   var ocean = OceanSwim()
+  var course = SwimCourse()
+  var workArea = WorkArea()
   lazy var idleActions = prefs.bool(forKey: "ambientPlay")
   var socialSwim = SchoolCycle()
   var lastPointer: CGPoint?
@@ -28,6 +30,8 @@ final class SwiftWhale: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPop
   var resting: Bool { party.idle >= 300 && game == 0 && trick == 0 && !holding }
   func resetParty() {
     ocean = OceanSwim()
+    course = SwimCourse()
+    workArea = WorkArea()
     socialSwim = SchoolCycle()
     party = SwimParty()
     party.seed = .random(in: 1...UInt32.max)

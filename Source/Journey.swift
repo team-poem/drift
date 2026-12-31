@@ -129,6 +129,7 @@ final class Journey {
     var legacyFrontier = 0
     // Keep the old save key. Undiscovered friends are opt-in too.
     var dismissedCompanions: Set<Int>?
+    var sightings: Int32?
   }
   private struct Log: Codable {
     var voyage: Voyage?
@@ -393,6 +394,19 @@ final class Journey {
     save()
     return true
   }
+  private var sightings: Int32 { log.voyage?.sightings ?? 0 }
+  var sightingCount: Int { Int(encounterCount(sightings)) }
+  func sighting(in region: Int) -> String? {
+    guard Self.regions.indices.contains(region), sightings & (1 << region) != 0 else { return nil }
+    let entry = seaEncounter(Int32(region))
+    return String(cString: DriftLanguage.korean ? entry.koName : entry.name)
+  }
+  func recordSighting(_ bit: Int32) {
+    guard bit == 1 << activeRegion, sightings & bit == 0 else { return }
+    let updated = sightings | bit
+    log.voyage?.sightings = updated
+    save()
+  }
   var discoveries: [Int] {
     guard totalTokens >= 1000 else { return [] }
     return Array(Self.discoveryOrder.prefix(furthestRegion + 1))
@@ -639,6 +653,8 @@ final class Journey {
 
 #if DRIFT_TEST
   extension Journey {
+    func setTestBond(_ amount: Int) { log.pod[active].bond = amount }
+
     func fundTest(_ n: Int64) {
       var state = harbor
       state[Int(SeaBonus)] += n

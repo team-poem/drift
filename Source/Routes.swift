@@ -35,6 +35,7 @@ extension SwiftWhale {
       chaseLink = nil
       priorScreen = -1
       serial = 0
+      workArea = WorkArea()
       visits = Array(repeating: 0, count: screens.count)
     }
     physical = geometry
@@ -136,14 +137,23 @@ extension SwiftWhale {
     setCadence(quick)
     frame(timer)
   }
+  private func activity(on screen: Int) -> Double {
+    guard lane == 3, !quietPod, workArea.started != 0 else { return 0 }
+    let frame = displays[screen].frame
+    return workActivity(&workArea, frame.minX, frame.minY, frame.width, frame.height)
+  }
   func neighbor(excluding: Int) -> (Int, Passage) {
     serial += 1
     visits[screenIndex] = serial
     var best = -1
+    var bestScore = Double.infinity
     var link = Passage()
     for candidate in displayLinks {
       guard let i = candidate.other(screenIndex), i != excluding else { continue }
-      if best < 0 || visits[i] < visits[best] {
+      // A busy display loses a tie but doesn't fall out of the rotation.
+      let score = Double(visits[i]) + 2 * activity(on: i)
+      if score < bestScore {
+        bestScore = score
         best = i
         link = candidate.passage(from: screenIndex)
       }
@@ -192,6 +202,7 @@ extension SwiftWhale {
     return here
   }
   func roamFrom(_ p: CGPoint) {
+    course.mode = 0
     screenIndex = screen(at: p)
     sea = displays[screenIndex].safe
     path[3] = p
@@ -240,7 +251,8 @@ extension SwiftWhale {
       y: limit(a.y + vy / d * 180, area.minY, area.maxY))
     if localLegs >= 2 {
       let (dest, gate) = neighbor(excluding: -1)
-      if dest >= 0 {
+      // When the only way out leads into active work, stay for one more leg.
+      if dest >= 0 && (localLegs > 2 || activity(on: dest) - activity(on: screenIndex) < 0.4) {
         destination = dest
         var side = limit(
           gate.lo + Double.random(in: 0.18...0.82) * (gate.hi - gate.lo), gate.lo + margin,
@@ -266,11 +278,55 @@ extension SwiftWhale {
     let ty =
       area.minY + (a.y > area.midY ? Double.random(in: 0...0.4) : Double.random(in: 0.6...1))
       * area.height
-    path[3] = CGPoint(x: tx, y: ty)
-    path[2] = CGPoint(
-      x: tx - dx * min(240, 0.42 * abs(tx - a.x)),
-      y: limit(ty + Double.random(in: -95...95), area.minY, area.maxY))
+    let bx = tx - dx * min(240, 0.42 * abs(tx - a.x))
+    let by = limit(ty + Double.random(in: -95...95), area.minY, area.maxY)
+    var end = ty
+    if activity(on: screenIndex) > 0 {
+      end = workRouteY(&workArea, base, area.minY, area.maxY, a.x, a.y, path[1].x, path[1].y,
+                       bx, by, tx, ty)
+    }
+    path[3] = CGPoint(x: tx, y: end)
+    path[2] = CGPoint(x: bx, y: limit(by + (end - ty), area.minY, area.maxY))
   }
+  func guideCourse(_ dt: Double, _ pointer: CGPoint, busy: Bool) {
+    let local = !usesFixedPath && !quietPod && !busy && !resting && gateStage == 0
+      && game == 0 && trick == 0 && returnStart == 0 && diving == 0
+    let visit = local && idleActions && growing && inputIdle && focus == 0 && party.idle >= 3
+      && ambient.active == 0 && reaction.kind == 0 && reaction.depth == 0
+      && ocean.breathing == 0 && !swimmingPose.turning
+      && socialSwim.mode == 0 && ocean.day.elapsed == 0 && ocean.detour == 0
+      && look < 0.05 && touch.hover == 0 && attenuation > 0.88
+    if course.mode == 0 && (!local || (focus < 3 && !visit)) {
+      course.cooldown = max(0, course.cooldown - dt)
+      if party.idle < 3 { course.wait = 0 }
+      return
+    }
+    var p = onCurve(pathU)
+    p.x += turnDrift
+    let action = coursePlan(&course, dt, party.seed, p.x - sea.minX, p.y - sea.minY,
+                            pointer.x - sea.minX, pointer.y - sea.minY, sea.width, sea.height,
+                            scale, swimmingPose.heading, speed * 1.12, focus, party.idle,
+                            visit ? Int32(journey.whale.bond) : 0, local ? 1 : 0, visit ? 1 : 0,
+                            sea.contains(pointer) ? 1 : 0, pathU >= 1 ? 1 : 0)
+    guard action != 0 && gateStage == 0 && !usesFixedPath && !chasing else { return }
+    // Restart at the route center, before the breathing and stroke offsets.
+    turnDrift = 0
+    if action < 0 {
+      path[3] = p
+      path[2] = CGPoint(x: p.x - swimmingPose.heading * 70, y: p.y - sin(roamAngle) * 70)
+      pathU = 1
+      return
+    }
+    let end = CGPoint(x: sea.minX + course.x, y: sea.minY + course.y)
+    let dx = (end.x - p.x) / 3
+    let lead = min(48, abs(dx)) * sin(roamAngle)
+    path[0] = p
+    path[1] = CGPoint(x: p.x + dx, y: limit(p.y + lead, min(p.y, end.y), max(p.y, end.y)))
+    path[2] = CGPoint(x: end.x - dx, y: end.y)
+    path[3] = end
+    pathU = 0
+  }
+
   func roam(_ dt: Double) -> CGPoint {
     if pathU >= 1 { planLeg() }
     var p = onCurve(pathU)
@@ -282,21 +338,25 @@ extension SwiftWhale {
     let projection = tx * swimmingPose.heading / max(0.001, hypot(tx, ty))
     let horizontal = abs(tx) > max(0.001, abs(ty) * 0.04)
     let reversing = projection < 0 && horizontal
+    let natural = !quietPod && game == 0 && trick == 0 && !holding && gateStage == 0 && dt > 0
+    oceanHelm(&ocean.helm, party.seed, Int32(kind), Int32(lookState.stage), swimmingPose.heading,
+              (horizontal ? tx > 0 : right) ? 1 : 0, natural ? 1 : 0)
     // Keep incoming momentum until the nose reaches the front view.
     // Repay that distance on exit instead of adding it to the path speed.
     let heading = swimmingPose.heading
     let step = dt * cruise
-    let vertical = waterEase((abs(ty) / max(0.001, hypot(tx, ty)) - 0.68) / 0.32)
-    var advance = reversing ? 0.86 * vertical : 1 - 0.52 * swimmingPose.bank * (1 - vertical)
+    let vertical = oceanVertical(ty / max(0.001, hypot(tx, ty)))
+    var advance = oceanAdvance(vertical, heading, reversing ? 1 : 0)
     if reversing && gateStage != 2 {
       let room = heading > 0 ? sea.maxX - p.x : p.x - sea.minX
-      let radius = max(0, min(36 * scale, room - 56 * scale))
+      let reach = ocean.helm.active != 0 ? ocean.helm.radius : 1
+      let radius = max(0, min(36 * scale * reach, room - 56 * scale))
       let coast = smooth((radius - abs(turnDrift)) / max(1, radius))
       turnDrift += heading * step * coast * (1 - vertical) - advance * step * tx / max(0.001, hypot(tx, ty))
     } else if turnDrift != 0 && step > 0 {
       let unwind = min(abs(turnDrift), step * abs(heading) * 0.74)
       turnDrift += turnDrift > 0 ? -unwind : unwind
-      advance *= 1 - unwind / step
+      advance = max(0, advance - unwind / step)
     }
     var dist = dt * cruise * advance
     for _ in 0..<12 {
@@ -314,7 +374,7 @@ extension SwiftWhale {
     // Steering and braking must agree on which side of a bend we are on.
     // Looking farther ahead for steering can reverse the turn on every frame
     // while braking holds the swimmer on the incoming side of the bend.
-    if game != 2 && game != 4 && trick != 2 && dt > 0 && horizontal {
+    if game != 2 && game != 4 && trick != 2 && trick != 3 && dt > 0 && horizontal {
       right = tx > 0
     }
     let angle = cruisePitch(dx, dy)

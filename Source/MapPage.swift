@@ -147,6 +147,9 @@ final class MapPage: DeckPage {
       fields.append(tr("Wildlife", "해양 생물") + " " + creatureName(creature))
       fields.append(tr("Swim rhythm", "유영 리듬") + " " + regionStroke(selected))
     }
+    if let sighting = app.journey.sighting(in: selected) {
+      fields.append(tr("Seen here", "여기서 발견") + " " + sighting)
+    }
     return (fields + [progress, tr("\(count) open", "\(count) 열림")]).joined(separator: ", ")
   }
 
@@ -234,7 +237,9 @@ final class MapPage: DeckPage {
     let titleSize = 16.0
     let titleWidth = title.size(withAttributes: [.font: NSFont.boldSystemFont(ofSize: titleSize)])
       .width
-    let titleY = locked ? 209.0 : 216.0
+    let sighting = j.sighting(in: selected)
+    let compact = locked || sighting != nil
+    let titleY = compact ? 209.0 : 216.0
     headline(title, CGRect(x: 18, y: titleY, width: 214, height: 21), titleSize, ink)
     if locked {
       let goal = Journey.regionKM[selected]
@@ -263,7 +268,10 @@ final class MapPage: DeckPage {
         caption(status, 29 + titleWidth, titleY + 4, 11, .medium, teal)
       }
     }
-    let y = locked ? 266.0 : 257.0
+    if !locked, let sighting {
+      caption(tr("Seen here", "여기서 발견") + "  ·  " + sighting, 18, 231, 11, .medium, teal)
+    }
+    let y = compact ? 266.0 : 257.0
     if let creature, let wildlife {
       drawIcon(wildlife, CGPoint(x: 32, y: y), 34)
       caption(creatureName(creature), 50, y - 7, 12, .medium, ink)

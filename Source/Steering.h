@@ -66,6 +66,37 @@ static inline double cruisePitch(double dx, double rise) {
 static inline double actionBlend(double u) {
     return waterEase(u / .21) * waterEase((1 - u) / .24);
 }
+static inline double bellyRollDuration(int kind) {
+    static const double seconds[] = {2.94, 2.68, 3.26, 2.62, 2.62, 3.16};
+    return seconds[kind];
+}
+typedef struct { double roll, pitch, sweep, settle; } BellyRoll;
+static inline BellyRoll bellyRoll(int kind, double u, int reduced) {
+    u = fmin(1, fmax(0, u));
+    // Integrate a smooth speed ramp on entry and exit. Keep momentum across
+    // the two side views, with a little more time spent belly-up.
+    double ramp = .19, edge = fmin(u, 1 - u), x = fmin(1, edge / ramp);
+    double progress = (ramp * x*x*x*x * (2.5 + x * (x - 3)) + fmax(0, edge - ramp)) / (1 - ramp);
+    double angle = 6.283185307179586 * (u < .5 ? progress : 1 - progress);
+    angle += .065 * sin(angle);
+    double wave = sin(angle), tuck = .5 * (1 - cos(angle));
+    // Sharks bank from side to side. Reduced motion keeps the back upright.
+    double roll = kind < 4 ? angle : (kind == 4 ? .77 : .64) * wave;
+    double pitch = (kind == 2 || kind == 5 ? .055 : .095) * wave;
+    double sweep = (kind == 0 ? .89 : .68) * tuck + .18 * wave;
+    BellyRoll pose = {reduced ? .19 * tuck : roll, pitch * (reduced ? .25 : 1),
+                      sweep * (reduced ? .35 : 1), actionBlend(u)};
+    return pose;
+}
+// Ease off the cruising stroke as the flippers tuck against the body.
+static inline void applyBellyRoll(BellyRoll pose, double *roll, double *sweep,
+                                  double *pressure, double *power, double *fin) {
+    *roll = *roll * (1 - pose.settle) + pose.roll;
+    *sweep = *sweep * (1 - .65 * pose.settle) + pose.sweep;
+    *pressure *= 1 - .72 * pose.settle;
+    *power *= 1 - .30 * pose.settle;
+    *fin *= 1 - .55 * pose.settle;
+}
 static inline double actionTravel(int kind, int signature, double u, double pitch) {
     double steep = waterEase(fabs(pitch) / .72);
     double brake = signature && kind == 1 ? .97 : .84 * steep;

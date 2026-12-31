@@ -332,6 +332,28 @@ void agentActivity() {
     update(0, DriftQuiet, 110, true);
     require(driftActivityAt(&a, 110) == 0, "clear");
 
+    DriftActivity longTurn{};
+    auto progress = [&](int session, int event, double time) {
+        driftRecordActivity(&longTurn, session, event, false, time, 90, time);
+    };
+    progress(1, DriftWorking, 100);
+    progress(2, DriftWorking, 100);
+    progress(1, DriftRecent, 170);
+    progress(1, DriftRecent, 185);
+    require(driftActivitySummary(&longTurn, 190).working == 1, "progress extends only its own turn");
+    require(driftActivityAt(&longTurn, 274) == DriftWorking && !driftActivityAt(&longTurn, 275),
+            "working expires 90 seconds after last progress");
+    progress(1, DriftRecent, 276);
+    require(driftActivityAt(&longTurn, 276) == DriftRecent, "expired work cannot resume on tokens");
+    progress(1, DriftApproval, 277);
+    progress(1, DriftRecent, 440);
+    require(driftActivityAt(&longTurn, 456) == DriftApproval && !driftActivityAt(&longTurn, 457),
+            "progress does not dismiss or extend an approval");
+    progress(1, DriftInterrupted, 458);
+    progress(1, DriftRecent, 460);
+    require(driftActivityAt(&longTurn, 465) == DriftInterrupted && !driftActivityAt(&longTurn, 466),
+            "progress does not dismiss or extend an interruption");
+
     Fixture home;
     const auto folder = home.dir / "Drift", custom = home.dir / "custom";
     isolate(custom);
@@ -359,6 +381,13 @@ void agentActivity() {
     const auto event = line + R"("type":"event_msg","payload":{"type":")";
     write(openai, event + "task_started\"}}\n");
     wait(0, 2);
+    write(custom / "sessions/parallel.jsonl", event + "exec_approval_request\"}}\n");
+    wait(0, 3);
+    auto pending = watcher.activitySummary(1);
+    require(pending.working == 1 && pending.approvals == 1 && !pending.completed, "parallel sessions");
+    write(custom / "sessions/parallel.jsonl", event + "task_complete\"}}\n", true);
+    wait(0, 2);
+    require(watcher.activitySummary(1).completed == ts, "completion during parallel work");
     write(claudeFile, line + R"("type":"assistant","message":{"stop_reason":"tool_use"}})" "\n");
     write(openai, event + "task_complete\"}}\n", true);
     wait(1, 4);
@@ -366,6 +395,7 @@ void agentActivity() {
     wait(4, 4);
     watcher.enable(0);
     require(!watcher.activity(0) && !watcher.activity(1), "activity after disconnect");
+    require(!watcher.activitySummary(1).completed, "completion after disconnect");
     watcher.enable(1 << 3);
     require(!drift::recordActivity({"cursor", "approval"}, folder), "external approval");
     watcher.refreshLimits();

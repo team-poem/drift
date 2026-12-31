@@ -27,6 +27,9 @@ final class AIUsage {
   typealias Receive = (String, Int, Int) -> Void
   private var observed = DriftActivity()
   var activity: Int { Int(driftActivityAt(&observed, Date().timeIntervalSince1970)) }
+  func activitySummary(at date: Date) -> DriftActivitySummary {
+    driftActivitySummary(&observed, date.timeIntervalSince1970)
+  }
   private static let activityKeys = [
     "Claude Code": "claude", "Codex": "codex", "Gemini CLI": "gemini", "Cursor": "cursor",
     "OpenCode": "opencode", "Copilot": "copilot", "Other": "other",
@@ -854,7 +857,19 @@ private final class Reader {
         var signals = DriftActivity()
         driftRecordActivity(&signals, 1, 3, 0, 100, 95, 100)
         driftRecordActivity(&signals, 2, 4, 0, 101, 95, 101)
-        precondition(driftActivityAt(&signals, 105) == 3 && driftActivityAt(&signals, 281) == 0)
+        driftRecordActivity(&signals, 3, 2, 0, 102, 95, 102)
+        driftRecordActivity(&signals, 4, 2, 0, 103, 95, 103)
+        driftRecordActivity(&signals, 4, 2, 0, 104, 95, 104)
+        let active = driftActivitySummary(&signals, 111)
+        precondition(active.approvals == 1 && active.working == 2 && active.completed == 101)
+        driftRecordActivity(&signals, 3, 1, 0, 170, 95, 170)
+        driftRecordActivity(&signals, 3, 1, 0, 185, 95, 185)
+        let ongoing = driftActivitySummary(&signals, 200)
+        precondition(ongoing.state == 3 && ongoing.approvals == 1 && ongoing.working == 1)
+        precondition(driftActivitySummary(&signals, 275).working == 0 && driftActivityAt(&signals, 281) == 0)
+        precondition(driftActivitySummary(&signals, 281).completed == 101)
+        driftRecordActivity(&signals, 0, 0, 1, 282, 95, 282)
+        precondition(driftActivitySummary(&signals, 282).completed == 0)
         print("Agent activity, hook validation, concurrent sessions and expiry passed.")
       }
       let stamp = ISO8601DateFormatter().string(from: now.addingTimeInterval(-10))

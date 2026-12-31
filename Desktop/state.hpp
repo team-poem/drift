@@ -77,6 +77,7 @@ struct Day {
 struct State {
     std::vector<Profile> pod{Profile{}};
     int index = 0, partner = -1, workDays = 0, focusCount = 0, achievements = 0;
+    int sightings = 0; // Saved map regions, shared by the pod.
     int kind = 0, region = 0, owned = 0, dismissed = 127, pace = 1, size = 1, drop = 2;
     int growthMode = 0, skin = 0, opacity = 3, lane = 0, nearby = 2, typing = 1, afterCross = 0;
     int syncMask = 0;

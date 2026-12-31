@@ -66,12 +66,13 @@ extension SwiftWhale {
     advance(at: t, dt: dt, pointer: mouse)
   }
 
-  private func swimRhythm(_ elapsed: Double, _ dt: Double, _ mouse: CGPoint) -> OceanFrame {
+  private func swimRhythm(_ elapsed: Double, _ dt: Double, _ mouse: CGPoint, at t: Double) -> OceanFrame {
     let cruise = game == 0 && trick == 0 && !holding && ambient.active == 0 && !resting
       && returnStart == 0 && gateStage != 2 && look < 0.05 && touch.hover == 0
     let free = cruise && inputIdle && party.idle >= 3 && popover == nil && deadline == 0
       && abs(mouse.x - positionNow.x) + abs(mouse.y - positionNow.y) > 130 * scale
-    let canBreathe = idleActions && !swimmingPose.turning && attenuation > 0.88
+    let canBreathe = idleActions && course.mode == 0 && reaction.depth == 0
+      && !swimmingPose.turning && attenuation > 0.88
       && socialSwim.mode == 0 && (ocean.breathing > 0 || positionNow.y < sea.maxY - 71 * scale)
     let meal = game == 5 && bait.isChasing
     // Computing the frontier walks the pod. Refresh it only at a stroke boundary.
@@ -83,8 +84,20 @@ extension SwiftWhale {
               cruise ? 1 : 0, free ? 1 : 0, canBreathe ? 1 : 0, quietPod ? 1 : 0,
               meal ? elapsed : -1, bait.destination.y - positionNow.y)
     if growing && refresh { party.anniversary = schoolAnniversary(Int32(clamping: journey.ageInDays)) }
-    let subtle = free && !quietPod && !swimmingPose.turning && ocean.breathing == 0
-    let cue = driftGesture(&reaction, now(), subtle ? 1 : 0)
+    let calm = free && !quietPod && ocean.breathing == 0 && course.mode == 0
+      && focus == 0 && ocean.detour == 0 && !aligning && dashboardPress == nil
+    let subtle = calm && !swimmingPose.turning
+    let canDive = subtle || (calm && reaction.depth > 0)
+    let cue = driftGesture(&reaction, t, canDive ? 1 : 0)
+    let hour = oceanHour(&ocean.day, t - start)
+    let bond = growing && (ocean.day.pending > 0 || ocean.day.elapsed > 0) ? journey.whale.bond : 0
+    oceanRoutine(&ocean, dt, party.idle, hour, Int32(bond), idleActions ? 1 : 0,
+                 canDive ? 1 : 0, focus > 0 ? 1 : 0, quietPod ? 1 : 0, cue.rise)
+    let unoccupied = subtle && gateStage == 0 && socialSwim.mode == 0
+      && reaction.kind == 0 && cue.rise == 0 && attenuation > 0.88
+    oceanVary(&ocean, party.seed, dt, !usesFixedPath && !quietPod ? 1 : 0, unoccupied ? 1 : 0)
+    courseExpression(&course, &ocean.frame, positionNow.x - sea.minX, positionNow.y - sea.minY,
+                     dt, scale, free && !quietPod ? 1 : 0)
     reactionBubble = cue.bubble
     ocean.frame.pace += cue.pace
     ocean.frame.beat += cue.beat
@@ -123,7 +136,7 @@ extension SwiftWhale {
         elapsed = 0
         if trick == 5 || trick == 9 { trickStart = t }
       }
-      if trick == 2 && t - trickStart <= dt + 0.001 { trickStart = t }
+      if (trick == 2 || trick == 3) && t - trickStart <= dt + 0.001 { trickStart = t }
     }
     if trick == 2 {
       let u = (t - trickStart) / trickDuration
@@ -139,9 +152,11 @@ extension SwiftWhale {
       }
     }
     let gesture = ambient.frame
-    let rhythm = swimRhythm(elapsed, dt, mouse)
+    guideCourse(dt, pointer, busy: busy)
+    let rhythm = swimRhythm(elapsed, dt, mouse, at: t)
     step *= (1 + gesture.pace) * (1 + rhythm.pace)
-    swimmingPose.beat(age: age, dt: dt, species: kind, load: react ? load : 0)
+    swimmingPose.beat(age: age, dt: dt, species: kind, load: react ? load : 0,
+                      stage: lookState.stage, reduced: quietPod)
     let cruiseRate =
       ageTempo(lookState.stage) * swimmingPose.cadence * (react ? 1.2 + 7.8 * load : 2)
       * sqrt(rate) * (game == 0 && trick == 0 ? seaCurrent(Int32(habitat), age) : 1)
@@ -154,8 +169,10 @@ extension SwiftWhale {
       chaseReach = feedingReach(chaseReach, gap, scale, dt)
     }
     phase += dt * feedingRate(Int32(kind), phase, cruiseRate, chaseDrive, chaseReach, quietPod ? 1 : 0)
-    let thrust = game == 0 && trick == 0 ? swimmingPose.propulsion(phase) : 1
-    speed += (desired() * thrust - speed) * min(1, dt * 3)
+    let impulse = swimmingPose.propulsion(phase)
+    let thrust = game == 0 && trick == 0 ? impulse : 1
+    speed = strokeSpeed(speed, desired() * thrust, Int32(kind), Int32(lookState.stage), dt,
+                        game == 0 && trick == 0 && !quietPod ? 1 : 0)
     if game == 1 { step *= 1 - 0.78 * smooth(elapsed / 0.25) * smooth((3 - elapsed) / 0.35) }
     if leap {
       pose = actionPose(kind, elapsed, turnSign, game == 4)
@@ -183,15 +200,22 @@ extension SwiftWhale {
     var p = CGPoint(
       x: right ? sea.minX + x : sea.maxX - x,
       y: laneY(displays[screenIndex], Int32(lane), depth) + bob + rise)
+    if !usesFixedPath && !busy && !quietPod && game == 0 && trick == 0 && !resting {
+      workSample(&workArea, t, pointer.x, pointer.y, NSEvent.pressedMouseButtons != 0 ? 1 : 0)
+    } else if workArea.started != 0 {
+      workArea = WorkArea()
+    }
     if !usesFixedPath && !chasing {
       p = roam(step)
       p.y += bob * 0.46
-      if gateStage != 2 {
-        p.y += oceanBend(sea.midY - p.y, swimmingPose.inclination, swimmingPose.bank, scale)
-      }
     } else if !chasing && next >= 0 && !entering {
       p = swim(step, bob: bob)
     }
+    let freeTurn = !usesFixedPath && !chasing && !holding && gateStage != 2 && !quietPod
+    let arc = oceanSteer(&ocean, swimmingPose.heading, swimmingPose.bank, swimmingPose.inclination,
+                        roamAngle, sea.maxY - p.y - 40 * scale, p.y - sea.minY - 40 * scale,
+                        scale, freeTurn ? 1 : 0)
+    p.y += arc.lift
     if returnStart != 0 && !chasing {
       let q = smooth((t - returnStart) / returnDuration)
       p.x = returnFrom.x + (p.x - returnFrom.x) * q
@@ -236,12 +260,16 @@ extension SwiftWhale {
       let avoid = lane == 3 && gateStage == 0 && !leap && trick == 0 && !quietPod
         && !resting && returnStart == 0 && !swimmingPose.turning && look < 0.05
         && touch.hover == 0 && abs(touch.angleSum) < 0.3 && dashboardPress == nil
-      let side = (mouse.x - p.x) * swimmingPose.heading
-      let offset = oceanAvoid(&ocean, side, mouse.y - p.y, up, down, scale, dt, avoid ? 1 : 0)
+      let lead = avoid
+        ? workAhead(&workArea, p.x, p.y, swimmingPose.heading, 1, mouse.x, mouse.y, scale,
+                    ocean.detour != 0 ? 1 : 0, course.mode == CourseVisit ? 1 : 0)
+        : WorkLead()
+      let offset = oceanAvoid(&ocean, lead.forward, lead.up, up, down, scale, dt, avoid ? 1 : 0)
       p.y += limitLift(rhythm.lift * scale + offset, up, down)
     }
     let direction: Double = right ? 1 : -1
     var angle = pitch * direction
+    angle += (arc.pitch - angle) * arc.blend
     if !leap && !chasing && returnStart == 0 {
       let level = 1 - smooth(abs(angle) / 0.48)
       angle += swimmingPose.trim(age, phase) * level * (lane == 3 ? 0.46 : 1)
@@ -256,11 +284,13 @@ extension SwiftWhale {
         }
       }
     }
-    swimmingPose.steer(right: right, angle: angle, dt: dt, chasing: chasing, leaping: leap || trick == 2)
+    swimmingPose.steer(right: right, angle: angle, dt: dt, chasing: chasing,
+                       leaping: leap || trick == 2 || trick == 3,
+                       timing: freeTurn && ocean.helm.active != 0 ? ocean.helm.duration : 1)
     let lean = kind == 1 || kind == 4 ? 0.14 : kind == 2 || kind == 5 ? 0.06 : 0.10
     pitch =
       swimmingPose.heading * swimmingPose.inclination
-      + lean * swimmingPose.slip * swimmingPose.bank * (1 - pose.weight)
+      + (freeTurn ? 0 : lean * swimmingPose.slip * swimmingPose.bank * (1 - pose.weight))
     if game == 1 {
       let q = min(1, elapsed / 3)
       let a = q * Double.pi

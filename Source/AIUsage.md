@@ -26,7 +26,13 @@ For custom directories, Drift uses `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CL
 
 Look beside a quota or on the whale icon. A dot marks recent activity, three bars mean work is in progress, and **!** means the tool is waiting for approval. A check mark means a reply finished. A cross means the turn stopped early. Hover over Drift in the menu bar or system tray for the tool name and status.
 
-A down arrow appears when 10% or less remains or when recent use suggests you may run out before the next reset. An activity mark takes priority over the arrow. Drift estimates time to zero from up to 30 minutes of readings held in memory. It needs at least five minutes of samples and two drops totaling three percentage points or more in the same window. The estimate disappears if the percentage stops changing for ten minutes. It assumes you keep using the tool at the same rate.
+When several sessions of the same tool are active, hover to see how many are working and how many need approval. Approval requests come first. Drift tracks up to eight recent sessions per tool. Once a tool reports a completed reply, Drift shows the time for up to an hour. Disconnecting the tool or sending `clear` clears that time. Windows may omit lower-priority details to fit the tray tooltip.
+
+When you’re away from the keyboard and pointer, your swimmer can dip below its usual path if Drift has seen continuous work for more than 30 seconds. It stays lower while another session is working. A final reply can bring it up in a small arc. If the signal expires, it drifts back to its path without the extra rise.
+
+The percentage shows the shortest active window. A down arrow warns about **any** window with 10% or less left, or one that may run out before its reset. For example, you might see 80% in the menu bar and a warning because only 7% of your weekly limit remains. Hover to check each limit and its reset time. A status mark takes priority over the arrow.
+
+Drift estimates time to zero from up to 30 minutes of readings in memory. Each window needs a known duration, a reset time and at least five minutes of samples with two drops totaling three percentage points or more. The estimate assumes the same rate of use. It disappears after ten minutes without a change. **Stale** means the most recent reading is at least ten minutes old. Drift removes a window at reset and waits for a new reading before displaying it again.
 
 With Claude Code or Codex tracking on, Drift checks new session records for signs of work. A reply or token update shows recent activity. Claude Code can also report tool progress, an end of turn or an API error. Codex can report a turn starting, finishing or stopping early. Drift only shows an approval request when it sees an explicit prompt. Some versions leave prompts out of local logs.
 

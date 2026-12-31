@@ -249,7 +249,7 @@ void Swim::playStep(State &s, double dt) {
         double travel = screen == preyScreen ? distance(pos, landing) : std::hypot(here.w, here.h);
         chaseLimit = std::max(14., travel / 260 + 6);
     } else if (free && quiet && s.ambientPlay && age >= nextMove && !s.evolved &&
-               !straight && !ocean.breathing && fade > .95 && (yaw == 0 || yaw == 1) && ambientDue(&ambient, party.idle)) {
+               !straight && !course.mode && !reaction.depth && !ocean.breathing && fade > .95 && (yaw == 0 || yaw == 1) && ambientDue(&ambient, party.idle)) {
         auto area = screens[screen];
         double side = pos.y > area.y + area.h * .5 ? 1 : -1;
         if (s.kind == 3) {

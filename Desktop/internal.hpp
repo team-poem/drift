@@ -10,7 +10,11 @@
 #include "../Source/Steering.h"
 #include "../Source/Ambient.h"
 #include "../Source/LivingOcean.h"
+#include "../Source/Course.h"
+#include "../Source/Stroke.h"
+#include "../Source/WorkArea.h"
 #include "../Source/School.h"
+#include "../Source/Encounters.h"
 #include "../Source/FeedingStroke.h"
 #include "play.hpp"
 #include <array>
@@ -236,6 +240,13 @@ struct Swim {
     bool crossing = false;
     double age = 0, phase = 0, yaw = 1, pitch = 0, load = 0, velocity = 34, hold = 0;
     OceanSwim ocean{};
+    SwimCourse course{};
+    WorkArea workArea{};
+    bool deferredCrossing = false;
+    void clearWorkArea() {
+        if (workArea.started) workArea = {};
+        deferredCrossing = false;
+    }
     SchoolCycle socialSwim{};
     FeedingRun mealRun{};
     double chaseDrive = 0, chaseReach = 0;
@@ -281,6 +292,10 @@ struct Swim {
     double inputAge = 1e9;
     bool resting() const { return party.idle >= 300 && !game && move < 0 && foodTime < 0 && !trick; }
     DepthStroke depth{};
+    StrokeCycle cycle{}, partnerCycle{};
+    DepthStroke partnerDepth{};
+    double partnerPhase = -1.3;
+    double turnDrive = 0;
     double movedAt = -100, look = 0, hover = 0, love = 0, keyTime = 0, fade = 1;
     double trickTime = 0, spark = 0, breath = -1, nextMove = 60, spin = 1;
     AmbientCycle ambient{};
@@ -312,6 +327,7 @@ struct Swim {
     void project(const State &s, Point center);
     void poseMove(Pose &pose, Point &center, double &angle, double dt, int kind);
     void effects(const State &s, const Pose &pose, double angle, int sign, bool foreground);
+    void drawVisitors(State &s, Color *pixels, double front);
     void shoal(State &s, double heading, double tilt, double dt, bool quiet);
 };
 enum class CheckReason { Hourly, Dashboard };
@@ -327,7 +343,8 @@ struct App::Impl {
     Host &host;
     Usage usage;
     GitActivity gitActivity;
-    std::array<DriftTrend, brandCount> trends{};
+    std::array<DriftTrends, brandCount> trends{};
+    std::array<DriftActivitySummary, 7> activityDetails{};
     std::array<int, 7> signals{};
     int gitEvent = 0;
     std::time_t gitUntil = 0;

@@ -8,7 +8,8 @@ extension SwiftWhale {
   ) {
 
     var pose = pose
-    var style = swimmingPose.style(phase, pose)
+    let phase = strokePhase(Int32(kind), self.phase, quietPod ? 0 : 1 - pose.weight)
+    var style = swimmingPose.articulatedStyle(phase, &pose)
     let gesture = ambient.frame
     let rhythm = ocean.frame
     var air = rhythm.air > 0 ? rhythm.air : (age - breath) / 1.45
@@ -48,6 +49,10 @@ extension SwiftWhale {
       pose.kick += stroke.kick
       if chasing || bitten { air = -1 }
     }
+    if trick == 3 {
+      let roll = bellyRoll(Int32(kind), (time - trickStart) / trickDuration, quietPod ? 1 : 0)
+      applyBellyRoll(roll, &pose.roll, &pose.sweep, &style.pressure, &style.power, &style.fin)
+    }
     drawMaskedWhale(
       pixels, phase, !growing && school && inputIdle && !quietPod && focus < 1 && deadline == 0 && pose.weight < 0.16 ? 1 : 0,
       leap || resting || kind >= 4 || !inputIdle || deadline != 0 || quietPod ? -1 : air,
@@ -68,7 +73,7 @@ extension SwiftWhale {
         deadline != 0 || !inputIdle ? 1 : 0, party.mask != 0 || showHabitatLife ? 1 : 0)
     }
     if showHabitatLife {
-      drawHabitatLife(pixels, region: habitat, kind: kind, time: age, front: style.front)
+      drawVisitors(pixels, time: age, front: style.front)
     }
     sprayImage = nil
     if leap && game != 0 && ambient.muted == 0 && actionSplash(kind, game == 4)

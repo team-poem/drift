@@ -44,7 +44,7 @@ struct WhaleLook: Equatable {
   func icon(skin: Int, kind: Int, phase: Double = -0.65, preview: Int32 = -1) -> NSImage {
     let buffer = UnsafeMutablePointer<Pixel>.allocate(capacity: Int(W * H))
     defer { buffer.deallocate() }
-    let style = SwimStyle(front: 0, slip: 0, power: 1, curl: 0, fin: 0, nod: 0, gape: 0)
+    let style = SwimStyle(front: 0, slip: 0, power: 1, curl: 0, fin: 0, nod: 0, gape: 0, pressure: 0)
     drawLifeWhale(
       buffer, phase, 0, -1, Int32(skin), 0, Int32(kind), Breach(),
       style, Int32(stage), Int32(route),

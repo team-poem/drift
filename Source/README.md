@@ -17,7 +17,7 @@ Right-click or Control-click the menu bar whale for the full menu, including **P
 
 Use **Limits left** in the menu bar to see [a live preview](../docs/images/Menu-hover.png). [Activity marks](AIUsage.md#agent-activity) sit beside the two visible quotas. If a tool has no quota or its quota isn’t on the bar, look for a mark on the whale. Hover for a moment to see which tool it belongs to, how long until the next reset and how today’s token count compares with yesterday’s. The preview lets clicks through and closes when you move away.
 
-You can also [choose a Git repository](GitActivity.md). Commits and pushes show up briefly on the whale. During a break, look for bubbles after a commit or a faster stroke after a push.
+You can also [choose a Git repository](GitActivity.md). Commits and pushes show up briefly on the whale. During a break, look for bubbles after a commit or a faster stroke after a push. When an agent reports that work has started, your whale may dip slightly. It can rise again when a reply finishes. Drift skips these gestures while you type or use the pointer.
 
 ## Switch between English and Korean
 
@@ -29,15 +29,17 @@ Drift starts in Korean if Korean is your first preferred language in macOS. Othe
 
 Open **My whale → Edit → Species** and choose a humpback, orca, sperm whale, beluga, great white, or whale shark. All six are included. Under **Color**, choose **Natural** to see each species’ coloring or select a custom tint. Click **Done** to return to **My whale** and see the result. For a live preview alongside the settings, open **Settings → General → All settings…**.
 
-After you start growing, **My whale** shows your swimmer’s personality next to its level. A curious whale pauses to study a meal, an easygoing one takes longer glides and a playful one gives a second kick. In free swim the whale steers around a pointer ahead of it. Moving the pointer directly onto the whale still lets you click it.
+After you start growing, **My whale** shows your swimmer’s personality next to its level. A curious whale pauses to study a meal, an easygoing one takes longer glides and a playful one gives a second kick. In **Free swim**, your whale tries to steer around places where you’ve been moving the pointer or dragging a selection. If you use multiple displays, it favors quieter screens. You can still point directly at the whale to click it. Drift keeps up to 12 patches of recent activity in memory. They fade within 20 seconds of the last movement or drag.
 
-Each species has its own [swimming rhythm](../docs/images/Cruise.gif). The humpback sweeps its long flippers back, the orca accelerates in short bursts, and the sperm whale glides between strokes as it climbs. The beluga can tilt its head independently. The great white drives its tail with little motion up front. The whale shark bends farther along its back.
+Watch a whale crest a climb. Its head levels out first, then its back and finally its tail. A calf straightens out sooner than an older whale. Even when a pair swims together, each keeps its own [rhythm](../docs/images/Cruise.gif).
+
+Each species moves differently. The humpback sweeps its long flippers back, the orca accelerates in short bursts, and the sperm whale glides between strokes as it climbs. The beluga can tilt its head independently. The great white drives its tail with little motion up front. The whale shark bends farther along its back.
 
 Watch the pace over several strokes to judge how busy your Mac is. To see the percentage, choose **Settings → Menu bar → System reading → CPU usage**. Turn off **React to CPU and memory** in **Settings → Swimming → Advanced** to keep the same rhythm and size as the load changes.
 
 On first launch, your whale explores the entire desktop in **Free swim**. If you’re upgrading, Drift keeps your saved path. In **Settings → Swimming**, choose a **Swim path** and a **Base speed**. Switch to a fixed path to adjust **Advanced → After crossing**. Drift remembers that rest period when you switch back to Free swim. **Advanced → Animate menu icon** controls the tail in the menu bar.
 
-**While typing** lets the whale keep swimming, fade, or dive out of sight. By default, it fades after about seven seconds of continuous typing. Use **Recall** to bring it back.
+**While typing** lets the whale keep swimming, fade, or dive out of sight. In **Free swim**, choosing fade or dive also steers the whale toward the top or bottom edge after about three seconds of typing. It resumes exploring when you pause. By default, it fades after about seven seconds of continuous typing. Use **Recall** to bring it back.
 
 To launch Drift when you sign in, turn on **Settings → General → Open at login**. It’s off by default. If Drift shows **Allow in Settings**, click the row and approve Drift in macOS. Turn off **Open at login** to stop it from opening automatically.
 
@@ -67,6 +69,8 @@ Your whale swims solo by default. Open [**Map → Guide**](../docs/images/Guide.
 
 When you swim solo, you can let local wildlife visit. In the same guide, set **Nearby life** to **While charging**, **Always**, or **Never** (the default). With growth on, **While charging** includes desktop Macs and plugged-in laptops with a full battery.
 
+Each of the 13 regions has a rare sighting. After 100 to 219 seconds without input, look for a school of butterflyfish in Shallow Waters or the northern lights in the Frozen Sea. The scene lasts up to 14 seconds. Check **Guide** for your total and select a region on the map to see what you spotted there.
+
 Even with **Always**, local wildlife hides while you type, click, scroll, or move the pointer. It also stays hidden when your pointer is near the swimmer, a focus timer is running, or macOS has Reduce Motion or Low Power Mode on.
 
 After five minutes without input, the swimmers slow down, the frame rate drops and Drift pauses new automatic food drops. Using the keyboard or pointer ends the rest.
@@ -86,7 +90,11 @@ Turn on **Settings → Swimming → Pointer gestures**. Wait until your swimmer 
 
 Trace a circle a little wider than your swimmer over one or two seconds. You can also open **Play** and click the name of your swimmer’s move below Fish Hunt.
 
-For quieter gestures and the occasional signature move while you’re away from the keyboard, turn on **Settings → Swimming → Advanced → Idle actions**. It’s off by default.
+In **Free swim**, your swimmer occasionally tilts onto its side, stretches its fins, glances toward you or flicks its tail twice. These small movements happen during pauses in your work, even with **Idle actions** off. They fade when you type or move the pointer.
+
+Turn on **Settings → Swimming → Advanced → Idle actions** for occasional signature moves, a morning greeting or a nod when you come back after five minutes away. Your swimmer waits for a pause in typing and pointer movement. If you keep working, it skips the greeting. Idle actions are off by default.
+
+With **Idle actions** on, a swimmer you’ve raised to a bond of 15 or more can come over for a look in **Free swim**. Leave the pointer still somewhere ahead of it on the same display. It may swim closer, lift its head and spread its fins. It stops short of the pointer and breaks off the visit as soon as you move it. From 10 p.m. to 6 a.m. local time, whales take longer, shallower breaths. Sharks stay underwater.
 
 | Species | Signature move | Idle action |
 | --- | --- | --- |

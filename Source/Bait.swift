@@ -167,7 +167,7 @@ extension SwiftWhale {
     if bait.pending != nil { checkFood(t) }
     guard t >= nextIdlePlay && swimming && prefs.bool(forKey: "ambientPlay") else { return }
     guard ambientDue(&ambient, party.idle) != 0, idleForPlay, !pendingShow, ocean.breathing == 0,
-      gateStage != 2, returnStart == 0, attenuation > 0.95,
+      gateStage != 2, course.mode == 0, reaction.depth == 0, returnStart == 0, attenuation > 0.95,
       !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     else {
       nextIdlePlay = t + 3

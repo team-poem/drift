@@ -197,9 +197,9 @@ extension SwiftWhale {
     AIUsage.providers.first(where: { Allowance.key($0) == label }) ?? label
   }
 
-  func quotaTimestamp(_ name: String, synced: [String: Allowance]) -> Date? {
+  func quotaTimestamp(_ name: String, synced: [String: Allowance], on date: Date = Date()) -> Date? {
     let key = quotaKey(name)
-    if let current = activeQuota(key, on: Date(), synced: synced) { return current.recorded }
+    if let current = activeQuota(key, on: date, synced: synced) { return current.recorded }
     let account = syncSelection.first(where: { $0.tool == key }).flatMap { quotaSync.lastSuccess($0) }
     return [account, usage[key]?.lastLimit, usage[key]?.allowance?.recorded]
       .compactMap { $0 }.max()
@@ -229,9 +229,8 @@ extension SwiftWhale {
   }
 
   var quotas: [(String, [Allowance.Window])] { quotas(synced: quotaSync.reports) }
-  func quotas(synced: [String: Allowance]) -> [(String, [Allowance.Window])] {
+  func quotas(synced: [String: Allowance], on date: Date = Date()) -> [(String, [Allowance.Window])] {
     guard monitoringAI else { return [] }
-    let date = Date()
     let pinned = pins
     var activity = [String: Date]()
     let valid: [(String, [Allowance.Window])] = quotaProviders(synced: synced).compactMap { key in

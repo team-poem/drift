@@ -4,6 +4,21 @@
 namespace drift {
 using std::string;
 using std::to_string;
+static std::int64_t readingTime(const LimitReport &report) {
+    // Sync timestamps are deliberately kept out of the tool activity ranking.
+    return report.synced ? report.synced : report.recorded;
+}
+static string glanceClock(std::time_t stamp) {
+    std::tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &stamp)) return {};
+#else
+    if (!localtime_r(&stamp, &local)) return {};
+#endif
+    char time[6]{};
+    std::strftime(time, sizeof time, "%H:%M", &local);
+    return time;
+}
 string App::Impl::quotaNotice(int source) const {
     if (sync.busy(source)) return t("Checking…", "확인 중");
     switch (sync.issue(source)) {
@@ -77,8 +92,12 @@ void App::Impl::sampleGlance() {
     const auto now = std::time(nullptr);
     const auto data = s.monitoring() && s.counter == 5 ? limits() : Limits{};
     for (int i = 0; i < brandCount; ++i) {
-        auto w = data[i].windows[0];
-        driftObserve(&trends[i], w.minutes, w.reset, w.left, data[i].recorded, now);
+        int n = 0;
+        for (auto w : data[i].windows) {
+            if (!w.minutes) continue;
+            driftObserveWindow(&trends[i], n++, w.minutes, w.reset, w.left, readingTime(data[i]), now);
+        }
+        driftTrimWindows(&trends[i], n);
     }
     const int git = host.testMode() ? 0 : gitActivity.poll(s.gitFolder);
     if (git) {
@@ -89,11 +108,16 @@ void App::Impl::sampleGlance() {
     }
 
     int best = 0, edge = 0;
+    bool working = false;
     for (unsigned i = 0; i < signals.size(); ++i) {
-        int state = s.monitoring() && s.counter && (s.sources & (1u << i)) ? usage.activity(i) : 0;
+        double previousReply = activityDetails[i].completed;
+        activityDetails[i] = s.monitoring() && s.counter && (s.sources & (1u << i))
+                                 ? usage.activitySummary(i) : DriftActivitySummary{};
+        working |= driftHasWork(activityDetails[i]);
+        int state = activityDetails[i].state;
         if (driftSignalPriority(state) > driftSignalPriority(best)) best = state;
-        if (state != signals[i] && driftSignalPriority(state) > driftSignalPriority(edge))
-            edge = state;
+        int signal = driftNewSignal(activityDetails[i], signals[i], previousReply);
+        if (driftSignalPriority(signal) > driftSignalPriority(edge)) edge = signal;
         signals[i] = state;
     }
     bool alert = best == DriftApproval || best == DriftInterrupted;
@@ -102,19 +126,24 @@ void App::Impl::sampleGlance() {
         swim.barSignal = mark;
         swim.makeIcon(s);
     }
+    if (hide || suspended) {
+        swim.reaction = {};
+        return;
+    }
     int event = alert ? (edge == DriftApproval ? 8 : 0)
                       : git ? git
                       : edge == DriftWorking ? 6
                       : edge == DriftCompleted ? 7 : 0;
-    bool quiet = !hide && !suspended && timer <= 0 && swim.idle && !swim.typing && !swim.pressed &&
+    bool quiet = timer <= 0 && swim.idle && !swim.typing && !swim.pressed &&
                  !swim.reduced && swim.alignEdge < 0 && swim.party.idle >= 3 && !swim.resting() &&
                  !swim.game && !swim.trick && swim.move < 0 && swim.foodTime < 0 && swim.sleeping <= 0;
+    driftSampleWork(&swim.reaction, working, swim.age);
     driftReact(&swim.reaction, event, swim.age, quiet);
 }
 string App::Impl::glanceTip(const Limits &data) const {
     string result;
     auto add = [&](const string &line) {
-        if (line.empty()) return;
+        if (line.empty()) return false;
 #ifdef _WIN32
         // NOTIFYICONDATAW::szTip holds 127 UTF-16 units and a terminator. Keep lines intact.
         auto units = [](const string &text) {
@@ -123,10 +152,11 @@ string App::Impl::glanceTip(const Limits &data) const {
                 if ((c & 0xc0) != 0x80) count += c >= 0xf0 ? 2 : 1;
             return count;
         };
-        if (units(result) + !result.empty() + units(line) > 127) return;
+        if (units(result) + !result.empty() + units(line) > 127) return false;
 #endif
         if (!result.empty()) result += "\n";
         result += line;
+        return true;
     };
     auto duration = [&](std::int64_t seconds) {
         auto minutes = (seconds + 59) / 60;
@@ -159,27 +189,66 @@ string App::Impl::glanceTip(const Limits &data) const {
                             "interrupted"};
         const char *ko[] = {"", "최근 활동", "작업 중", "승인 대기", "응답 완료", "작업 중단"};
         int state = signals[i];
-        add(shortTool(i) + " " + t(en[state], ko[state]));
+        auto d = activityDetails[i];
+        string line = shortTool(i) + " " + t(en[state], ko[state]);
+        int count = state == DriftApproval ? d.approvals : state == DriftWorking ? d.working : 0;
+        if (count > 1) line += " ×" + to_string(count);
+        if (d.approvals && d.working && add(line + " · " + t("working", "작업 중") + " ×" + to_string(d.working)))
+            return;
+        add(line);
     };
     for (int i : active)
-        if (driftSignalPriority(signals[i]) >= 4) show(i);
+        if (signals[i] == DriftApproval || signals[i] == DriftInterrupted) show(i);
+
+    // A healthy short window can hide a nearly exhausted weekly limit. Give
+    // warnings first choice of space on hosts with a short tooltip.
+    enum class Priority { Risk, Stale, Normal };
+    auto showWindows = [&](Priority priority) {
+        for (int k = 0; k < std::min(2, int(list.size())); ++k) {
+            int i = list[k];
+            auto stamp = readingTime(data[i]);
+            bool stale = driftQuotaStale(stamp, now);
+            for (const auto &w : data[i].windows) {
+                if (!w.minutes || w.reset <= now) continue;
+                auto eta = driftWindowForecast(&trends[i], w.minutes, w.reset, w.left, now);
+                bool primary = &w == &data[i].windows[0];
+                auto rank = w.left <= 10 || eta ? Priority::Risk
+                            : primary && stale  ? Priority::Stale
+                                                : Priority::Normal;
+                if (rank != priority) continue;
+                string label = shortTool(i);
+                if (!primary) label += " " + periodLabel(w.minutes) + " " + to_string(w.left) + "%";
+                string reset = t(" resets in ", " 초기화까지 ") + duration(w.reset - now);
+                string estimate = eta ? t(" · empty in ~", " · 소진까지 약 ") + duration(eta) : "";
+                string updated;
+                if (stamp && (primary || stale))
+                    updated = (stale ? t(" · stale ", " · 오래된 정보 ") : t(" · updated ", " · 갱신 "))
+                              + glanceClock(stamp);
+                if (add(label + reset + estimate + updated)) continue;
+                if (stale && add(label + updated)) continue;
+                if (eta && add(label + estimate)) continue;
+                if (!eta && !stale && add(label + reset)) continue;
+                if (priority == Priority::Risk && !primary) add(label);
+            }
+        }
+    };
+    showWindows(Priority::Risk);
+    for (int i : active)
+        if (signals[i] != DriftApproval && signals[i] != DriftInterrupted) show(i);
+    showWindows(Priority::Stale);
+    if (s.monitoring() && s.counter) {
+        for (unsigned i = 0; i < activityDetails.size(); ++i) {
+            auto stamp = activityDetails[i].completed;
+            if (stamp && (s.sources & (1u << i)))
+                add(shortTool(i) + t(" last reply ", " 마지막 응답 ") + glanceClock(std::time_t(stamp)));
+        }
+    }
     if (gitEvent && now < gitUntil) {
         const char *en[] = {"", "Git commit", "Git push", "PR merged", "Build passed", "Build failed"};
         const char *ko[] = {"", "Git 커밋", "Git 푸시", "PR 병합", "빌드 성공", "빌드 실패"};
         add(t(en[gitEvent], ko[gitEvent]));
     }
-    for (int i : active)
-        if (driftSignalPriority(signals[i]) < 4) show(i);
-
-    for (int k = 0; k < std::min(2, int(list.size())); ++k) {
-        int i = list[k];
-        auto w = data[i].windows[0];
-        if (w.reset <= now) continue;
-        auto eta = driftForecast(&trends[i], w.minutes, w.reset, w.left, now);
-        string line = shortTool(i) + t(" resets in ", " 초기화까지 ") + duration(w.reset - now);
-        if (eta) line += t(" · empty in ~", " · 소진까지 약 ") + duration(eta);
-        add(line);
-    }
+    showWindows(Priority::Normal);
     if (s.monitoring() && s.counter) {
         if (sync.ok(2)) add("DeepSeek " + sync.balance());
         auto count = compactTokens(total(displayCounts().fresh));
@@ -329,8 +398,12 @@ const Panel &App::readings() {
             int x = left + (width / count) * k + (width / count - 58) / 2;
             int y = metrics.empty() ? 6 : 0, pct = limits[list[k]].windows[0].left;
             auto id = list[k];
-            auto w = limits[id].windows[0];
-            bool low = pct <= 10 || driftForecast(&p->trends[id], w.minutes, w.reset, pct, std::time(nullptr)) > 0;
+            auto &windows = limits[id].windows;
+            auto now = std::time(nullptr);
+            bool low = std::any_of(windows.begin(), windows.end(), [&](auto w) {
+                return w.minutes && (w.left <= 10 || driftWindowForecast(&p->trends[id], w.minutes,
+                                                                         w.reset, w.left, now) > 0);
+            });
             int state = p->signalFor(id);
             icons.push_back({p->logo(id, limits), x, y, state ? state : low ? 11 : 0});
             bar.texts.push_back({{x + 15, y, 36, 14},

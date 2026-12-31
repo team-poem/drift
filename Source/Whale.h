@@ -43,7 +43,7 @@ static void fish(Pixel *a, int x, int y) {
 #include "Breach.h"
 #include "LifeArt.h"
 typedef struct {
-    double front, slip, power, curl, fin, nod, gape;
+    double front, slip, power, curl, fin, nod, gape, pressure;
 } SwimStyle;
 
 #include "Shark.h"
@@ -113,17 +113,29 @@ static void drawMaskedWhale(Pixel *a, double t, int school, double spray, int sk
     }
     art = whalePalette(kind, skin, art);
     Pixel ink = art.ink, deep = art.deep, mid = art.mid, light = art.light, ice = art.ice;
-    double bank = sin(pose.roll), tilt = cos(pose.roll);
     double front = swim.front, side = sqrt(fmax(0, 1 - front * front));
+    // The sprite mirrors at the nose-on frame. Bring the two flippers
+    // level before the near and far sides exchange places.
+    if (side < .57) pose.roll = remainder(pose.roll, 2 * M_PI) * betweenB(side, 0, .57);
+    double bank = sin(pose.roll), tilt = cos(pose.roll);
     double head = 55.5 - 22.5 * side, radius = kind == 2 ? 18 : kind == 3 ? 14 : 16;
     radius += 2 * art.youth + art.age;
     WhaleStroke stroke = whaleStroke(kind, t, side, pose, swim);
+    // Project the stroke onto the same axis as the ribs. At a quarter
+    // roll the flukes beat into the screen, then reverse when belly-up.
+    stroke.stock *= tilt;
+    stroke.middle *= tilt;
+    swim.curl *= tilt;
+    swim.nod *= tilt;
+    pose.flex *= tilt;
+    pose.kick *= tilt;
     double tail = 55.5 + 34.5 * side + 13 * swim.slip - stroke.shorten;
     double v = stroke.stock / 9 + swim.curl + pose.flex * 1.05 + pose.kick * .36;
     double b = stroke.paddle;
-    double ty = 28 + 9 * v;
-    whaleFlukes(a, art, kind, tail, ty, stroke.fluke, side, front, bank, tilt, swim.slip,
-                side * side * (1 - pose.weight));
+    double ty = whaleAxis + (28 - whaleAxis) * tilt + 9 * v;
+    double twist = pose.roll - swim.pressure * (kind == 1 ? .19 : .13);
+    whaleFlukes(a, art, kind, tail, ty, stroke.fluke, side, front, sin(twist), cos(twist), swim.slip,
+                side * side * (1 - pose.weight), swim.pressure);
     double dorsalU = ((kind == 0 ? 60 : kind == 2 ? 56 : 49) - 41) / 49.;
     double dorsalLift = whaleArc(stroke, dorsalU) * side * (1 - pose.weight);
 #define dorsal(c, ...)                                                                             \
@@ -141,8 +153,9 @@ static void drawMaskedWhale(Pixel *a, double t, int school, double spray, int sk
     } while (0)
     if (kind == 1) {
         dorsal(ink, {38, 21}, {44, 10}, {53, 2}, {55, 2}, {53, 11}, {55, 17}, {59, 22});
-        dorsal(deep, {41, 20}, {52, 5}, {51, 13}, {54, 21});
-        dorsal(mid, {41, 20}, {52, 5}, {47, 14});
+        int lightSide = (int)round(100 * betweenB(side, 0, .42));
+        dorsal(whaleMix(ink, deep, lightSide), {41, 20}, {52, 5}, {51, 13}, {54, 21});
+        dorsal(whaleMix(ink, mid, lightSide), {41, 20}, {52, 5}, {47, 14});
     } else if (kind == 2) {
         dorsal(ink, {45, 24}, {52, 18}, {58, 17}, {61, 21}, {65, 20}, {68, 23}, {72, 22}, {75, 25},
                {76, 26}, {64, 28});

@@ -484,10 +484,29 @@
       verifyGuideSwimmers()
       var icons = Set<Data>()
       let play = PlayPage(self)
+      let xpBeforeSightings = journey.whale.xp
+      precondition(journey.sightingCount == 0)
+      journey.setAllCompanions(false)
+      inputIdle = true
+      habitatEnabled = true
       for region in Journey.regions.indices {
         map.preview(region)
         map.travelButton.performClick(nil)
         precondition(habitat == region && Journey(prefs: prefs).activeRegion == region)
+        let start = encounterStart(party.seed, Int32(region))
+        party.idle = start + 4
+        let count = Int(W * H)
+        showHabitatLife = false
+        pixels.update(repeating: 0, count: count)
+        drawVisitors(pixels, time: 0, front: 0)
+        precondition(journey.sighting(in: region) == nil)
+        showHabitatLife = true
+        drawVisitors(pixels, time: 0, front: 1)
+        precondition(journey.sighting(in: region) == nil)
+        drawVisitors(pixels, time: 0, front: 0)
+        precondition(journey.sighting(in: region) != nil && journey.sightingCount == region + 1)
+        precondition(Journey(prefs: prefs).sighting(in: region) == journey.sighting(in: region))
+        precondition(journey.whale.xp == xpBeforeSightings)
         icons.insert(habitatBaitIcon(region).tiffRepresentation!)
         play.update()
         precondition(play.drop.title.contains(habitatFoodName(region).lowercased()))

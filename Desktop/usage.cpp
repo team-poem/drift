@@ -1,6 +1,5 @@
 #include "usage.hpp"
 #include "../Source/AgentStore.h"
-#include "../Source/AgentActivity.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <atomic>
@@ -1127,8 +1126,12 @@ void Usage::enable(unsigned mask) {
 
 ClaudeAttachment Usage::claudeStatus() const { return p->attachment; }
 int Usage::activity(unsigned index) const {
+    return activitySummary(index).state;
+}
+DriftActivitySummary Usage::activitySummary(unsigned index) const {
     std::lock_guard<std::mutex> lock(p->mutex);
-    return index < SourceCount ? driftActivityAt(&p->activities[index], epochSeconds()) : 0;
+    return index < SourceCount ? driftActivitySummary(&p->activities[index], epochSeconds())
+                               : DriftActivitySummary{};
 }
 LinkState Usage::status(unsigned index) const {
     std::lock_guard<std::mutex> lock(p->mutex);

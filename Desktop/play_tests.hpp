@@ -4,7 +4,133 @@
 #include <set>
 
 namespace drift {
+inline void testStrokeResponse() {
+    for (int k = 0; k < 6; ++k) {
+        State s;
+        s.freeSwim = true;
+        s.react = false;
+        s.kind = s.active().species = k;
+        Swim v;
+        v.setup({{0, 0, 1900, 900}});
+        v.lastLane = 3;
+        v.pos = {345, 540};
+        v.goal = {1400, 165};
+        v.yaw = v.turnGoal = 1;
+        for (int i = 0; i < 18; ++i) v.animate(s, {}, 1. / 60);
+        assert(v.cycle.species == k && v.cycle.shoulder > v.cycle.back);
+        assert(v.cycle.back > v.cycle.stock && v.cycle.stock > 0);
+        v.age = v.party.idle = 8;
+        for (int event : {6, 7}) {
+            v.reaction = {};
+            driftReact(&v.reaction, event, v.age, true);
+            for (int i = 0; i < 50; ++i) v.animate(s, {}, 1. / 60);
+            assert(event == 6 ? v.ocean.day.lift < -4 : v.ocean.day.lift > 4);
+        }
+        v.reduced = true;
+        v.animate(s, {}, .05);
+        assert(!v.ocean.day.lift && !v.reaction.kind);
+    }
+}
+
+inline void testCourseChanges() {
+    {
+        State s;
+        s.freeSwim = true;
+        Swim v;
+        v.setup({{0, 0, 1800, 900}});
+        v.lastLane = 3;
+        v.pos = {800, 450};
+        v.goal = {1400, 450};
+        v.age = v.party.idle = 42;
+        v.animate(s, {}, 1. / 60);
+        v.reaction.working = 1;
+        v.reaction.sampled = v.age;
+        v.reaction.frame = v.age;
+        v.reaction.depth = 1;
+        v.ocean.day.lift = -24;
+        v.yaw = .34;
+        v.turnGoal = 1;
+        for (int i = 0; i < 90; ++i) {
+            driftSampleWork(&v.reaction, 1, v.age);
+            v.animate(s, {}, 1. / 60);
+            assert(v.ocean.day.lift < -22);
+        }
+        v.focused = true;
+        for (int i = 0; i < 150; ++i) v.animate(s, {}, 1. / 60);
+        assert(v.reaction.depth == 0 && std::abs(v.ocean.day.lift) < .01);
+    }
+    for (int fps : {15, 60}) {
+        State s;
+        s.freeSwim = s.grow = s.ambientPlay = true;
+        s.react = false;
+        s.dismissed = 127;
+        s.active().bond = 85;
+        Swim v;
+        v.setup({{-550, 0, 1800, 800}});
+        v.lastLane = 3;
+        v.pos = {-300, 260};
+        v.goal = {1050, 260};
+        v.yaw = v.turnGoal = 1;
+        v.age = v.party.idle = 8;
+        v.pointer({35, fps == 15 ? 260. : 430.});
+        v.course.wait = .01;
+        bool approached = false;
+        for (int frame = 0; frame < 14 * fps; ++frame) {
+            v.animate(s, {}, 1. / fps);
+            if (frame == 0) assert(v.course.mode == CourseVisit);
+            if (!v.course.mode) break;
+            assert(v.cursor.x - v.pos.x > 56 * v.scale + 44 && !v.gesture.hover);
+            if (v.course.glance > .8 && (fps == 15 || v.pos.y > 330)) approached = true;
+        }
+        assert(approached && !v.course.mode);
+        v.inputAge = 0;
+        v.idle = false;
+        v.typing = true;
+        v.pointer({1110, 400});
+        for (int n = 0; n < 24 * fps; ++n) {
+            v.animate(s, {}, 1. / fps);
+            if (n < 2 * fps) assert(!v.course.mode);
+            if (n > 4 * fps) assert(v.course.mode == CourseEdge);
+        }
+        assert(std::min(v.pos.y, 800 - v.pos.y) < 120);
+        v.typing = false;
+        for (int n = 0; n < 5 * fps; ++n) v.animate(s, {}, 1. / fps);
+        assert(!v.course.mode);
+        v.typing = true;
+        v.reduced = true;
+        for (int n = 0; n < 5 * fps; ++n) v.animate(s, {}, 1. / fps);
+        assert(!v.course.mode);
+    }
+}
+
 inline void testLivingOcean() {
+    testCourseChanges();
+    for (int fps : {15, 30, 60}) {
+        State s;
+        s.freeSwim = true;
+        s.ambientPlay = false;
+        Swim v;
+        v.setup({{0, 0, 3500, 850}});
+        v.lastLane = 3;
+        v.pos = {280, 400};
+        v.goal = {3090, 400};
+        v.yaw = v.turnGoal = 1;
+        v.party.seed = 532;
+        v.age = 6;
+        for (int n = 0; n < 13 * fps && !v.ocean.gesture.kind; ++n) v.animate(s, {}, 1. / fps);
+        assert(v.ocean.gesture.kind && !v.ambient.active && !v.trick && v.pos.x > 280);
+        for (int n = 0; n < fps; ++n) v.animate(s, {}, 1. / fps);
+        v.typing = true;
+        for (int n = 0; n < fps; ++n) v.animate(s, {}, 1. / fps);
+        assert(!v.ocean.gesture.kind);
+        v.ocean.gesture.wait = .01;
+        for (int n = 0; n < fps; ++n) v.animate(s, {}, 1. / fps);
+        assert(!v.ocean.gesture.kind);
+        v.typing = false;
+        v.reduced = true;
+        for (int n = 0; n < 5 * fps; ++n) v.animate(s, {}, 1. / fps);
+        assert(!v.ocean.gesture.kind);
+    }
     for (int fps : {24, 30, 60}) {
         State s;
         s.freeSwim = s.click = s.react = true;
@@ -42,6 +168,8 @@ inline void testLivingOcean() {
         v.yaw = v.turnGoal = 1;
         v.age = v.party.idle = 6;
         v.animate(s, {}, 1. / 60);
+        v.ocean.day.hour = 12;
+        v.ocean.day.nextCheck = 55;
         assert(v.ocean.temper == i);
         v.ocean.breathAt = .15;
         for (int n = 0; n < 175; ++n) v.animate(s, {}, 1. / 60);
@@ -55,9 +183,12 @@ inline void testLivingOcean() {
             last = v.ocean.frame.lift;
         }
         assert(!v.ocean.breathing && !v.party.mask && last == 0);
-        v.pointer({v.pos.x + 150, v.pos.y + 2});
+        // Put the cursor beyond the stroke's bob so the expected side is
+        // independent of the time of day and the starting tail phase.
+        double side = i == 1 ? -1 : 1;
+        v.pointer({v.pos.x + 150, v.pos.y + 12 * side});
         for (int n = 0; n < 180; ++n) v.animate(s, {}, 1. / 60);
-        assert(v.ocean.offset > 12 && !v.party.mask && !v.nearbyLife);
+        assert(v.ocean.offset * side > 12 && !v.party.mask && !v.nearbyLife);
         v.reduced = true;
         for (int n = 0; n < 150; ++n) v.animate(s, {}, 1. / 60);
         assert(v.ocean.frame.pace == 0 && v.ocean.offset == 0);
@@ -65,6 +196,7 @@ inline void testLivingOcean() {
 }
 
 inline void playTests() {
+    testStrokeResponse();
     testLivingOcean();
     auto frame = [](Swim &v, State &s, int n) {
         for (int i = 0; i < n; i++)

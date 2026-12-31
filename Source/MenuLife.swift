@@ -287,7 +287,13 @@ extension MenuSheet {
       line(hint, 21, 85, 11.5, .medium, sub, 0, 304)
       divider(97)
       divider(320)
-      self.hint(tr("Nearby life only appears when you swim solo.", "동료를 선택하면 주변 생물은 나타나지 않아요."), 369)
+      let sightings = "\(j.sightingCount)/\(Journey.regions.count)"
+      let nearby = app.prefs.integer(forKey: "fish") != 2
+      let tip = encounterHint(
+        app.growing ? 1 : 0, nearby ? 1 : 0, joined == 0 && app.partner < 0 ? 1 : 0)
+      let detail = j.sighting(in: j.activeRegion)
+        ?? String(cString: DriftLanguage.korean ? tip.koName : tip.name)
+      self.hint(tr("Sightings \(sightings)", "발견 \(sightings)") + "  ·  " + detail, 369)
     default: break
     }
   }

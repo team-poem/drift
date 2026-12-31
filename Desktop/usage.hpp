@@ -1,5 +1,6 @@
 #pragma once
 #include "claude_status.hpp"
+#include "../Source/AgentActivity.h"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -46,6 +47,7 @@ class Usage {
     void enable(unsigned mask); // start at EOF on each newly enabled source
     LinkState status(unsigned index) const;
     int activity(unsigned index) const;
+    DriftActivitySummary activitySummary(unsigned index) const;
     ClaudeAttachment claudeStatus() const;
     Limits limits() const;
     std::int64_t lastLimit(unsigned index) const;

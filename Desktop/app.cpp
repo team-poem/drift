@@ -707,6 +707,11 @@ void App::input(Activity activity) {
     auto &swim = p->swim;
     swim.idle = activity.idle;
     swim.inputAge = activity.inputAge;
+    if (activity.suspended || hidden()) {
+        swim.clearWorkArea();
+        if (swim.course.mode && !swim.crossing) swim.goal = swim.pos;
+        swim.course = {};
+    }
     if ((activity.suspended || hidden()) && (swim.party.idle || swim.party.mask || swim.ambient.active)) {
         ambientStop(&swim.ambient);
         swim.socialSwim = {};

@@ -6,7 +6,8 @@ double pulse(double t, double a, double b, double c) {
     return ease((t - a) / (b - a)) - ease((t - b) / (c - b));
 }
 double trickDuration(int trick, int kind) {
-    constexpr double seconds[] = {0, 2.7, 1.8, 2.4, 4.2, 3, 6, 3, 4.2, 4.2};
+    constexpr double seconds[] = {0, 2.7, 1.8, 0, 4.2, 3, 6, 3, 4.2, 4.2};
+    if (trick == 3) return bellyRollDuration(kind);
     if (trick == 5 || trick == 8 || trick == 9) {
         double extra = trick == 8 ? .38 : trick == 9 ? .8 : 0;
         return std::max(seconds[trick], movement::duration(kind, true) + extra);
@@ -120,10 +121,9 @@ void Swim::poseMove(Pose &pose, Point &p, double &angle, double dt, int kind) {
         break;
     }
     case 3: {
-        double turn = 2 * pi * movement::sweep(u);
-        pose.roll = kind < 4 ? turn : std::sin(turn) * .83;
-        pose.sweep = q;
-        angle -= sign * .15 * std::sin(2 * pi * u);
+        auto roll = bellyRoll(kind, u, reduced);
+        applyBellyRoll(roll, &pose.roll, &pose.sweep, &pose.pressure, &pose.power, &pose.fin);
+        angle -= sign * roll.pitch;
         break;
     }
     case 4: {
@@ -306,13 +306,35 @@ Response echo(const Swim &v, int kind, double delay) {
 }
 } // namespace
 
+void Swim::drawVisitors(State &s, Color *pixels, double front) {
+    if (ambient.active || foodTime >= 0 || !nearbyLife) return;
+    double time = encounterTime(party.idle, party.seed, s.region);
+    if (time < 0) return;
+    int sighting = paintEncounter(pixels, s.region, s.kind, time, front);
+    if (sighting && !(s.sightings & sighting)) {
+        s.sightings |= sighting;
+        dirty = true;
+    }
+}
+
 void Swim::shoal(State &s, double heading, double tilt, double dt, bool quiet) {
     Image &im = body.image;
     int cx = im.w / 2, cy = im.h / 2;
-    if (nearbyLife && s.region < SeaCoast) {
+    auto fadeSprite = [](auto &pixels, double alpha) {
+        if (alpha >= 1) return;
+        unsigned factor = unsigned(alpha * 255);
+        constexpr unsigned mask = 0x00ff00ff;
+        for (auto &pixel : pixels)
+            pixel = (((pixel & mask) * factor >> 8) & mask) |
+                    ((((pixel >> 8) & mask) * factor) & ~mask);
+    };
+    double visitor = nearbyLife && s.region < SeaCoast
+                         ? encounterVisitorOpacity(party.idle, party.seed, s.region) : 0;
+    if (visitor > 0) {
         double a = age * .49 + s.region;
         Color raw[40 * 28];
         companion(raw, companionID[s.region], age * 3, std::cos(a));
+        fadeSprite(raw, visitor);
         blit(im, raw, 40, 28, cx + int(84 * scale * std::sin(a)),
              cy + int(scale * (-44 + 7 * std::sin(3 * a))), std::clamp(.74 * scale, .6, 1.1));
     }
@@ -332,15 +354,6 @@ void Swim::shoal(State &s, double heading, double tilt, double dt, bool quiet) {
     bool family = (party.mask & 128) && (partner || duet);
     invited = party.mask & 127;
     const double clock = age - party.slowTime;
-    auto fadeFriend = [&](auto &pixels, int slot) {
-        double alpha = partyOpacity(&party, slot);
-        if (alpha >= 1) return;
-        unsigned factor = unsigned(alpha * 255);
-        constexpr unsigned mask = 0x00ff00ff;
-        for (auto &pixel : pixels)
-            pixel = (((pixel & mask) * factor >> 8) & mask) |
-                    ((((pixel >> 8) & mask) * factor) & ~mask);
-    };
     // Animate offsets relative to the leader. An abrupt turn or a new route
     // must never leave a companion on another monitor.
     auto follow = [&](int id, Point aim, double lag, double angle) -> Follower & {
@@ -376,25 +389,54 @@ void Swim::shoal(State &s, double heading, double tilt, double dt, bool quiet) {
         if (!reduced && move >= 0) {
             double u = unit((move / movement::duration(s.kind, big) - .065) / .935);
             movement::action(pose, u * movement::duration(species, big), species, big, int(spin));
-        } else if (!reduced && trick == 3) {
-            double u = unit((trickTime / 2.4 - .08) / .92);
-            double turn = 2 * pi * movement::sweep(u);
-            pose.roll = species < 4 ? turn : std::sin(turn) * .83;
-            pose.sweep = std::sin(pi * u);
         }
         double pitch = .72 * std::clamp(tilt, -.6, .6) * (1 - pose.weight) -
                        heading * (pose.pitch + .4 * response.tilt + socialSwim.echoTilt);
+        if (!followers[7].visible || partnerCycle.species != species) {
+            partnerPhase = -1.3;
+            partnerCycle = {};
+            partnerDepth = {};
+        }
         auto &f = follow(7,
                          {trail * std::cos(lean) - gap * std::sin(lean),
                           trail * std::sin(lean) + gap * std::cos(lean)},
                          .14, pitch);
-        pose.front = std::sin(pi * movement::sweep(f.yaw));
+        int stage = partner ? p.stage() : 0;
+        double turn = pi * movement::sweep(f.yaw);
+        turn += .052 * std::sin(2 * turn);
+        pose.front = std::sin(turn);
+        pose.slip = turnDrive * pose.front * (f.yaw > .5 ? -1 : 1);
+        strokeBeat(&partnerCycle, species, stage, clock + 1.7, dt, load, pose.front);
+        strokeFollow(&partnerCycle, depth.angle, pose.front, dt);
+        partnerDepth = depthStroke(partnerDepth, species, depth.angle, dt);
+        double tempo = stage == 0 ? 1.36 : stage == 1 ? 1.16 : stage == 2 ? 1 : .82;
+        constexpr double speeds[] = {.65, 1, 1.4};
+        double rate = partnerCycle.cadence * tempo * (s.react ? 1.2 + 7.8 * load : 2) *
+                      std::sqrt(speeds[s.pace]) * (1 - .78 * waterEase(party.rest));
+        partnerPhase += std::min(pi / 4, dt * rate);
+        double t = strokePhase(species, partnerPhase + socialSwim.echoBeat, reduced ? 0 : 1 - pose.weight);
+        auto spine = strokePose(&partnerCycle, partnerDepth, t, pose.front, -std::cos(turn),
+                                turnDrive, 1 - pose.weight, !reduced);
+        pose.power = spine.power;
+        pose.pressure = spine.pressure;
+        pose.curl = spine.curl;
+        pose.fin = spine.fin;
+        pose.nod = spine.nod;
+        pose.roll += spine.roll;
+        pose.kick += spine.kick;
+        pose.flex += spine.flex;
+        pose.sweep += spine.sweep;
+        if (!reduced && move < 0 && trick == 3) {
+            double u = (trickTime / bellyRollDuration(s.kind) - .08) / .92;
+            applyBellyRoll(bellyRoll(species, u, 0), &pose.roll, &pose.sweep,
+                           &pose.pressure, &pose.power, &pose.fin);
+        }
         Color raw[112 * 60];
         uint8_t mask[112 * 60];
-        swimmer(raw, mask, &pose, phase * (partner ? 1.06 : 1.36) - 1.3 + socialSwim.echoBeat, species, load,
-                partner ? p.stage() : 0, p.route, partner ? p.dye : 0, partner ? p.hat : 0, -1, p.seed,
+        swimmer(raw, mask, &pose, t, species, load,
+                stage, p.route, partner ? p.dye : 0, partner ? p.hat : 0, -1, p.seed,
                 0, s.skin, partner ? p.markingProgress().count : 0);
-        fadeFriend(raw, 7);
+        fadeSprite(raw, partyOpacity(&party, 7));
         blit(im, raw, 112, 60, cx + int(f.offset.x), cy + int(f.offset.y), width / 112, f.pitch,
              f.yaw > .5);
     } else
@@ -508,7 +550,7 @@ void Swim::shoal(State &s, double heading, double tilt, double dt, bool quiet) {
         confine(f.offset, size);
         Color raw[40 * 28];
         companion(raw, id, beats[id], facings[id]);
-        fadeFriend(raw, i);
+        fadeSprite(raw, partyOpacity(&party, i));
         blit(im, raw, 40, 28, cx + int(f.offset.x), cy + int(f.offset.y), size / 40, f.pitch);
     }
 }

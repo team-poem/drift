@@ -656,6 +656,7 @@ bool State::load(const fs::path &folder) {
             s.pod.push_back(p);
         }
         s.region = integer(j.at("region"), s.unlocked());
+        if (j.contains("sightings")) s.sightings = integer(j.at("sightings"), (1 << SeaStops) - 1);
         // Old saves implicitly invited new discoveries. Carry over deliberate exclusions.
         if (!j.contains("soloDefault"))
             s.dismissed = s.dismissed ? s.dismissed | (127 & ~s.friends()) : 127;
@@ -706,6 +707,7 @@ bool State::save(const fs::path &folder) {
                   {"priorTokens", priorTokens},
                   {"harbor", harbor},
                   {"region", region},
+                  {"sightings", sightings},
                   {"alignment", shifts},
                   {"scales", scales},
                   {"growthMode", growthMode},

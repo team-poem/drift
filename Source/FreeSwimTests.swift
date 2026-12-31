@@ -2,6 +2,80 @@
   import AppKit
 
   extension SwiftWhale {
+    static func verifyWorkArea() {
+      let swim = SwiftWhale()
+      defer { swim.prefs.removePersistentDomain(forName: swim.testDomain) }
+      swim.lane = 3
+      swim.base = 1
+      swim.scale = 1
+      swim.displays = [0, -1280, 1280].map {
+        let frame = CGRect(x: $0, y: 0, width: 1280, height: 800)
+        return Display(frame: frame, safe: frame)
+      }
+      swim.physical = swim.displays
+      swim.sea = swim.displays[0].safe
+      swim.visits = [0, 0, 0]
+      swim.displayLinks = DisplayLink.discover(
+        swim.physical, ids: ["center", "left", "right"], lane: 3, base: 1, prefs: swim.prefs)
+      precondition(swim.neighbor(excluding: -1).0 == 1)
+      // A short drag on the left display ends before the next regular sample.
+      workSample(&swim.workArea, 1, -780, 400, 1)
+      workSample(&swim.workArea, 1.06, -500, 400, 0)
+      precondition(swim.neighbor(excluding: -1).0 == 2)
+      swim.lane = 0
+      precondition(swim.neighbor(excluding: -1).0 == 1)
+      swim.lane = 3
+      swim.quietPod = true
+      precondition(swim.neighbor(excluding: -1).0 == 1)
+      swim.quietPod = false
+      // With a single exit, allow one extra local leg, then use the same guide.
+      swim.displayLinks.removeLast()
+      swim.displayLinks[0].adjust(65, 115)
+      swim.roamFrom(CGPoint(x: 720, y: 400))
+      swim.localLegs = 2
+      swim.planLeg()
+      precondition(swim.gateStage == 0 && swim.localLegs == 3)
+      swim.planLeg()
+      precondition(swim.gateStage == 1 && swim.destination == 1)
+      swim.planLeg()
+      precondition(swim.gateStage == 2 && swim.path.allSatisfy { $0.y == swim.displayLinks[0].guide })
+      let depth = workRouteY(&swim.workArea, 1, 100, 700, -1100, 400, -900, 400,
+                             -350, 400, -120, 400)
+      precondition(abs(depth - 400) > 100)
+      workSample(&swim.workArea, 24, -500, 400, 0)
+      precondition(workRouteY(&swim.workArea, 1, 100, 700, -1100, 400, -900, 400,
+                              -350, 400, -120, 400) == 400)
+
+      // Repeated motion marks one part of the route. Move the cursor away
+      // before the swimmer gets there and check the actual rendered path.
+      swim.windows = [nil, nil, nil]
+      swim.gateStage = 0
+      swim.bait.offscreen = true
+      swim.direct = true
+      swim.react = true
+      swim.load = 0.72
+      swim.speed = 72
+      swim.kind = 1
+      swim.right = true
+      swim.swimmingPose = Swimming(right: true)
+      swim.pathU = 0
+      swim.path = [200, 510, 820, 1130].map { CGPoint(x: $0, y: 408) }
+      swim.positionNow = swim.path[0]
+      swim.start = now()
+      var passed = false
+      for i in 0..<420 {
+        let t = swim.start + Double(i) / 60
+        let cursor = i < 64 ? CGPoint(x: 492 + (i / 8) % 2 * 22, y: 408) : CGPoint(x: 1250, y: 700)
+        swim.lastInput = t
+        swim.advance(at: t, dt: 1.0 / 60, pointer: cursor)
+        if (475...535).contains(swim.positionNow.x) {
+          precondition(abs(swim.positionNow.y - 408) > 25)
+          passed = true
+        }
+      }
+      precondition(passed && swim.touch.hover == 0 && swim.game == 0)
+    }
+
     static func verifySlap() {
       let swim = SwiftWhale()
       defer { swim.prefs.removePersistentDomain(forName: swim.testDomain) }
@@ -69,6 +143,7 @@
     }
 
     static func verifyFreeSwimRecovery() {
+      verifyWorkArea()
       verifySlap()
       let swim = SwiftWhale()
       defer {
