@@ -14,10 +14,11 @@ RUN set -eux; make -C Desktop -j4 test; \
     xvfb-run -a ./build/desktop/linux/drift --smoke-test; \
     mkdir /out; cp build/desktop/linux/drift /out/
 RUN set -eux; if [ "$TARGETARCH" = amd64 ]; then \
-    make -C Desktop -j4 PLATFORM=windows all build-tests; \
+    make -C Desktop -j4 PLATFORM=windows all build-tests; fi
+RUN set -eux; if [ "$TARGETARCH" = amd64 ]; then \
     cd build/desktop/windows; \
-    LC_ALL=C.UTF-8 WINEDEBUG=-all xvfb-run -a sh -ec 'win=/usr/lib/wine/wine64; \
-      "$win" ./Drift.exe --self-test; "$win" ./test.exe; "$win" ./usage-test.exe; "$win" ./claude-status-test.exe; \
+    LC_ALL=C.UTF-8 ROSETTA_ADVERTISE_AVX=0 WINEDEBUG=-all xvfb-run -a sh -ec 'win=/usr/lib/wine/wine64; \
+      "$win" cmd /c ver; "$win" ./Drift.exe --self-test; "$win" ./test.exe; "$win" ./usage-test.exe; "$win" ./claude-status-test.exe; \
       "$win" ./git-activity-test.exe; "$win" ./update-test.exe; "$win" ./Drift.exe --smoke-test'; \
     cp Drift.exe /out/; fi
 
